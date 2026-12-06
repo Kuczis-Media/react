@@ -325,6 +325,114 @@ test('actual Studio boots all React workspaces, with local drafts and no changes
   assert.ok(exam.questions.length > 0);
 });
 
+test('presentation slide thumbnails reflect their content and load image thumbnails only when visible', async t => {
+  const h=setup(t),model=require('../public/members/module/studio/presentation-model.js'),observers=[],reads=[],revoked=[];
+  h.w.IntersectionObserver=class { constructor(callback){this.callback=callback;observers.push(this);} observe(node){this.node=node;} disconnect(){} };
+  h.w.URL.createObjectURL=()=> 'blob:small';h.w.URL.revokeObjectURL=url=>revoked.push(url);
+  h.w.ChemContentLibrary={readMediaBlob:async input=>{reads.push(plain(input));return new h.w.Blob(['thumbnail']);}};
+  const slide=model.createSlide({slideId:'slide-1',title:'Slajd z ilustracją',elements:[
+    {elementId:'heading',type:'heading',content:'Tytuł slajdu',x:10,y:10,width:60,height:15},
+    {elementId:'image',type:'image',ref:'photos/diagram.png',x:20,y:30,width:40,height:30},
+    {elementId:'quiz',type:'quiz',question:'Pytanie',x:65,y:30,width:30,height:30}
+  ]});
+  const props={slides:[slide],selected:'slide-1',presentationId:'pres',repositoryId:'bio',aspectRatio:'4:3',onAction(){},onMove(){}};
+  h.render('studio-presentation-slides',props);await tick();
+  assert.match(h.d.querySelector('.presentation-slide-thumb').getAttribute('aria-label'),/Slajd z ilustracją/);
+  assert.match(h.d.querySelector('.presentation-thumb-el-heading').textContent,/Tytuł slajdu/);
+  assert.match(h.d.querySelector('.presentation-thumb-el-quiz').textContent,/Quiz/);
+  assert.equal(h.d.querySelector('.presentation-slide-thumb').style.aspectRatio,'4 / 3');assert.equal(reads.length,0);
+  observers[0].callback([{isIntersecting:true}]);await tick();await tick();
+  assert.equal(reads[0].reference,'photos/diagram.png');assert.equal(reads[0].variant,'thumbnail');assert.equal(reads[0].materialId,'pres');
+  assert.equal(h.d.querySelector('.presentation-thumb-image img').getAttribute('src'),'blob:small');
+  h.render('studio-presentation-slides',{...props,slides:[]});await tick();assert.deepEqual(revoked,['blob:small']);
+});
+
+test('presentation quiz answers can be added and removed while retaining a valid correct answer', async t => {
+  const h=await studio(t);await input(h.w,h.d.getElementById('studio-tool-select'),'presentation');
+  h.d.querySelector('[data-presentation-add="quiz"]').click();await tick();
+  const count=()=>h.d.querySelectorAll('[data-presentation-field^="quizOpt"]').length;
+  assert.equal(count(),4);h.d.querySelector('[data-presentation-property-action="quiz-add"]').click();await tick();assert.equal(count(),5);
+  h.d.querySelector('[data-presentation-property-action="quiz-remove-0"]').click();await tick();
+  assert.equal(count(),4);assert.equal(h.d.querySelector('[data-presentation-field="quizCorrectIndex"]').value,'0');
+  while(count()>2){h.d.querySelector('[data-presentation-property-action="quiz-remove-0"]').click();await tick();}
+  assert.ok(h.d.querySelector('[data-presentation-property-action="quiz-remove-0"]').disabled);
+  const draft=JSON.parse(h.w.localStorage.getItem('chemdisk.studio.presentation.v1'));
+  const quiz=draft.slides.flatMap(slide=>slide.elements).find(el=>el.type==='quiz');assert.equal(quiz.options.length,2);assert.equal(quiz.options.filter(option=>option.correct).length,1);
+});
+
+test('presentation quiz text is edited directly without replacing the focused box and publishes new answer types', async t => {
+  let saved;
+  const h=await studio(t,{save:async(kind,value)=>{saved=JSON.parse(value.content);return{sha:'a'.repeat(40)};},readPresentation:async()=>({content:JSON.stringify(saved),sha:'a'.repeat(40)})});
+  await input(h.w,h.d.getElementById('studio-tool-select'),'presentation');h.d.querySelector('[data-presentation-add="quiz"]').click();await tick();
+  const edit=(node,value)=>{node.focus();node.textContent=value;node.dispatchEvent(new h.w.Event('input',{bubbles:true}));node.blur();};
+  const question=h.d.querySelector('.presentation-quiz-q-preview');edit(question,'Wpisane pytanie na slajdzie');
+  assert.equal(h.d.querySelector('.presentation-quiz-q-preview'),question);assert.equal(h.d.querySelector('[data-presentation-field="question"]').value,'Wpisane pytanie na slajdzie');
+  const option=h.d.querySelector('.presentation-quiz-opt-preview [contenteditable=true]');edit(option,'Pierwsza odpowiedź wpisana na slajdzie');
+  assert.equal(h.d.querySelector('[data-presentation-field="quizOpt0"]').value,'Pierwsza odpowiedź wpisana na slajdzie');
+  await input(h.w,h.d.querySelector('.presentation-quiz-inline-toolbar select'),'multiple_choice');
+  const checks=h.d.querySelectorAll('.presentation-quiz-opt-preview input');checks[1].click();await tick();
+  assert.equal(h.d.querySelectorAll('.presentation-quiz-opt-preview input:checked').length,2);
+  await input(h.w,h.d.querySelector('.presentation-quiz-inline-toolbar select'),'short_text');
+  edit(h.d.querySelector('.presentation-quiz-key-preview'),'Woda');
+  assert.equal(h.d.querySelector('[data-presentation-field="acceptedAnswers"]').value,'Woda');
+  h.d.querySelector('[data-presentation-action="publish"]').click();await tick();await tick();
+  assert.ok(saved);assert.equal(saved.slides.flatMap(slide=>slide.elements).find(el=>el.type==='quiz').quizType,'short_text');
+  assert.deepEqual(saved.slides.flatMap(slide=>slide.elements).find(el=>el.type==='quiz').acceptedAnswers,['Woda']);
+  await h.w.ChemPresentationBuilder.openAsset({filename:saved.presentationId,repositoryId:'glowne'});await tick();
+  h.d.querySelector('.presentation-element.is-quiz').dispatchEvent(new h.w.MouseEvent('pointerdown',{button:0,bubbles:true}));h.w.dispatchEvent(new h.w.MouseEvent('pointerup',{bubbles:true}));
+  assert.equal(h.d.querySelector('.presentation-quiz-key-preview').textContent,'Woda');
+  await input(h.w,h.d.querySelector('.presentation-quiz-inline-toolbar select'),'open_answer');
+  assert.ok(h.d.querySelector('.presentation-quiz-open-preview'));assert.equal(h.d.querySelector('[data-presentation-field="quizOpt0"]'),null);
+});
+
+test('presentation image dragging keeps DOM and decoded images stable, supports cancel and avoids native image ghosts', async t => {
+  const model=require('../public/members/module/studio/presentation-model.js');
+  const seed=model.createPresentation({presentationId:'drag-image',slides:[{slideId:'one',elements:[{elementId:'image',type:'image',ref:'photos/a.png',x:10,y:15,width:30,height:30},{elementId:'quiz',type:'quiz',question:'Kliknij i edytuj',x:55,y:10,width:40,height:60}]}]});
+  const reads=[];
+  const h=await studio(t,{readPresentation:async()=>({content:JSON.stringify(seed),sha:'a'.repeat(40)}),readMediaBlob:async owner=>{reads.push(owner);return new h.w.Blob(['image']);}});
+  h.w.URL.createObjectURL=()=> 'blob:decoded';h.w.URL.revokeObjectURL=()=>{};h.w.CSS={escape:value=>value};
+  await input(h.w,h.d.getElementById('studio-tool-select'),'presentation');await h.w.ChemPresentationBuilder.openAsset({filename:'drag-image',repositoryId:'glowne'});await tick();await tick();
+  const canvas=h.d.getElementById('presentation-canvas');canvas.getBoundingClientRect=()=>({left:0,top:0,width:1000,height:500});
+  let node=canvas.querySelector('[data-element-id=image]'),image=node.querySelector('img');assert.ok(image);
+  const textBox=canvas.querySelector('.presentation-quiz-q-preview');textBox.focus();assert.equal(h.d.activeElement,textBox);
+  const dispatch=(target,type,x,y,extra={})=>target.dispatchEvent(new h.w.MouseEvent(type,{bubbles:true,cancelable:true,button:0,clientX:x,clientY:y,...extra}));
+  dispatch(image,'pointerdown',100,100);dispatch(h.w,'pointermove',250,150,{altKey:true});dispatch(h.w,'pointerup',250,150);
+  assert.notEqual(h.d.activeElement,textBox);
+  assert.equal(canvas.querySelector('[data-element-id=image]'),node);assert.equal(node.querySelector('img'),image);
+  assert.equal(node.style.left,'25%');assert.equal(node.style.top,'25%');assert.equal(image.getAttribute('src'),'blob:decoded');
+  const ghost=new h.w.Event('dragstart',{bubbles:true,cancelable:true});image.dispatchEvent(ghost);assert.equal(ghost.defaultPrevented,true);
+  const readCount=reads.length;dispatch(image,'pointerdown',250,150);dispatch(h.w,'pointerup',250,150);await tick();assert.equal(reads.length,readCount);assert.equal(node.querySelector('img'),image);
+  dispatch(image,'pointerdown',250,150);dispatch(h.w,'pointermove',400,250);h.w.dispatchEvent(new h.w.Event('pointercancel'));await tick();
+  node=canvas.querySelector('[data-element-id=image]');assert.equal(node.style.left,'25%');assert.equal(node.style.top,'25%');
+  h.d.querySelector('[data-presentation-action="undo"]').click();await tick();node=canvas.querySelector('[data-element-id=image]');assert.equal(node.style.left,'10%');assert.equal(node.style.top,'15%');
+  dispatch(node,'pointerdown',100,100,{shiftKey:true});dispatch(h.w,'pointermove',300,120,{shiftKey:true,altKey:true});dispatch(h.w,'pointerup',300,120);assert.equal(node.style.top,'15%');assert.equal(node.style.left,'30%');
+});
+
+test('a picture dropped on a presentation lands near the drop point with its own image proportions', async t => {
+  const h=await studio(t,{save:async()=>({sha:'a'.repeat(40)}),readMediaBlob:async()=>new h.w.Blob(['image'])});
+  h.w.URL.createObjectURL=()=> 'blob:dropped';h.w.URL.revokeObjectURL=()=>{};
+  h.w.ChemMediaManager={uploadImage:async()=>({reference:'photos/drop.svg',filename:'drop.svg',width:600,height:600}),chooseThumbnails:async()=>false};
+  await input(h.w,h.d.getElementById('studio-tool-select'),'presentation');
+  const canvas=h.d.getElementById('presentation-canvas');canvas.getBoundingClientRect=()=>({left:0,top:0,width:1000,height:500});
+  const event=new h.w.MouseEvent('drop',{bubbles:true,cancelable:true,clientX:300,clientY:200});
+  Object.defineProperty(event,'dataTransfer',{value:{files:[new h.w.File(['svg'],'drop.svg',{type:'image/svg+xml'})]}});canvas.dispatchEvent(event);await tick();await tick();
+  assert.ok(event.defaultPrevented);const draft=JSON.parse(h.w.localStorage.getItem('chemdisk.studio.presentation.v1'));
+  const image=draft.slides.flatMap(slide=>slide.elements).find(el=>el.type==='image');assert.ok(image);assert.equal(image.x,10.3125);assert.equal(image.y,5);assert.equal(image.width,39.375);assert.equal(image.height,70);
+});
+
+test('a slow full presentation image replaces the source after decoding while preserving the thumbnail node', async t => {
+  const model=require('../public/members/module/studio/presentation-model.js'),pending=[];let deliver;
+  const seed=model.createPresentation({presentationId:'progressive',slides:[{slideId:'one',elements:[{elementId:'image',type:'image',ref:'photos/a.png'}]}]});
+  const h=await studio(t,{readPresentation:async()=>({content:JSON.stringify(seed),sha:'a'.repeat(40)}),readMediaProgressively:async(input,show)=>{deliver=show;show(new h.w.Blob(['small']),{thumbnail:true});}});
+  let url=0;h.w.URL.createObjectURL=()=>`blob:image-${++url}`;h.w.URL.revokeObjectURL=()=>{};
+  h.w.HTMLImageElement.prototype.decode=function(){const image=this;return new Promise(resolve=>pending.push({src:image.getAttribute('src'),resolve}));};
+  await input(h.w,h.d.getElementById('studio-tool-select'),'presentation');await h.w.ChemPresentationBuilder.openAsset({filename:'progressive',repositoryId:'glowne'});await tick();
+  assert.equal(pending.length,1);pending[0].resolve();await tick();
+  const image=h.d.querySelector('#presentation-canvas img');assert.ok(image);const small=image.getAttribute('src');
+  deliver(new h.w.Blob(['full']),{thumbnail:false});await tick();assert.equal(pending.length,2);assert.equal(image.getAttribute('src'),small);
+  pending[1].resolve();await tick();assert.equal(h.d.querySelector('#presentation-canvas img'),image);assert.notEqual(image.getAttribute('src'),small);
+});
+
 test('actual quiz builder React controls save edits, duplicate once and preserve answer editor events', async (t) => {
   const h = await studio(t);
   await input(h.w, h.d.getElementById('studio-tool-select'), 'quiz');

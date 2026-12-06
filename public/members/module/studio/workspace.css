@@ -173,6 +173,54 @@ body[data-studio-mode="home"] .save-indicator, body[data-studio-mode="home"] #un
 .presentation-slide-number { font-size: 11px; }
 .presentation-slide-thumb { box-shadow: none; }
 .presentation-slide-thumb span { font-size: 11px; line-height: 1.4; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.presentation-slide-thumb { position: relative; display: block; padding: 0; container-type: inline-size; }
+.presentation-slide-thumb .presentation-slide-thumb-elements { display: block; max-width: none; overflow: hidden; }
+.presentation-slide-thumb .presentation-thumb-el { position: absolute; display: block; max-width: none; overflow: hidden; line-height: 1.2; white-space: pre-wrap; overflow-wrap: anywhere; }
+.presentation-slide-thumb .presentation-thumb-image { position: absolute; inset: 0; display: block; max-width: none; overflow: hidden; background: #dbe5e8; }
+.presentation-slide-thumb .presentation-thumb-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.presentation-slide-thumb .presentation-thumb-el-shape { border: 1px solid; }
+.presentation-slide-thumb .presentation-thumb-el-quiz { background: #fff; border: 1px solid #cbd5e1; border-radius: 2px; color: #334155; }
+.presentation-slide-thumb .presentation-thumb-quiz { display: block; padding: 3%; font-size: 4cqw; line-height: 1.3; }
+.presentation-slide-thumb .presentation-thumb-el-table { background: repeating-linear-gradient(#e2e8f0 0 1px, #fff 1px 5px); border: 1px solid #cbd5e1; }
+.presentation-quiz-answer-field { display: grid; gap: 5px; }
+.presentation-quiz-answer-field > button { justify-self: end; padding: 4px 8px; color: var(--chem-muted); background: transparent; border: 1px solid var(--chem-line); border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
+.presentation-quiz-answer-field > button:hover:not(:disabled) { color: var(--chem-danger); border-color: var(--chem-danger); }
+.presentation-quiz-answer-field > button:disabled { opacity: .45; cursor: not-allowed; }
+.presentation-quiz-hint { margin: 0; color: var(--chem-muted); font-size: 12px; line-height: 1.45; }
+.presentation-builder-quiz { display: flex; flex-direction: column; height: 100%; min-width: 0; overflow: auto; box-sizing: border-box; pointer-events: auto; font-size: max(13px, calc(15 * 100cqi / 960)); }
+.presentation-element.is-quiz { touch-action: pan-y; }
+.presentation-quiz-drag { touch-action: none; }
+.presentation-builder-quiz > * { flex-shrink: 0; min-width: 0; }
+.presentation-quiz-inline-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.presentation-quiz-inline-toolbar :is(button, select), .presentation-quiz-inline-add { color: #475569; background: #f8fafc; border: 1px solid #d5dee8; border-radius: 5px; font: inherit; font-size: max(11px, .8em); padding: .3em .5em; }
+.presentation-quiz-inline-toolbar select { min-width: 0; max-width: 65%; }
+.presentation-quiz-drag { cursor: grab; white-space: nowrap; }
+.presentation-quiz-drag:active { cursor: grabbing; }
+.presentation-quiz-inline-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; user-select: text; -webkit-user-select: text; border: 1px solid transparent; border-radius: 4px; padding: .15em .2em; outline: none; }
+.presentation-builder-quiz > .presentation-quiz-inline-text { flex: 0 0 auto; }
+.presentation-quiz-inline-text[contenteditable="true"]:hover { border-color: #b7c8d8; }
+.presentation-quiz-inline-text[contenteditable="true"]:focus { border-color: #1986e6; box-shadow: 0 0 0 2px #1986e61a; }
+.presentation-quiz-inline-text:empty::before { content: attr(data-placeholder); color: #768398; pointer-events: none; }
+.presentation-builder-quiz .presentation-quiz-q-preview { display: block; font-weight: 650; }
+.presentation-builder-quiz .presentation-quiz-opt-preview { padding: .45em .6em; gap: .5em; background: #f8fafc; border: 1px solid #e2e8f0; font-size: inherit; border-radius: 6px; }
+.presentation-builder-quiz .presentation-quiz-opt-preview.is-correct { border-color: #85b7a5; background: #f0f8f4; }
+.presentation-quiz-opt-preview > input { width: max(13px, 1em); height: max(13px, 1em); margin: 0; flex: 0 0 auto; accent-color: #0d7a6a; cursor: pointer; }
+.presentation-quiz-inline-remove { background: transparent; border: 0; color: #788493; font: inherit; min-width: 1.5em; cursor: pointer; }
+.presentation-quiz-inline-remove:hover:not(:disabled) { color: #c43749; }
+.presentation-quiz-inline-remove:disabled { opacity: .25; cursor: default; }
+.presentation-quiz-inline-add { align-self: flex-start; cursor: pointer; }
+.presentation-quiz-inline-add:disabled { opacity: .4; }
+.presentation-quiz-open-preview, .presentation-quiz-key-preview { min-height: 3em; padding: .7em; color: #64748b; border: 1px dashed #cbd5e1; border-radius: 6px; white-space: normal; }
+.presentation-quiz-inline-key { color: #657185; font-size: .85em; }
+.presentation-quiz-properties, .presentation-quiz-style { display: grid; gap: 12px; }
+.presentation-quiz-properties .presentation-field:has(> input[type="checkbox"]) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: flex-start; gap: 9px; }
+.presentation-quiz-properties .presentation-field > input[type="checkbox"] { width: 18px; height: 18px; min-height: 18px; flex: 0 0 auto; margin: 0; accent-color: var(--chem-primary); }
+.presentation-quiz-style { border-top: 1px solid var(--chem-line); padding-top: 10px; }
+.presentation-quiz-style > summary { cursor: pointer; color: var(--chem-muted); font-size: 12px; }
+.presentation-quiz-style[open] > summary { margin-bottom: 12px; }
+.presentation-element-advanced { border-top: 1px solid var(--chem-line); padding-top: 10px; }
+.presentation-element-advanced > summary { color: var(--chem-muted); cursor: pointer; font-size: 12px; }
+.presentation-element-advanced[open] > :not(summary) { margin-top: 12px; }
 .presentation-notes { padding: 12px 16px; }
 .presentation-notes summary { font-size: 12px; }
 .presentation-status { font-size: 11px; line-height: 1.5; }

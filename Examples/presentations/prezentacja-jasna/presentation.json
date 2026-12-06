@@ -90,6 +90,195 @@
           "color": "#17233a"
         }
       ]
+    },
+    {
+      "slideId": "jasna-wiele-odpowiedzi",
+      "title": "Quiz — wiele odpowiedzi",
+      "layout": "quiz",
+      "backgroundType": "solid",
+      "background": "#ffffff",
+      "gradientFrom": "#eaf7f3",
+      "gradientTo": "#ffffff",
+      "gradientAngle": 135,
+      "backgroundRef": "",
+      "backgroundRepositoryId": "",
+      "notes": "",
+      "required": true,
+      "elements": [
+        {
+          "elementId": "jasna-multi-quiz",
+          "type": "quiz",
+          "x": 8,
+          "y": 10,
+          "width": 84,
+          "height": 80,
+          "rotation": 0,
+          "z": 1,
+          "locked": false,
+          "groupId": "",
+          "animationType": "none",
+          "animationOrder": 0,
+          "quizType": "multiple_choice",
+          "question": "Które pierwiastki tworzą cząsteczkę wody?",
+          "options": [
+            {
+              "id": "tlen",
+              "text": "Tlen",
+              "correct": true
+            },
+            {
+              "id": "wegiel",
+              "text": "Węgiel",
+              "correct": false
+            },
+            {
+              "id": "wodor",
+              "text": "Wodór",
+              "correct": true
+            }
+          ],
+          "acceptedAnswers": [],
+          "caseInsensitive": true,
+          "placeholder": "Wpisz odpowiedź…",
+          "explanation": "Cząsteczka H₂O zawiera tlen i wodór.",
+          "blockNextUntilCorrect": true,
+          "fontSize": 18,
+          "color": "#17233a",
+          "background": "#ffffff",
+          "borderColor": "#d9e2ec",
+          "borderRadius": 14
+        }
+      ]
+    },
+    {
+      "slideId": "jasna-krotka-odpowiedz",
+      "title": "Quiz — krótka odpowiedź",
+      "layout": "quiz",
+      "backgroundType": "solid",
+      "background": "#ffffff",
+      "gradientFrom": "#eaf7f3",
+      "gradientTo": "#ffffff",
+      "gradientAngle": 135,
+      "backgroundRef": "",
+      "backgroundRepositoryId": "",
+      "notes": "",
+      "required": true,
+      "elements": [
+        {
+          "elementId": "jasna-short-quiz",
+          "type": "quiz",
+          "x": 8,
+          "y": 10,
+          "width": 84,
+          "height": 80,
+          "rotation": 0,
+          "z": 1,
+          "locked": false,
+          "groupId": "",
+          "animationType": "none",
+          "animationOrder": 0,
+          "quizType": "short_text",
+          "question": "Jak nazywa się związek o wzorze H₂O?",
+          "options": [
+            {
+              "id": "opt-1",
+              "text": "Odpowiedź A",
+              "correct": true
+            },
+            {
+              "id": "opt-2",
+              "text": "Odpowiedź B",
+              "correct": false
+            },
+            {
+              "id": "opt-3",
+              "text": "Odpowiedź C",
+              "correct": false
+            },
+            {
+              "id": "opt-4",
+              "text": "Odpowiedź D",
+              "correct": false
+            }
+          ],
+          "acceptedAnswers": [
+            "woda"
+          ],
+          "caseInsensitive": true,
+          "placeholder": "Wpisz odpowiedź…",
+          "explanation": "Poprawna nazwa to woda.",
+          "blockNextUntilCorrect": true,
+          "fontSize": 18,
+          "color": "#17233a",
+          "background": "#ffffff",
+          "borderColor": "#d9e2ec",
+          "borderRadius": 14
+        }
+      ]
+    },
+    {
+      "slideId": "jasna-pytanie-otwarte",
+      "title": "Pytanie otwarte — samodzielna praca",
+      "layout": "open-question",
+      "backgroundType": "solid",
+      "background": "#ffffff",
+      "gradientFrom": "#eaf7f3",
+      "gradientTo": "#ffffff",
+      "gradientAngle": 135,
+      "backgroundRef": "",
+      "backgroundRepositoryId": "",
+      "notes": "",
+      "required": true,
+      "elements": [
+        {
+          "elementId": "jasna-open-quiz",
+          "type": "quiz",
+          "x": 8,
+          "y": 10,
+          "width": 84,
+          "height": 80,
+          "rotation": 0,
+          "z": 1,
+          "locked": false,
+          "groupId": "",
+          "animationType": "none",
+          "animationOrder": 0,
+          "quizType": "open_answer",
+          "question": "Wyjaśnij własnymi słowami, dlaczego woda jest dobrym rozpuszczalnikiem wielu substancji.",
+          "options": [
+            {
+              "id": "opt-1",
+              "text": "Odpowiedź A",
+              "correct": true
+            },
+            {
+              "id": "opt-2",
+              "text": "Odpowiedź B",
+              "correct": false
+            },
+            {
+              "id": "opt-3",
+              "text": "Odpowiedź C",
+              "correct": false
+            },
+            {
+              "id": "opt-4",
+              "text": "Odpowiedź D",
+              "correct": false
+            }
+          ],
+          "acceptedAnswers": [],
+          "caseInsensitive": true,
+          "placeholder": "Wpisz odpowiedź…",
+          "explanation": "Porównaj swoją odpowiedź: cząsteczka wody jest polarna i może oddziaływać z jonami oraz cząsteczkami polarnymi.",
+          "blockNextUntilCorrect": true,
+          "fontSize": 18,
+          "color": "#17233a",
+          "background": "#ffffff",
+          "borderColor": "#d9e2ec",
+          "borderRadius": 14
+        }
+      ]
     }
   ]
 }

@@ -5,7 +5,7 @@ const SAFE_ELEMENT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
 const SAFE_REPOSITORY_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ELEMENT_TYPES = new Set(['text', 'heading', 'image', 'shape', 'formula', 'icon', 'table', 'button', 'code', 'embed', 'quiz']);
-const LAYOUTS = new Set(['blank', 'title', 'title-content', 'title-image', 'text-image', 'two-columns', 'image-full', 'quote', 'table', 'question', 'section']);
+const LAYOUTS = new Set(['blank', 'title', 'title-content', 'title-image', 'text-image', 'two-columns', 'image-full', 'quote', 'table', 'question', 'quiz', 'open-question', 'section']);
 const FONTS = new Set(['inter', 'roboto', 'open-sans', 'montserrat', 'poppins', 'lato', 'nunito', 'arial', 'verdana', 'lora', 'merriweather', 'playfair', 'georgia', 'times', 'jetbrains-mono', 'source-code-pro', 'mono']);
 
 function line(value, limit = 500) {
@@ -152,11 +152,15 @@ function normalizeElement(value, index) {
   };
   if (type === 'quiz') return {
     ...base,
+    quizType: ['single_choice', 'multiple_choice', 'short_text', 'open_answer'].includes(source.quizType) ? source.quizType : 'single_choice',
     question: text(source.question || source.content, 1000),
     options: (Array.isArray(source.options) ? source.options : []).slice(0, 6).map((value, index) => {
       const option = value && typeof value === 'object' ? value : {};
-      return { id: stableId(option.id, `opt-${index + 1}`), text: line(option.text || option.label, 300), correct: option.correct === true };
+      return { id: stableId(option.id, `opt-${index + 1}`), text: text(option.text ?? option.label, 300), correct: option.correct === true };
     }),
+    acceptedAnswers: (Array.isArray(source.acceptedAnswers) ? source.acceptedAnswers : []).map(value => line(value, 300)).filter(Boolean).slice(0, 20),
+    caseInsensitive: source.caseInsensitive !== false,
+    placeholder: line(source.placeholder, 180) || 'Wpisz odpowiedź…',
     explanation: text(source.explanation, 1000),
     blockNextUntilCorrect: Boolean(source.blockNextUntilCorrect ?? source.lockNext),
     fontSize: number(source.fontSize, 18, 12, 48),
@@ -243,7 +247,9 @@ function validateDefinition(value, requestedId = '') {
     slide.elements.forEach((element, elementIndex) => {
       if (elementIds.has(element.elementId)) errors.push({ code: 'PRESENTATION_ELEMENT_ID_DUPLICATE', path: `slides[${slideIndex}].elements[${elementIndex}].elementId` });
       elementIds.add(element.elementId);
-      if (element.type === 'quiz' && (!element.question || element.options.length < 2 || !element.options.some((option) => option.correct) || element.options.some((option) => !option.text))) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}]` });
+      if (element.type === 'quiz' && (!element.question
+        || (['single_choice', 'multiple_choice'].includes(element.quizType) && (element.options.length < 2 || !element.options.some(option => option.correct) || element.options.some(option => !option.text)))
+        || (element.quizType === 'short_text' && definition.metadata.status === 'published' && !element.acceptedAnswers.length))) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}]` });
       if (element.type === 'image' && !element.ref) errors.push({ code: 'PRESENTATION_IMAGE_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}].ref` });
       if (element.type === 'embed' && !element.url) errors.push({ code: 'PRESENTATION_EMBED_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}].url` });
       if (element.type === 'button' && !element.href) errors.push({ code: 'PRESENTATION_BUTTON_LINK_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}].href` });

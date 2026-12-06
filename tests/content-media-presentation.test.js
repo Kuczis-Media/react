@@ -673,6 +673,31 @@ test('published presentations preserve Studio quizzes, animations, grouping and 
   assert.equal(presentationCommon.validateDefinition(invalid).errors[0].code,'PRESENTATION_QUIZ_INVALID');
 });
 
+test('presentation quiz types and answer keys survive publishing and evaluate without accidental acceptance', () => {
+  for(const [layout,type] of [['quiz','single_choice'],['open-question','open_answer']]) {
+    const value=presentationModel.createPresentation({presentationId:'layout',metadata:{status:'published'},slides:[{layout}]});
+    assert.equal(value.slides[0].elements[0].quizType,type);assert.equal(presentationCommon.validateDefinition(value).valid,true);
+    assert.equal(presentationCommon.normalizeDefinition(value).slides[0].layout,layout);
+  }
+  const seeds=[
+    {quizType:'single_choice',options:[{id:'a',text:'Tak',correct:true},{id:'b',text:'Nie',correct:false}]},
+    {quizType:'multiple_choice',options:[{id:'a',text:'Tlen\ni wodór',correct:true},{id:'b',text:'Woda',correct:false},{id:'c',text:'Węgiel',correct:true}]},
+    {quizType:'short_text',acceptedAnswers:['H2O','Woda'],caseInsensitive:true},
+    {quizType:'open_answer',placeholder:'Opisz doświadczenie własnymi słowami.'}
+  ];
+  const draft=presentationModel.createPresentation({presentationId:'quiz-types',metadata:{status:'published'},slides:[{slideId:'one',elements:seeds.map((seed,i)=>({elementId:`q-${i}`,type:'quiz',question:'Treść\npytania',...seed}))}]});
+  const checked=presentationCommon.validateDefinition(JSON.parse(presentationModel.serialize(draft)),'quiz-types');assert.equal(checked.valid,true);
+  assert.deepEqual(checked.definition.slides[0].elements.map(item=>item.quizType),seeds.map(item=>item.quizType));
+  const [,multiple,short,open]=checked.definition.slides[0].elements;
+  assert.equal(multiple.options[0].text,'Tlen\ni wodór');assert.equal(multiple.question,'Treść\npytania');
+  assert.equal(presentationModel.evaluateQuiz(multiple,['a','c']).passed,true);
+  for(const value of [['a'],['a','b','c'],['constructor'],[]])assert.equal(presentationModel.evaluateQuiz(multiple,value).passed,false);
+  assert.equal(presentationModel.evaluateQuiz(short,' WODA ').passed,true);short.caseInsensitive=false;assert.equal(presentationModel.evaluateQuiz(short,'WODA').passed,false);
+  assert.equal(presentationModel.evaluateQuiz(open,'').passed,false);assert.equal(presentationModel.evaluateQuiz(open,'Odpowiedź ucznia').automatic,false);
+  short.acceptedAnswers=[];assert.equal(presentationCommon.validateDefinition(checked.definition).valid,false);
+  checked.definition.metadata.status='draft';assert.equal(presentationCommon.validateDefinition(checked.definition).valid,true);
+});
+
 test('media labels persist without moving files, and concurrent label writes preserve other edits', async () => {
   const originalSha = 'a'.repeat(40), indexSha = 'b'.repeat(40), changedSha = 'c'.repeat(40);
   let metadataReads = 0, writes = 0, saved;

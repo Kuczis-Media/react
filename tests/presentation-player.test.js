@@ -47,6 +47,60 @@ test('published slide quiz blocks navigation, renders chemical indices and treat
   assert.equal(h.w.pwned,undefined);
 });
 
+test('a mobile quiz remains usable after resize, preserves the answer and still blocks navigation', async t => {
+  const definition=model.createPresentation({presentationId:'test',metadata:{status:'published'},slides:[
+    {slideId:'one',elements:[{elementId:'quiz',type:'quiz',question:'Długie pytanie o doświadczenie',animationType:'fade-in',animationOrder:1,
+      options:[{id:'a',text:'Niepoprawna odpowiedź',correct:false},{id:'b',text:'Poprawna odpowiedź',correct:true}],blockNextUntilCorrect:true,explanation:'Wyjaśnienie.'}]},
+    {slideId:'two',layout:'title'}]});
+  const h=await player(t,{definition,prepare:w=>Object.defineProperty(w,'innerWidth',{value:390,writable:true})});
+  const panel=h.d.getElementById('presentation-mobile-quizzes'),next=h.d.getElementById('presentation-player-next');
+  assert.equal(panel.hidden,false);assert.equal(panel.querySelectorAll('.presentation-quiz-option').length,2);
+  assert.ok(panel.querySelector('.is-anim-hidden'));
+  next.click();assert.ok(panel.querySelector('.is-anim-visible'));
+  next.click();assert.equal(h.d.getElementById('presentation-player-position').textContent,'1 / 2');
+  assert.notEqual(panel.querySelector('.presentation-quiz-locked-msg').style.display,'none');
+  panel.querySelectorAll('.presentation-quiz-option')[0].click();assert.match(panel.querySelector('[role=status]').textContent,/Spróbuj/);
+  h.w.innerWidth=1024;h.w.dispatchEvent(new h.w.Event('resize'));await settle();
+  assert.equal(panel.hidden,true);assert.ok(h.d.querySelector('#presentation-player-stage .presentation-quiz-option.is-incorrect'));
+  h.w.innerWidth=390;h.w.dispatchEvent(new h.w.Event('resize'));await settle();
+  panel.querySelectorAll('.presentation-quiz-option')[1].click();assert.match(panel.querySelector('[role=status]').textContent,/Wyjaśnienie/);
+  next.click();assert.equal(h.d.getElementById('presentation-player-position').textContent,'2 / 2');
+  h.d.getElementById('presentation-player-previous').click();assert.ok(panel.querySelector('.presentation-quiz-option.is-correct'));
+});
+
+test('multiple choice requires the exact set and keeps selections when revisiting a slide', async t => {
+  const definition=model.createPresentation({presentationId:'test',slides:[{slideId:'one',elements:[
+    {elementId:'multi',type:'quiz',quizType:'multiple_choice',question:'Wybierz pierwiastki',blockNextUntilCorrect:true,
+      options:[{id:'a',text:'Tlen',correct:true},{id:'b',text:'Woda',correct:false},{id:'c',text:'Wodór',correct:true}]}]}, {slideId:'two',elements:[]}]});
+  const h=await player(t,{definition}),next=h.d.getElementById('presentation-player-next');
+  const buttons=()=>h.d.querySelectorAll('.presentation-quiz-option');
+  buttons()[0].click();h.d.querySelector('.presentation-quiz-submit').click();next.click();
+  assert.equal(h.d.getElementById('presentation-player-position').textContent,'1 / 2');
+  buttons()[1].click();buttons()[2].click();h.d.querySelector('.presentation-quiz-submit').click();
+  assert.match(h.d.querySelector('[role=status]').textContent,/Spróbuj/);
+  buttons()[1].click();h.d.querySelector('.presentation-quiz-submit').click();
+  assert.match(h.d.querySelector('[role=status]').textContent,/Poprawna/);assert.ok([...buttons()].every(button=>button.disabled));
+  next.click();h.d.getElementById('presentation-player-previous').click();
+  assert.deepEqual([...buttons()].filter(button=>button.getAttribute('aria-pressed')==='true').map(button=>button.dataset.optionId),['a','c']);
+});
+
+test('short and open responses retain drafts and use the correct completion rule on mobile', async t => {
+  for(const type of ['short_text','open_answer']) {
+    const definition=model.createPresentation({presentationId:'test',metadata:{status:'published'},slides:[{slideId:'one',elements:[
+      {elementId:'text-response',type:'quiz',quizType:type,question:'Opisz lub nazwij substancję.',acceptedAnswers:['Woda','H2O'],blockNextUntilCorrect:true,explanation:'Omówienie: woda.'}]}, {slideId:'two',elements:[]}]});
+    const h=await player(t,{definition,prepare:w=>Object.defineProperty(w,'innerWidth',{value:390,writable:true})});
+    const response=h.d.querySelector('.presentation-quiz-response'),submit=h.d.querySelector('.presentation-quiz-submit'),next=h.d.getElementById('presentation-player-next');
+    submit.click();next.click();assert.equal(h.d.getElementById('presentation-player-position').textContent,'1 / 2');
+    response.value=type==='short_text'?'Niepoprawna':'To moja samodzielna dłuższa odpowiedź.';response.dispatchEvent(new h.w.Event('input',{bubbles:true}));
+    if(type==='short_text'){submit.click();assert.match(h.d.querySelector('.presentation-quiz-feedback').textContent,/Spróbuj/);response.value='  WODA  ';response.dispatchEvent(new h.w.Event('input',{bubbles:true}));}
+    submit.click();assert.ok(response.readOnly);assert.ok(submit.disabled);assert.match(h.d.querySelector('.presentation-quiz-feedback').textContent,/Omówienie/);
+    if(type==='open_answer')assert.doesNotMatch(h.d.querySelector('.presentation-quiz-feedback').textContent,/Poprawna odpowiedź/);
+    h.d.querySelector('.presentation-quiz-edit-answer').click();assert.equal(response.readOnly,false);next.click();assert.equal(h.d.getElementById('presentation-player-position').textContent,'1 / 2');
+    submit.click();assert.ok(response.readOnly);
+    next.click();h.d.getElementById('presentation-player-previous').click();assert.equal(h.d.querySelector('.presentation-quiz-response').value,response.value);
+  }
+});
+
 test('current draft preview requires an admin and never fetches the stale remote definition or writes learner progress', async t=>{
   const definition=model.createPresentation({presentationId:'test',metadata:{title:'Bieżący szkic'}});
   const h=await player(t,{definition,roles:['admin'],draft:true});

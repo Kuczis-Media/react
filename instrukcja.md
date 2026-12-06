@@ -963,7 +963,7 @@ Każdą kartę dodaje się tak samo:
 1. Otwórz **Studio treści → Prezentacja**.
 2. Wybierz repozytorium i kliknij **Nowa**, albo otwórz prezentację z biblioteki po lewej.
 3. Ustaw trwałe `presentationId`, tytuł, motyw, proporcje i sposób liczenia postępu.
-4. Dodawaj slajdy i wybieraj układ: pusty, tytuł, tytuł z treścią, tytuł z obrazem, tekst z obrazem, dwie kolumny, pełny obraz, cytat, tabela, pytanie lub dział.
+4. Dodawaj slajdy i wybieraj układ: pusty, tytuł, tytuł z treścią, tytuł z obrazem, tekst z obrazem, dwie kolumny, pełny obraz, cytat, tabela, quiz interaktywny, pytanie otwarte, dyskusja w grupie lub dział.
 5. Z górnego paska dodaj tekst, nagłówek, obraz, kształt/linię, wzór, ikonę, tabelę, przycisk, kod albo bezpieczny embed. Element można przeciągać, zmieniać jego rozmiar ośmioma uchwytami, wyrównywać, przesuwać między warstwami, zablokować, duplikować i usunąć.
 6. Obraz wybierz w Media Managerze. Możesz użyć lokalnego `photos/` albo `assets/shared/`; nie wpisuj ręcznie ścieżki GitHub.
 7. Dla obrazu możesz włączyć **Tryb Przytnij** i przeciągnąć widoczny fragment niezależnie od rozmiaru ramki. Narożniki domyślnie zachowują proporcje; przełącznik w panelu pozwala to wyłączyć.
@@ -972,6 +972,16 @@ Każdą kartę dodaje się tak samo:
 10. W Dashboard Builderze dodaj kartę **Prezentacja ChemDisk**, wybierz repozytorium i prezentację, a następnie opublikuj dashboard.
 
 Uczeń otwiera wspólny odtwarzacz ChemDisk. Postęp korzysta ze stabilnych `slideId`, więc sama zmiana kolejności slajdów nie kasuje odwiedzin. Draft jest dostępny tylko w podglądzie administratora; zwykły kursant widzi wyłącznie wersję opublikowaną.
+
+Wybierz **Quiz** z paska albo gotowy układ **Quiz interaktywny** / **Pytanie otwarte**. Kliknij treść pytania lub odpowiedzi bezpośrednio na slajdzie i zacznij pisać. Kółkiem oznaczysz poprawną odpowiedź jednokrotnego wyboru, a checkboxami — kilka poprawnych odpowiedzi. **Dodaj odpowiedź** tworzy kolejne pole (łącznie 2–6), a **×** usuwa odpowiedź. Aby przesunąć całą kartę quizu, przeciągnij uchwyt **Przesuń**. Panel boczny pozwala edytować te same treści; wygląd, pozycja i animacje są w osobnych rozwijanych ustawieniach.
+
+Dostępne rodzaje: **Jedna odpowiedź**, **Wiele odpowiedzi**, **Krótka odpowiedź** i **Pytanie otwarte**. Wiele odpowiedzi wymaga zaznaczenia dokładnie poprawnego zestawu i kliknięcia **Sprawdź odpowiedź**. Przy krótkiej odpowiedzi wpisz akceptowane warianty, każdy w osobnej linii; możesz wyłączyć pomijanie wielkości liter. Uzupełnienie klucza jest wymagane przed publikacją. Pytanie otwarte służy do samodzielnej pracy: uczeń wpisuje tekst i zatwierdza go, a potem widzi omówienie lub przykładową odpowiedź. Nie jest ono oceniane automatycznie. Tekst pozostaje przy powrocie na slajd w tej samej otwartej prezentacji; nie jest zapisywany jako praca do oceny w panelu administratora. Przyciskiem **Zmień odpowiedź** uczeń może wrócić do edycji.
+
+Opcjonalna blokada wymaga poprawnej odpowiedzi w pytaniach sprawdzanych automatycznie albo wpisania i zatwierdzenia odpowiedzi otwartej. Na telefonach i mniejszych tabletach quiz pojawia się pod slajdem, z czytelnym tekstem i przyciskami. Jeżeli slajd zawiera wyłącznie quiz, pusty podgląd slajdu jest pomijany. Na większym ekranie quiz pozostaje na slajdzie; dłuższą zawartość karty można przewinąć. Animacje i blokada działają w obu układach.
+
+Przeciąganie zdjęcia i uchwytów rozmiaru zachowuje wczytany obraz. **Shift** ogranicza przesunięcie do jednej osi, **Alt** wyłącza przyciąganie do prowadnic, a **Esc** anuluje ruch. Plik przeciągnięty z dysku trafia w okolice miejsca upuszczenia, z zachowaniem proporcji. Przejście z miniatury do oryginału następuje po przygotowaniu większego obrazu. Przykładowe pytania wielu odpowiedzi, krótkie i otwarte są w `Examples/presentations/prezentacja-jasna/presentation.json`.
+
+Lista slajdów w Studio pokazuje uproszczone miniatury ich zawartości. Ilustracje są ładowane w miarę przewijania listy, korzystając z miniaturek plików, jeśli są dostępne. Edycja, zmiana rozmiaru i kolejności aktualizują podgląd; miniatura jest orientacyjna, a pełny wygląd sprawdzisz przez **Podgląd**.
 
 Definicja prezentacji i zapisany postęp są pobierane równolegle. Link ze wskazanym repozytorium otwiera materiał wyłącznie z tej biblioteki; po przeniesieniu pliku popraw repozytorium w karcie kursu. Przy błędzie zapisu użyj **Ponów zapis** przy komunikacie postępu. Podgląd Studio i okno prezentera nie zapisują postępu ucznia.
 

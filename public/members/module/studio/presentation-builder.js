@@ -310,6 +310,7 @@
   function renderSlides() {
     if (root.NextMedUI?.render('studio-presentation-slides', elements.slides, {
       slides: state.presentation.slides, selected: state.selectedSlideId,
+      presentationId: state.presentation.presentationId, repositoryId: state.repositoryId, aspectRatio: state.presentation.settings.aspectRatio,
       onMove(sourceId, target) {
         const from = state.presentation.slides.findIndex((entry) => entry.slideId === sourceId);
         if (from < 0 || from === target || target < 0 || target >= state.presentation.slides.length) return;
@@ -451,6 +452,12 @@
       return row;
     });
     elements.slides.replaceChildren(...rows);
+  }
+
+  let slideThumbnailTimer = 0;
+  function scheduleSlideThumbnails() {
+    root.clearTimeout(slideThumbnailTimer);
+    slideThumbnailTimer = root.setTimeout(() => { slideThumbnailTimer = 0; renderSlides(); }, 120);
   }
 
   function openSlideContextMenu(x, y, slide, index) {
@@ -600,10 +607,12 @@
       if (element.content !== startContent) {
         pushHistory(startSnap);
         saveLocal();
+        scheduleSlideThumbnails();
         setStatus('Zaktualizowano tekst.');
       }
       renderProperties();
-      renderCanvas();
+      renderFormattedText(content, element.content);
+      syncCanvasSelection();
     };
 
     content.addEventListener('input', onInput);
@@ -689,6 +698,7 @@
       const cached = imageBlobCache.get(cacheKey);
       if (cached?.url) {
         const image = create('img');
+        image.draggable = false;
         image.src = cached.url;
         image.alt = element.alt || '';
         image.style.objectFit = element.fit;
@@ -726,54 +736,7 @@
       embed.append(create('span', '', '▣'), create('strong', '', element.title), create('small', '', element.url || 'Wpisz dozwolony URL osadzenia'));
       node.append(embed);
     } else if (element.type === 'quiz') {
-      const quizWrap = create('div', 'presentation-builder-quiz');
-      Object.assign(quizWrap.style, {
-        background: element.background || '#ffffff',
-        border: `1.5px solid ${element.borderColor || '#d9e2ec'}`,
-        borderRadius: window.ChemPresentationLayout.length(element.borderRadius || 14),
-        color: element.color || '#17233a',
-        padding: `${window.ChemPresentationLayout.length(14)} ${window.ChemPresentationLayout.length(18)}`,
-        height: '100%',
-        boxSizing: 'border-box',
-        overflow: 'hidden',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'space-between'
-      });
-      const qTitle = create('div', 'presentation-quiz-q-preview');
-      qTitle.style.fontWeight = '700';
-      qTitle.style.fontSize = window.ChemPresentationLayout.length(element.fontSize || 18);
-      qTitle.style.marginBottom = window.ChemPresentationLayout.length(10);
-      qTitle.textContent = element.question || 'Wybierz poprawną odpowiedź:';
-      if (element.blockNextUntilCorrect) {
-        const lockBadge = create('span', 'presentation-quiz-lock-badge', ' 🔒 Blokada');
-        lockBadge.style.cssText = 'font-size: 11px; background: #fee2e2; color: #991b1b; padding: 2px 6px; border-radius: 4px; margin-left: 8px; vertical-align: middle;';
-        qTitle.append(lockBadge);
-      }
-      quizWrap.append(qTitle);
-
-      const optList = create('div', 'presentation-quiz-opts-preview');
-      optList.style.display = 'grid';
-      optList.style.gap = window.ChemPresentationLayout.length(6);
-      (element.options || []).forEach((opt, idx) => {
-        const optRow = create('div', 'presentation-quiz-opt-preview');
-        optRow.style.cssText = 'display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; font-size: 13px; background: ' + (opt.correct ? '#ecfdf5; border: 1px solid #10b981;' : '#f8fafc; border: 1px solid #e2e8f0;');
-        optRow.style.fontSize = window.ChemPresentationLayout.length(13);
-        optRow.style.padding = `${window.ChemPresentationLayout.length(6)} ${window.ChemPresentationLayout.length(10)}`;
-        const badge = create('strong', '', `${String.fromCharCode(65 + idx)}.`);
-        badge.style.color = opt.correct ? '#059669' : '#64748b';
-        const txt = create('span', '', opt.text);
-        txt.style.flex = '1';
-        optRow.append(badge, txt);
-        if (opt.correct) {
-          const check = create('span', '', '✓');
-          check.style.cssText = 'color: #059669; font-weight: bold;';
-          optRow.append(check);
-        }
-        optList.append(optRow);
-      });
-      quizWrap.append(optList);
-      node.append(quizWrap);
+      node.append(renderQuizEditor(element));
     }
     if (element.elementId === state.selectedElementId && !element.locked) {
       ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].forEach((handle) => {
@@ -785,12 +748,154 @@
     return node;
   }
 
+  const QUIZ_TYPES = [['single_choice', 'Jedna odpowiedź'], ['multiple_choice', 'Wiele odpowiedzi'], ['short_text', 'Krótka odpowiedź'], ['open_answer', 'Pytanie otwarte']];
+
+  function renderQuizEditor(element) {
+    const wrap = create('div', 'presentation-builder-quiz');
+    Object.assign(wrap.style, { background: element.background || '#ffffff', color: element.color || '#17233a',
+      border: `${root.ChemPresentationLayout.length(2)} solid ${element.borderColor || '#d9e2ec'}`,
+      borderRadius: root.ChemPresentationLayout.length(element.borderRadius || 14), padding: root.ChemPresentationLayout.length(18),
+      gap: root.ChemPresentationLayout.length(12) });
+    const toolbar = create('div', 'presentation-quiz-inline-toolbar');
+    wrap.addEventListener('focusin', () => {
+      if (state.selectedElementId !== element.elementId) {
+        state.selectedElementId = element.elementId; state.selectedElementIds = new Set([element.elementId]);
+        syncCanvasSelection(); renderProperties(); updateToolbar();
+      }
+    });
+    const drag = create('button', 'presentation-quiz-drag', '⠿ Przesuń'); drag.type = 'button'; drag.dataset.quizDrag = '1';
+    drag.title = 'Przeciągnij quiz. Shift: jedna oś, Alt: bez przyciągania, Esc: anuluj.';
+    const type = select(element.quizType || 'single_choice', 'quizType', QUIZ_TYPES);
+    type.removeAttribute('data-presentation-field'); type.setAttribute('aria-label', 'Typ pytania');
+    type.addEventListener('change', () => {
+      mutate(() => setQuizType(element, type.value));
+      canvasElement(element.elementId)?.querySelector('.presentation-quiz-inline-toolbar select')?.focus({ preventScroll: true });
+    });
+    type.disabled = element.locked; toolbar.append(drag, type); wrap.append(toolbar);
+    const editable = (value, label, update, propertyPath, limit) => {
+      const field = create('div', 'presentation-quiz-inline-text', value);
+      field.contentEditable = element.locked ? 'false' : 'true'; field.dataset.quizEdit = '1'; field.dataset.placeholder = label;
+      field.setAttribute('contenteditable', element.locked ? 'false' : 'true');
+      field.tabIndex = element.locked ? -1 : 0;
+      field.setAttribute('role', 'textbox'); field.setAttribute('aria-label', label); field.setAttribute('aria-multiline', 'true');
+      let before = '';
+      field.addEventListener('focus', () => { before = snapshot(); });
+      field.addEventListener('input', () => {
+        const raw = root.ChemPresentationLayout.editableText(field).replace(/<\/?(?:sub|sup)>/g, '');
+        const text = raw.slice(0, limit);
+        if (raw.length > limit) { field.textContent = text; const range = root.document.createRange(); range.selectNodeContents(field); range.collapse(false); const selection = root.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
+        update(text); saveLocal(); scheduleSlideThumbnails(); setStatus('Niezapisane zmiany');
+        const inspector = elements.properties.querySelector(`[data-presentation-field="${propertyPath}"]`);
+        if (inspector) inspector.value = propertyPath === 'acceptedAnswers' ? element.acceptedAnswers.join('\n') : text;
+      });
+      field.addEventListener('blur', () => { if (before && before !== snapshot()) pushHistory(before); before = ''; });
+      field.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); field.blur(); } });
+      field.addEventListener('paste', event => {
+        event.preventDefault(); const text = (event.clipboardData?.getData('text/plain') || '').slice(0, limit);
+        const selection = root.getSelection(), range = selection?.rangeCount ? selection.getRangeAt(0) : null;
+        if (range && field.contains(range.commonAncestorContainer)) { range.deleteContents(); const node = root.document.createTextNode(text); range.insertNode(node); range.setStartAfter(node); range.collapse(true); selection.removeAllRanges(); selection.addRange(range); }
+        else field.textContent += text;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      return field;
+    };
+    const question = editable(element.question, 'Kliknij i wpisz pytanie', value => { element.question = value; }, 'question', 1000);
+    question.classList.add('presentation-quiz-q-preview'); question.style.fontSize = `max(16px, ${root.ChemPresentationLayout.length(element.fontSize || 18)})`; wrap.append(question);
+    const choice = ['single_choice', 'multiple_choice'].includes(element.quizType || 'single_choice');
+    if (choice) {
+      const options = create('div', 'presentation-quiz-opts-preview');
+      element.options.forEach((option, index) => {
+        const row = create('div', `presentation-quiz-opt-preview${option.correct ? ' is-correct' : ''}`);
+        const correct = create('input'); correct.type = element.quizType === 'multiple_choice' ? 'checkbox' : 'radio';
+        correct.name = `key-${element.elementId}`; correct.checked = option.correct; correct.disabled = element.locked;
+        correct.setAttribute('aria-label', `Odpowiedź ${String.fromCharCode(65 + index)} jest poprawna`);
+        correct.addEventListener('change', () => mutate(() => {
+          if (element.quizType === 'multiple_choice') option.correct = correct.checked;
+          else element.options.forEach(item => { item.correct = item === option; });
+        }));
+        const text = editable(option.text, `Odpowiedź ${String.fromCharCode(65 + index)}`, value => { option.text = value; }, `quizOpt${index}`, 300);
+        const remove = create('button', 'presentation-quiz-inline-remove', '×'); remove.type = 'button'; remove.title = `Usuń odpowiedź ${String.fromCharCode(65 + index)}`;
+        remove.setAttribute('aria-label', remove.title); remove.disabled = element.locked || element.options.length <= 2;
+        remove.addEventListener('click', () => propertyAction(`quiz-remove-${index}`)); row.append(correct, text, remove); options.append(row);
+      });
+      const add = create('button', 'presentation-quiz-inline-add', '＋ Dodaj odpowiedź'); add.type = 'button'; add.disabled = element.locked || element.options.length >= 6;
+      add.addEventListener('click', () => {
+        propertyAction('quiz-add');
+        const fields = canvasElement(element.elementId)?.querySelectorAll('.presentation-quiz-opt-preview [contenteditable="true"]') || [];
+        const field = fields[fields.length - 1];
+        if (field) { field.focus({ preventScroll: true }); const range = root.document.createRange(); range.selectNodeContents(field); const selection = root.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
+      }); wrap.append(options, add);
+    } else if (element.quizType === 'short_text') {
+      const label = create('small', 'presentation-quiz-inline-key', 'Poprawna krótka odpowiedź — klucz');
+      const key = editable(element.acceptedAnswers?.[0] || '', 'Kliknij i wpisz poprawną odpowiedź', value => { element.acceptedAnswers = [value, ...(element.acceptedAnswers || []).slice(1)]; }, 'acceptedAnswers', 300);
+      key.classList.add('presentation-quiz-key-preview'); wrap.append(label, key);
+    } else wrap.append(create('div', 'presentation-quiz-open-preview', 'Tutaj uczeń wpisze dłuższą odpowiedź. Pytanie do samodzielnej pracy.'));
+    return wrap;
+  }
+
+  function setQuizType(element, type) {
+    element.quizType = QUIZ_TYPES.some(([value]) => value === type) ? type : 'single_choice';
+    if (element.quizType === 'single_choice') {
+      const correct = element.options.find(option => option.correct) || element.options[0];
+      element.options.forEach(option => { option.correct = option === correct; });
+    }
+    if (!Array.isArray(element.acceptedAnswers)) element.acceptedAnswers = [];
+  }
+
+  function renderQuizProperties(element) {
+    const config = create('div', 'presentation-quiz-properties');
+    config.append(create('p', 'presentation-quiz-hint', 'Kliknij pytanie lub odpowiedź na slajdzie, aby pisać. Kółko lub kwadrat oznacza poprawną odpowiedź.'),
+      field('Rodzaj odpowiedzi', select(element.quizType || 'single_choice', 'quizType', QUIZ_TYPES)), field('Pytanie', textarea(element.question, 'question', { maxLength: 1000 })));
+    if (['single_choice', 'multiple_choice'].includes(element.quizType || 'single_choice')) {
+      element.options.forEach((option, index) => {
+        const row = create('div', 'presentation-quiz-answer-field');
+        row.append(field(`Odpowiedź ${String.fromCharCode(65 + index)}`, textarea(option.text, `quizOpt${index}`, { rows: 2, maxLength: 300 })));
+        if (element.quizType === 'multiple_choice') row.append(field('Poprawna odpowiedź', check(option.correct, `quizKey${index}`)));
+        const remove = button('Usuń', `quiz-remove-${index}`, true); remove.disabled = element.options.length <= 2;
+        remove.setAttribute('aria-label', `Usuń odpowiedź ${String.fromCharCode(65 + index)}`); row.append(remove); config.append(row);
+      });
+      const add = button('＋ Dodaj odpowiedź', 'quiz-add'); add.disabled = element.options.length >= 6; config.append(add);
+      if (element.quizType !== 'multiple_choice') config.append(field('Poprawna odpowiedź', select(String(Math.max(0, element.options.findIndex(option => option.correct))), 'quizCorrectIndex', element.options.map((option, index) => [String(index), `Odpowiedź ${String.fromCharCode(65 + index)}`]))));
+    } else if (element.quizType === 'short_text') config.append(
+      field('Akceptowane odpowiedzi', textarea((element.acceptedAnswers || []).join('\n'), 'acceptedAnswers'), 'Każdy poprawny wariant wpisz w osobnej linii.'),
+      field('Pomijaj wielkość liter', check(element.caseInsensitive !== false, 'caseInsensitive'))
+    );
+    else config.append(create('p', 'presentation-quiz-hint', 'Pytanie otwarte do samodzielnej pracy. Uczeń wpisuje i zatwierdza odpowiedź, a potem widzi omówienie. Brak automatycznej oceny.'));
+    config.append(field(element.quizType === 'open_answer' ? 'Omówienie / przykładowa odpowiedź' : 'Wyjaśnienie po odpowiedzi', textarea(element.explanation, 'explanation', { maxLength: 1000 })),
+      field(element.quizType === 'open_answer' ? 'Wymagaj wpisania i zatwierdzenia odpowiedzi' : 'Wymagaj poprawnej odpowiedzi przed przejściem dalej', check(element.blockNextUntilCorrect, 'blockNextUntilCorrect')));
+    const style = create('details', 'presentation-quiz-style'); style.append(create('summary', '', 'Wygląd i ustawienia'));
+    style.append(field('Identyfikator elementu', input(element.elementId, 'elementId', { readOnly: true })));
+    style.append(field('Rozmiar pytania', input(element.fontSize, 'fontSize', { type: 'number', min: 12, max: 48 })),
+      field('Kolor tekstu', input(element.color, 'color', { type: 'color' })), field('Tło', input(element.background, 'background', { type: 'color' })),
+      field('Ramka', input(element.borderColor, 'borderColor', { type: 'color' })), field('Zaokrąglenie', input(element.borderRadius, 'borderRadius', { type: 'range', min: 0, max: 40 })));
+    if (['short_text', 'open_answer'].includes(element.quizType)) style.append(field('Podpowiedź w polu ucznia', input(element.placeholder || 'Wpisz odpowiedź…', 'placeholder', { maxLength: 180 })));
+    config.append(style); return config;
+  }
+
   function applyGeometry(node, element) {
     Object.assign(node.style, {
       left: `${element.x}%`, top: `${element.y}%`, width: `${element.width}%`, height: `${element.height}%`,
       transform: `rotate(${element.rotation}deg)`, zIndex: String(element.z)
     });
     if (element.fontSize) node.style.setProperty('--elem-fs', String(element.fontSize));
+  }
+
+  function canvasElement(id) {
+    return [...elements.canvas.children].find(node => node.dataset.elementId === id) || null;
+  }
+
+  function syncCanvasSelection() {
+    for (const node of elements.canvas.querySelectorAll('[data-element-id]')) {
+      const element = selectedSlide()?.elements.find(item => item.elementId === node.dataset.elementId);
+      const selected = element && (element.elementId === state.selectedElementId || state.selectedElementIds?.has(element.elementId));
+      node.classList.toggle('is-selected', Boolean(selected));
+      const handles = node.querySelectorAll('.presentation-resize-handle');
+      if (!element || element.locked || element.elementId !== state.selectedElementId) handles.forEach(handle => handle.remove());
+      else if (handles.length && !node.classList.contains('is-inline-editing')) handles.forEach(handle => { handle.style.display = ''; });
+      else if (!handles.length) for (const direction of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) {
+        const handle = create('span', `presentation-resize-handle is-${direction}`); handle.dataset.resizeHandle = direction; node.append(handle);
+      }
+    }
   }
 
   function fontStack(font) {
@@ -822,8 +927,32 @@
     else display(await library.readMediaBlob(input));
   }
 
+  const imageRenderVersions = new WeakMap();
+  async function displayElementImage(node, element, reference, url, generation) {
+    const version = (imageRenderVersions.get(node) || 0) + 1; imageRenderVersions.set(node, version);
+    const current = node.querySelector('img');
+    try {
+      const candidate = create('img'); candidate.src = url;
+      if (current?.getAttribute('src') !== url && typeof candidate.decode === 'function') await candidate.decode();
+      if (!node.isConnected || element.ref !== reference || generation !== imageGeneration || imageRenderVersions.get(node) !== version) return;
+      const image = current || candidate;
+      image.draggable = false; image.alt = element.alt || ''; image.decoding = 'async';
+      if (image.getAttribute('src') !== url) image.src = url;
+      image.style.objectFit = element.fit; image.style.objectPosition = `${element.focalX}% ${element.focalY}%`;
+      image.style.borderRadius = root.ChemPresentationLayout.length(element.borderRadius); image.style.opacity = String(element.opacity ?? 1);
+      if (!current) { node.querySelector('.presentation-image-placeholder')?.remove(); node.prepend(image); }
+    } catch (_) {
+      if (!current && node.isConnected && imageRenderVersions.get(node) === version) {
+        const placeholder = node.querySelector('.presentation-image-placeholder'); if (placeholder) placeholder.textContent = 'Nie udało się wczytać obrazu';
+      }
+    }
+  }
+
   async function loadElementImage(node, element) {
     const generation = imageGeneration, reference = element.ref;
+    // Renderers construct detached nodes; cached callbacks may fire immediately.
+    await Promise.resolve();
+    if (!node.isConnected || generation !== imageGeneration) return;
     const cacheKey = `${element.repositoryId || state.repositoryId}:${state.presentation.presentationId}:${reference}`;
     try {
       const shared = reference.startsWith('assets/shared/');
@@ -831,10 +960,7 @@
         materialId: shared ? '' : state.presentation.presentationId, reference,
         repositoryId: element.repositoryId || state.repositoryId }, cacheKey, generation, url => {
         if (!node.isConnected || element.ref !== reference) return;
-        const image = create('img'); image.src = url; image.alt = element.alt; image.decoding = 'async';
-        image.style.objectFit = element.fit; image.style.objectPosition = `${element.focalX}% ${element.focalY}%`;
-        image.style.borderRadius = window.ChemPresentationLayout.length(element.borderRadius); image.style.opacity = String(element.opacity ?? 1);
-        node.replaceChildren(image, ...Array.from(node.querySelectorAll('.presentation-resize-handle')));
+        void displayElementImage(node, element, reference, url, generation);
       });
     } catch (_) { if (node.isConnected) node.querySelector('.presentation-image-placeholder')?.replaceChildren(document.createTextNode('Nie udało się wczytać obrazu')); }
   }
@@ -865,7 +991,7 @@
     Object.entries(options).forEach(([key, val]) => { if (key in node) node[key] = val; else node.setAttribute(key, val); });
     return node;
   }
-  function textarea(value, path) { const node = create('textarea'); node.value = value ?? ''; node.rows = 4; node.dataset.presentationField = path; return node; }
+  function textarea(value, path, options = {}) { const node = create('textarea'); node.value = value ?? ''; node.rows = options.rows || 4; if (options.maxLength) node.maxLength = options.maxLength; node.dataset.presentationField = path; return node; }
   function select(value, path, entries) {
     const node = create('select'); node.dataset.presentationField = path;
     entries.forEach(([entryValue, label]) => { const option = create('option', '', label); option.value = entryValue; node.append(option); });
@@ -1074,7 +1200,7 @@
     if (element) {
       const labels = { text: 'Pole tekstowe', heading: 'Nagłówek', image: 'Obraz', shape: 'Kształt / linia', formula: 'Wzór', icon: 'Ikona', table: 'Tabela', button: 'Przycisk', code: 'Blok kodu', embed: 'Bezpieczny embed', quiz: 'Interaktywny quiz' };
       elements.propertiesTitle.textContent = labels[element.type] || 'Element';
-      form.append(field('elementId', input(element.elementId, 'elementId', { readOnly: true })));
+      if (element.type !== 'quiz') form.append(field('elementId', input(element.elementId, 'elementId', { readOnly: true })));
       if (element.type === 'text' || element.type === 'heading') form.append(
         field('Treść', textarea(element.content, 'content')),
         field('Krój pisma', select(element.fontFamily, 'fontFamily', fontOptions())),
@@ -1142,19 +1268,10 @@
         field('Tytuł', input(element.title, 'title')),
         field('Dozwolony URL iframe', input(element.url, 'url', { placeholder: 'https://www.youtube-nocookie.com/embed/…' }), 'YouTube embed, Dokumenty Google albo podgląd pliku Google Drive.')
       );
-      if (element.type === 'quiz') form.append(
-        field('Pytanie', textarea(element.question, 'question')),
-        ...(element.options || []).map((opt, idx) => field(`Odpowiedź ${String.fromCharCode(65 + idx)}`, input(opt.text, `quizOpt${idx}`))),
-        field('Poprawna odpowiedź', select(String(element.options && element.options.findIndex((o) => o.correct) >= 0 ? element.options.findIndex((o) => o.correct) : 0), 'quizCorrectIndex', (element.options || []).map((o, idx) => [String(idx), `Odpowiedź ${String.fromCharCode(65 + idx)}`]))),
-        field('Wyjaśnienie (po odpowiedzi)', textarea(element.explanation, 'explanation')),
-        field('Blokuj przejście dalej do poprawnej odpowiedzi', check(element.blockNextUntilCorrect, 'blockNextUntilCorrect'), 'Uczeń nie przejdzie do następnego slajdu, dopóki nie wskaże właściwej opcji.'),
-        field('Rozmiar tekstu pytania', input(element.fontSize, 'fontSize', { type: 'number', min: 12, max: 48 })),
-        field('Kolor tekstu', input(element.color, 'color', { type: 'color' })),
-        field('Kolor tła karty', input(element.background, 'background', { type: 'color' })),
-        field('Kolor ramki', input(element.borderColor, 'borderColor', { type: 'color' })),
-        field('Zaokrąglenie', input(element.borderRadius, 'borderRadius', { type: 'range', min: 0, max: 40 }))
-      );
-      form.append(
+      if (element.type === 'quiz') form.append(renderQuizProperties(element));
+      const controls = element.type === 'quiz' ? create('details', 'presentation-element-advanced') : form;
+      if (element.type === 'quiz') controls.append(create('summary', '', 'Pozycja, animacja i warstwy'));
+      controls.append(
         field('Animacja wejścia', select(element.animationType || 'none', 'animationType', [
           ['none', 'Brak animacji'],
           ['fade-in', 'Zanikanie (Fade in)'],
@@ -1206,12 +1323,13 @@
           }
           state.selectedElementId = item.elementId;
           renderProperties();
-          renderCanvas();
+          syncCanvasSelection(); updateToolbar();
         });
         layersList.append(itemRow);
       });
       layersSection.append(layersList);
-      form.append(layersSection);
+      controls.append(layersSection);
+      if (element.type === 'quiz') form.append(controls);
     } else {
       elements.propertiesTitle.textContent = 'Slajd i prezentacja';
       form.append(
@@ -1262,7 +1380,10 @@
       else if (clean === 'progress.mode') state.presentation.progress.mode = raw;
     } else if (element) {
       const numeric = new Set(['fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'focalX', 'focalY', 'borderRadius', 'opacity', 'borderWidth', 'x', 'y', 'width', 'height', 'rotation', 'animationOrder']);
-      if (path === 'tableHeaders') element.headers = String(raw).split('|').map((item) => item.trim()).filter(Boolean).slice(0, 8);
+      if (path === 'quizType') setQuizType(element, raw);
+      else if (path === 'acceptedAnswers') element.acceptedAnswers = String(raw).split('\n').map(value => value.trim()).filter(Boolean).slice(0, 20);
+      else if (path.startsWith('quizKey')) { const option = element.options[Number(path.slice(7))]; if (option) option.correct = Boolean(raw); }
+      else if (path === 'tableHeaders') element.headers = String(raw).split('|').map((item) => item.trim()).filter(Boolean).slice(0, 8);
       else if (path === 'tableRows') element.rows = String(raw).split('\n').filter((line) => line.trim()).map((line) => line.split('|').map((item) => item.trim()).slice(0, 8)).slice(0, 20);
       else if (path.startsWith('quizOpt')) {
         const optIdx = parseInt(path.replace('quizOpt', ''), 10);
@@ -1286,7 +1407,7 @@
     }
     saveLocal();
     renderCanvas();
-    if (!element) renderSlides();
+    scheduleSlideThumbnails();
     setStatus('Niezapisane zmiany');
   }
 
@@ -1383,7 +1504,7 @@
       alt: (asset.displayName || asset.filename || 'Obraz').replace(/\.[^.]+$/, '') });
   }
 
-  async function insertImageFiles(files) {
+  async function insertImageFiles(files, dropPosition = null) {
     if (!files.length || state.pastingImage) return;
     const accepted = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml']);
     if (files.some(file => !accepted.has(file.type) || !file.size || file.size > 4 * 1024 * 1024)) {
@@ -1418,6 +1539,10 @@
         clearPreview();
         mutate(() => {
           const image = imageElement(asset);
+          if (dropPosition) {
+            image.x = Math.max(0, Math.min(100 - image.width, dropPosition.x - image.width / 2 + index * 2));
+            image.y = Math.max(0, Math.min(100 - image.height, dropPosition.y - image.height / 2 + index * 2));
+          }
           image.z = Math.max(0, ...slide.elements.map(item => item.z)) + 1;
           slide.elements.push(image);
           if (selectedSlide() === slide) state.selectedElementId = image.elementId;
@@ -1503,7 +1628,18 @@
       return;
     }
     mutate(() => {
-      if (action === 'clear-background') { slide.backgroundRef = ''; slide.backgroundType = 'solid'; }
+      if (action === 'quiz-add' && element?.type === 'quiz' && element.options.length < 6) {
+        let index = 1; while (element.options.some(option => option.id === `opt-${index}`)) index++;
+        element.options.push({ id: `opt-${index}`, text: `Odpowiedź ${String.fromCharCode(65 + element.options.length)}`, correct: false });
+      }
+      else if (action.startsWith('quiz-remove-') && element?.type === 'quiz' && element.options.length > 2) {
+        const index = Number(action.slice('quiz-remove-'.length));
+        if (Number.isInteger(index) && index >= 0 && index < element.options.length) {
+          const [removed] = element.options.splice(index, 1);
+          if (removed.correct && !element.options.some(option => option.correct)) element.options[0].correct = true;
+        }
+      }
+      else if (action === 'clear-background') { slide.backgroundRef = ''; slide.backgroundType = 'solid'; }
       else if (action === 'background-all') {
         state.presentation.slides.forEach((entry) => {
           entry.backgroundType = slide.backgroundType; entry.background = slide.background; entry.gradientFrom = slide.gradientFrom;
@@ -1701,9 +1837,17 @@
     state.undo.push(snapshot()); restore(state.redo.pop()); saveLocal(); render(); setStatus('Ponowiono zmianę.');
   }
 
+  let canvasGesture = false;
   function pointerDown(event) {
-    const node = event.target.closest('[data-element-id]');
+    if (canvasGesture) return;
+    let node = event.target.closest('[data-element-id]');
     const handle = event.target.dataset.resizeHandle || '';
+    const active = root.document.activeElement;
+    if (active && active !== event.target && active.matches('input,textarea,select,[contenteditable="true"]') && !active.contains(event.target) && !node?.contains(active)) {
+      const id = node?.dataset.elementId;
+      active.blur();
+      if (id) node = canvasElement(id);
+    }
 
     if (!node || !elements.canvas.contains(node)) {
       if (event.button !== 0 || (event.target !== elements.canvas && !elements.canvas.contains(event.target))) return;
@@ -1711,9 +1855,10 @@
         state.selectedElementId = '';
         state.selectedElementIds?.clear();
         renderProperties();
-        renderCanvas();
+        syncCanvasSelection();
       }
       const rect = elements.canvas.getBoundingClientRect();
+      canvasGesture = true;
       const startX = (event.clientX - rect.left) / rect.width * 100;
       const startY = (event.clientY - rect.top) / rect.height * 100;
       const marquee = create('div', 'presentation-marquee-box');
@@ -1748,12 +1893,17 @@
       const upMarquee = () => {
         root.removeEventListener('pointermove', moveMarquee);
         root.removeEventListener('pointerup', upMarquee);
+        root.removeEventListener('pointercancel', upMarquee);
+        root.removeEventListener('blur', upMarquee);
+        canvasGesture = false;
         marquee.remove();
         renderProperties();
-        renderCanvas();
+        syncCanvasSelection();
       };
       root.addEventListener('pointermove', moveMarquee);
       root.addEventListener('pointerup', upMarquee, { once: true });
+      root.addEventListener('pointercancel', upMarquee, { once: true });
+      root.addEventListener('blur', upMarquee, { once: true });
       event.preventDefault();
       return;
     }
@@ -1771,7 +1921,7 @@
     if (isMultiKey) {
       const allSelected = groupMembers.every((item) => state.selectedElementIds?.has(item.elementId));
       state.selectedElementIds = state.selectedElementIds || new Set();
-      if (allSelected) {
+      if (allSelected && !event.shiftKey) {
         groupMembers.forEach((item) => state.selectedElementIds.delete(item.elementId));
         state.selectedElementId = Array.from(state.selectedElementIds)[0] || '';
       } else {
@@ -1790,8 +1940,11 @@
       }
     }
     renderProperties();
-    renderCanvas();
+    syncCanvasSelection();
     updateToolbar();
+
+    if (event.target.closest('input,textarea,select,[contenteditable="true"],button:not([data-quiz-drag])')) return;
+    if (!state.selectedElementIds?.has(element.elementId)) return;
 
     if (element.locked || event.button !== 0) return;
     const cropDrag = element.type === 'image' && element.cropMode && !handle && event.target.matches('img');
@@ -1802,6 +1955,7 @@
     const startGeometries = new Map(selectedItems.map((item) => [item.elementId, clone(item)]));
 
     state.dragSnapshot = snapshot();
+    canvasGesture = true;
 
     const ensureGuide = (className) => {
       let g = elements.canvas.querySelector(`.${className}`);
@@ -1816,14 +1970,18 @@
       elements.canvas.classList.remove('has-guide-x', 'has-guide-y');
     };
 
-    const move = (moveEvent) => {
-      const dx = (moveEvent.clientX - start.x) / rect.width * 100;
-      const dy = (moveEvent.clientY - start.y) / rect.height * 100;
+    let moved = false;
+    const applyMove = (moveEvent) => {
+      if (!moved && Math.hypot(moveEvent.clientX - start.x, moveEvent.clientY - start.y) < 3) return;
+      moved = true;
+      let dx = (moveEvent.clientX - start.x) / rect.width * 100;
+      let dy = (moveEvent.clientY - start.y) / rect.height * 100;
+      if (moveEvent.shiftKey && !handle && !cropDrag) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; }
 
       if (cropDrag) {
         element.focalX = Math.max(0, Math.min(100, start.geometry.focalX - dx * 1.4));
         element.focalY = Math.max(0, Math.min(100, start.geometry.focalY - dy * 1.4));
-        const image = elements.canvas.querySelector(`[data-element-id="${CSS.escape(element.elementId)}"] img`);
+        const image = canvasElement(element.elementId)?.querySelector('img');
         if (image) image.style.objectPosition = `${element.focalX}% ${element.focalY}%`;
       } else if (!handle) {
         let nextX = Math.max(0, Math.min(100 - element.width, start.geometry.x + dx));
@@ -1833,16 +1991,16 @@
         let snapXGuide = null;
         let snapYGuide = null;
 
-        const centeredX = Math.abs(nextX + element.width / 2 - 50) < 1;
-        const centeredY = Math.abs(nextY + element.height / 2 - 50) < 1;
+        const centeredX = !moveEvent.altKey && !(moveEvent.shiftKey && dx === 0) && Math.abs(nextX + element.width / 2 - 50) < 1;
+        const centeredY = !moveEvent.altKey && !(moveEvent.shiftKey && dy === 0) && Math.abs(nextY + element.height / 2 - 50) < 1;
         if (centeredX) nextX = (100 - element.width) / 2;
         if (centeredY) nextY = (100 - element.height) / 2;
         elements.canvas.classList.toggle('has-guide-x', centeredX);
         elements.canvas.classList.toggle('has-guide-y', centeredY);
 
-        const others = selectedSlide().elements.filter((item) => !state.selectedElementIds?.has(item.elementId));
+        const others = moveEvent.altKey ? [] : selectedSlide().elements.filter((item) => !state.selectedElementIds?.has(item.elementId));
         for (const other of others) {
-          if (snapXGuide === null) {
+          if (snapXGuide === null && !(moveEvent.shiftKey && dx === 0)) {
             if (Math.abs(nextX - other.x) < SNAP_THRESHOLD) { nextX = other.x; snapXGuide = other.x; }
             else if (Math.abs((nextX + element.width / 2) - (other.x + other.width / 2)) < SNAP_THRESHOLD) {
               nextX = other.x + other.width / 2 - element.width / 2;
@@ -1852,7 +2010,7 @@
               snapXGuide = other.x + other.width;
             }
           }
-          if (snapYGuide === null) {
+          if (snapYGuide === null && !(moveEvent.shiftKey && dy === 0)) {
             if (Math.abs(nextY - other.y) < SNAP_THRESHOLD) { nextY = other.y; snapYGuide = other.y; }
             else if (Math.abs((nextY + element.height / 2) - (other.y + other.height / 2)) < SNAP_THRESHOLD) {
               nextY = other.y + other.height / 2 - element.height / 2;
@@ -1864,8 +2022,11 @@
           }
         }
 
-        element.x = nextX;
-        element.y = nextY;
+        const bounds = [...startGeometries.values()];
+        const deltaX = Math.max(-Math.min(...bounds.map(item => item.x)), Math.min(100 - Math.max(...bounds.map(item => item.x + item.width)), nextX - start.geometry.x));
+        const deltaY = Math.max(-Math.min(...bounds.map(item => item.y)), Math.min(100 - Math.max(...bounds.map(item => item.y + item.height)), nextY - start.geometry.y));
+        element.x = start.geometry.x + deltaX;
+        element.y = start.geometry.y + deltaY;
 
         if (snapXGuide !== null && !centeredX) {
           const gX = ensureGuide('is-vertical');
@@ -1888,22 +2049,46 @@
             if (orig) {
               item.x = Math.max(0, Math.min(100 - item.width, orig.x + actualDx));
               item.y = Math.max(0, Math.min(100 - item.height, orig.y + actualDy));
-              const itemNode = elements.canvas.querySelector(`[data-element-id="${CSS.escape(item.elementId)}"]`);
+              const itemNode = canvasElement(item.elementId);
               if (itemNode) applyGeometry(itemNode, item);
             }
           }
         });
       } else resizeGeometry(element, start.geometry, handle, dx, dy);
-      const current = elements.canvas.querySelector(`[data-element-id="${CSS.escape(element.elementId)}"]`);
+      const current = canvasElement(element.elementId);
       if (current && !cropDrag) applyGeometry(current, element);
     };
-    const up = () => {
-      root.removeEventListener('pointermove', move); root.removeEventListener('pointerup', up);
-      clearGuides();
-      if (state.dragSnapshot !== snapshot()) pushHistory(state.dragSnapshot);
-      state.dragSnapshot = ''; saveLocal(); render();
+    let frame = 0, pendingMove = null, finished = false;
+    const move = event => {
+      if (event.pointerId !== undefined && event.pointerId !== pointerId) return;
+      pendingMove = { clientX: event.clientX, clientY: event.clientY, shiftKey: event.shiftKey, altKey: event.altKey };
+      if (!frame) frame = root.requestAnimationFrame(() => { frame = 0; if (pendingMove) { applyMove(pendingMove); pendingMove = null; } });
     };
-    root.addEventListener('pointermove', move); root.addEventListener('pointerup', up, { once: true });
+    const finish = cancelled => {
+      if (finished) return; finished = true;
+      canvasGesture = false;
+      root.cancelAnimationFrame(frame);
+      if (!cancelled && pendingMove) applyMove(pendingMove);
+      pendingMove = null;
+      root.removeEventListener('pointermove', move); root.removeEventListener('pointerup', up);
+      root.removeEventListener('pointercancel', cancel); root.removeEventListener('blur', cancel); root.removeEventListener('keydown', onEscape, true);
+      node.removeEventListener('lostpointercapture', cancel);
+      if (node.hasPointerCapture?.(pointerId)) node.releasePointerCapture(pointerId);
+      clearGuides();
+      const before = state.dragSnapshot; state.dragSnapshot = '';
+      if (cancelled) { restore(before); render(); }
+      else if (before !== snapshot()) {
+        pushHistory(before); saveLocal(); renderProperties(); updateToolbar(); scheduleSlideThumbnails(); setStatus('Niezapisane zmiany');
+      }
+    };
+    const pointerId = event.pointerId;
+    const up = event => { if (event.pointerId === undefined || event.pointerId === pointerId) finish(false); };
+    const cancel = event => { if (event.pointerId === undefined || event.pointerId === pointerId) finish(true); };
+    const onEscape = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); finish(true); } };
+    root.addEventListener('pointermove', move); root.addEventListener('pointerup', up);
+    root.addEventListener('pointercancel', cancel); root.addEventListener('blur', cancel, { once: true }); root.addEventListener('keydown', onEscape, true);
+    node.addEventListener('lostpointercapture', cancel, { once: true });
+    if (pointerId !== undefined) { try { node.setPointerCapture?.(pointerId); } catch (_) {} }
     event.preventDefault();
   }
 
@@ -1978,7 +2163,7 @@
       const slide = selectedSlide(); const layout = elements.layout.value;
       const replace = !slide.elements.length || root.confirm('Zastosować układ i zastąpić obecne elementy slajdu?');
       if (!replace) { elements.layout.value = slide.layout; return; }
-      mutate(() => { const fresh = modelApi.createSlide({ layout, title: slide.title, slideId: slide.slideId, notes: slide.notes, required: slide.required, backgroundType: slide.backgroundType, background: slide.background, gradientFrom: slide.gradientFrom, gradientTo: slide.gradientTo, gradientAngle: slide.gradientAngle, backgroundRef: slide.backgroundRef, backgroundRepositoryId: slide.backgroundRepositoryId }); slide.layout = fresh.layout; slide.elements = fresh.elements; state.selectedElementId = ''; });
+      mutate(() => { const fresh = modelApi.createSlide({ layout, title: slide.title, slideId: slide.slideId, notes: slide.notes, required: slide.required, backgroundType: slide.backgroundType, background: slide.background, gradientFrom: slide.gradientFrom, gradientTo: slide.gradientTo, gradientAngle: slide.gradientAngle, backgroundRef: slide.backgroundRef, backgroundRepositoryId: slide.backgroundRepositoryId }); slide.layout = fresh.layout; slide.elements = fresh.elements; state.selectedElementId = fresh.elements.find(item => item.type === 'quiz')?.elementId || ''; state.selectedElementIds = new Set(state.selectedElementId ? [state.selectedElementId] : []); });
     });
     elements.zoom.addEventListener('change', fitStage);
     if (root.ResizeObserver) new root.ResizeObserver(fitStage).observe(elements.stageWrap.parentElement);
@@ -1995,6 +2180,7 @@
       renderLibrary();
     });
     elements.canvas.addEventListener('pointerdown', pointerDown);
+    elements.canvas.addEventListener('dragstart', event => { if (event.target.closest('[data-element-id]')) event.preventDefault(); });
     elements.canvas.addEventListener('contextmenu', (event) => {
       const node = event.target.closest('[data-element-id]');
       if (!node) return;
@@ -2010,7 +2196,7 @@
         }
         state.selectedElementId = element.elementId;
         renderProperties();
-        renderCanvas();
+        syncCanvasSelection(); updateToolbar();
       }
       openElementContextMenu(event.clientX, event.clientY, element);
     });
@@ -2042,7 +2228,12 @@
     });
     elements.canvas.addEventListener('drop', event => {
       const files = Array.from(event.dataTransfer?.files || []).filter(file => file.type.startsWith('image/'));
-      if (files.length) { event.preventDefault(); event.stopPropagation(); void insertImageFiles(files); }
+      if (files.length) {
+        event.preventDefault(); event.stopPropagation();
+        const rect = elements.canvas.getBoundingClientRect();
+        const position = rect.width > 0 && rect.height > 0 ? { x: (event.clientX - rect.left) / rect.width * 100, y: (event.clientY - rect.top) / rect.height * 100 } : null;
+        void insertImageFiles(files, position);
+      }
     });
     root.document.addEventListener('keydown', (event) => {
       if (!state.active || elements.workspace.hidden || root.document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName) || event.target.isContentEditable || event.target.closest?.('[contenteditable="true"]')) return;

@@ -9,7 +9,7 @@
   const SAFE_STABLE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
   const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
   const ELEMENT_TYPES = Object.freeze(['text', 'heading', 'image', 'shape', 'formula', 'icon', 'table', 'button', 'code', 'embed', 'quiz']);
-  const LAYOUTS = Object.freeze(['blank', 'title', 'title-content', 'title-image', 'text-image', 'two-columns', 'image-full', 'quote', 'table', 'question', 'section']);
+  const LAYOUTS = Object.freeze(['blank', 'title', 'title-content', 'title-image', 'text-image', 'two-columns', 'image-full', 'quote', 'table', 'question', 'quiz', 'open-question', 'section']);
   const FONTS = Object.freeze(['inter', 'roboto', 'open-sans', 'montserrat', 'poppins', 'lato', 'nunito', 'arial', 'verdana', 'lora', 'merriweather', 'playfair', 'georgia', 'times', 'jetbrains-mono', 'source-code-pro', 'mono']);
   let sequence = 0;
 
@@ -160,7 +160,7 @@
       const options = Array.isArray(source.options) && source.options.length
         ? source.options.slice(0, 6).map((opt, i) => ({
             id: opt.id || `opt-${i + 1}`,
-            text: line(opt.text || opt.label, 300) || `Odpowiedź ${String.fromCharCode(65 + i)}`,
+            text: String(opt.text ?? opt.label ?? `Odpowiedź ${String.fromCharCode(65 + i)}`).replace(/\0/g, '').trim().slice(0, 300),
             correct: Boolean(opt.correct)
           }))
         : [
@@ -169,11 +169,15 @@
             { id: 'opt-3', text: 'Odpowiedź C', correct: false },
             { id: 'opt-4', text: 'Odpowiedź D', correct: false }
           ];
-      if (!options.some((o) => o.correct) && options.length > 0) options[0].correct = true;
+      if (source.quizType !== 'multiple_choice' && !options.some((o) => o.correct) && options.length > 0) options[0].correct = true;
       return {
         ...base,
-        question: line(source.question || source.content, 1000) || 'Wybierz poprawną odpowiedź:',
+        quizType: ['single_choice', 'multiple_choice', 'short_text', 'open_answer'].includes(source.quizType) ? source.quizType : 'single_choice',
+        question: String(source.question ?? source.content ?? 'Wybierz poprawną odpowiedź:').replace(/\0/g, '').slice(0, 1000),
         options,
+        acceptedAnswers: (Array.isArray(source.acceptedAnswers) ? source.acceptedAnswers : []).map(value => line(value, 300)).filter(Boolean).slice(0, 20),
+        caseInsensitive: source.caseInsensitive !== false,
+        placeholder: line(source.placeholder, 180) || 'Wpisz odpowiedź…',
         explanation: line(source.explanation, 1000),
         blockNextUntilCorrect: Boolean(source.blockNextUntilCorrect ?? source.lockNext),
         fontSize: clamp(source.fontSize, 18, 12, 48),
@@ -230,6 +234,10 @@
       createElement('heading', { x: 6, y: 5, width: 88, height: 13, content: 'Porównanie', fontSize: 32 }),
       createElement('table', { x: 7, y: 22, width: 86, height: 67 })
     ];
+    if (layout === 'quiz' || layout === 'open-question') return [createElement('quiz', {
+      x: 8, y: 10, width: 84, height: 80, quizType: layout === 'open-question' ? 'open_answer' : 'single_choice',
+      question: layout === 'open-question' ? 'Opisz własnymi słowami…' : 'Wybierz poprawną odpowiedź:'
+    })];
     if (layout === 'question') return [
       createElement('heading', { x: 8, y: 12, width: 84, height: 18, content: 'Pytanie do grupy', fontSize: 38, align: 'center' }),
       createElement('shape', { x: 12, y: 38, width: 76, height: 42, fill: '#f1f6fa', border: '#d5dfeb' }),
@@ -296,6 +304,11 @@
       slide.elements.forEach((element) => {
         if (ids.has(element.elementId)) errors.push({ code: 'PRESENTATION_ELEMENT_ID_DUPLICATE', message: `Powtórzony elementId: ${element.elementId}` });
         ids.add(element.elementId);
+        if (element.type === 'quiz') {
+          const choice = ['single_choice', 'multiple_choice'].includes(element.quizType);
+          if (!element.question.trim() || (choice && (element.options.length < 2 || !element.options.some(option => option.correct) || element.options.some(option => !option.text)))
+            || (element.quizType === 'short_text' && presentation.metadata.status === 'published' && !element.acceptedAnswers.length)) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', message: element.quizType === 'short_text' ? 'Wpisz przynajmniej jedną poprawną krótką odpowiedź.' : 'Uzupełnij pytanie i poprawne odpowiedzi quizu.' });
+        }
         if (element.type === 'image' && !element.ref) errors.push({ code: 'PRESENTATION_IMAGE_INVALID', message: 'Wybierz obraz z Media Managera.' });
         if (element.type === 'embed' && !element.url) errors.push({ code: 'PRESENTATION_EMBED_INVALID', message: 'Wpisz dozwolony adres osadzenia HTTPS.' });
         if (element.type === 'button' && !element.href) errors.push({ code: 'PRESENTATION_BUTTON_LINK_INVALID', message: 'Wpisz bezpieczny adres przycisku.' });
@@ -332,6 +345,25 @@
     return copy;
   }
 
+  function evaluateQuiz(item, response) {
+    const type = item.quizType || 'single_choice';
+    if (type === 'multiple_choice') {
+      const selected = new Set(Array.isArray(response) ? response : []);
+      const correct = (item.options || []).filter(option => option.correct).map(option => option.id);
+      return { valid: selected.size > 0, passed: correct.length > 0 && selected.size === correct.length && correct.every(id => selected.has(id)), automatic: true };
+    }
+    if (type === 'short_text' || type === 'open_answer') {
+      const normalize = value => {
+        const text = String(value || '').normalize('NFC').trim().replace(/\s+/g, ' ');
+        return item.caseInsensitive === false ? text : text.toLocaleLowerCase('pl');
+      };
+      const value = normalize(response);
+      return { valid: Boolean(value), passed: Boolean(value) && (type === 'open_answer' || (item.acceptedAnswers || []).some(answer => normalize(answer) === value)), automatic: type !== 'open_answer' };
+    }
+    const option = (item.options || []).find(option => option.id === response);
+    return { valid: Boolean(option), passed: option?.correct === true, automatic: true };
+  }
+
   return Object.freeze({
     ELEMENT_TYPES,
     FONTS,
@@ -342,6 +374,7 @@
     createPresentation,
     createSlide,
     duplicateSlide,
+    evaluateQuiz,
     parse,
     serialize,
     validate

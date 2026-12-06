@@ -1,6 +1,23 @@
-# Studio, odtwarzacze i AI — stan na 14 października 2026
+# Studio, odtwarzacze i AI — stan na 6 grudnia 2026
 
 Zakres: dwa ostatnie zlecenia obejmujące odtwarzacze lekcji i prezentacji, płynność bibliotek Studio, zapis promptów, miejsce zapisu obrazów lekcji, odczyt instrukcji JSON/TXT i wybór modeli Google/OpenAI.
+
+## Przegląd prezentacji — 6 grudnia
+
+### Dalsza rozbudowa quizów i przeciągania
+
+- Edycja pytania i odpowiedzi bezpośrednio na slajdzie, kliknięciem w pole. Radio/checkboxy oznaczają klucz. Dodawanie i usuwanie odpowiedzi działa również na karcie. Boczne ustawienia wyglądu i pozycji/animacji są zwijane. Gotowe układy `quiz` i `open-question` tworzą slajd z odpowiednim pytaniem; dawny układ `question` pozostaje dyskusją w grupie.
+- `quizType`: `single_choice` (domyślnie dla starszych plików), `multiple_choice`, `short_text`, `open_answer`. `acceptedAnswers`, `caseInsensitive`, `placeholder` przechodzą przez model, zapis i backend. Wielokrotny wybór sprawdza dokładny zestaw, krótka odpowiedź porównuje z wariantami, otwarta wymaga tekstu i zatwierdzenia, bez automatycznej oceny. Można poprawić odpowiedź tekstową. Odpowiedzi są zachowywane w pamięci otwartej prezentacji, również przy zmianie szerokości i powrocie na slajd; nie powstała trwała baza prac uczniów ani panel ich oceniania.
+- Zaznaczanie i przeciąganie nie przebudowują slajdu. Ruch aktualizuje geometrię najwyżej raz na klatkę; obraz zachowuje DOM i wczytany plik. Wyłączony natywny drag zdjęcia, próg ruchu 3 px, obsługa przechwycenia wskaźnika/anulowania/Esc, jedna aktywna operacja, Shift dla osi i Alt bez przyciągania. Grupowe przesunięcie respektuje wspólny obrys. Drop pliku zapisuje punkt upuszczenia.
+- Przejście miniatury w pełny obraz czeka na dekodowanie i zmienia źródło istniejącego obrazka. Opóźnione dekodowanie nie nadpisuje nowszego obrazu. Test obejmuje również natychmiastowy callback z cache przed podłączeniem elementu do DOM.
+- Lokalny Chrome: bezpośrednie wpisywanie pytania, nowe tryby w Studio, przeciąganie myszą z **0 podmian obrazu**, anulowanie Esc, odpowiedzi wielu wyborów/krótkie/otwarte i blokada przejścia na telefonie. Dodano przykłady nowych pytań do jasnej prezentacji. Końcowy `npm run build`: **1042/1042 testów**, bez pominiętych i anulowanych; `git diff --check` bez uwag. Zmiany lokalne, bez wdrożenia. Nowe tryby wymagają wdrożenia frontendu oraz funkcji Netlify razem. Kontrola używała testowego API, bez zapisu materiałów produkcyjnych.
+
+### Pierwszy przegląd
+
+- Na ekranach do 900 px interaktywne quizy trafiają pod slajd, gdzie tekst i przyciski zachowują czytelne rozmiary. Na większych ekranach pozostają w zaprojektowanym miejscu; długą zawartość karty można przewinąć. Zmiana rozmiaru okna przenosi ten sam element, zachowując odpowiedź. Blokada przejścia i animacje działają w obu układach.
+- Właściwości quizu pozwalają dodawać i usuwać odpowiedzi (2–6), zachowując poprawną odpowiedź. Podgląd w edytorze lepiej odpowiada rzeczywistym odstępom w odtwarzaczu. Komunikaty uproszczono, a tło odtwarzacza uspokojono.
+- Lista slajdów w React pokazuje uproszczoną zawartość i proporcje 16:9 lub 4:3. Ilustracje i obrazy tła pobierają miniatury dopiero w pobliżu widoku i zwalniają obiekty po zamknięciu. Podgląd odświeża się po edycji z krótkim opóźnieniem, aby ograniczyć liczbę renderów podczas pisania. Starszy renderer zapasowy nadal używa uproszczonego podglądu bez zdjęć.
+- Lokalny Chrome: rzeczywisty odtwarzacz i edytor z testowymi danymi; szerokości 320, 390, 700, 900, 901, 1024 i 1440 px, długa treść, blokada i poprawna odpowiedź, brak przewijania poziomego, utworzenie quizu i miniatury w Studio. Testy obejmują zmianę szerokości podczas rozwiązywania i ponowne wejście na slajd. `npm run build`: **1035/1035 testów**; po ostatniej zmianie wyglądu przycisku ponowiono testy edytora. Nie sprawdzono produkcji ani fizycznych urządzeń mobilnych.
 
 ## Zgłoszenie pola na link zamiast biblioteki obrazów — 14 października
 

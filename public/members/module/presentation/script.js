@@ -12,6 +12,7 @@
     outline: document.getElementById('presentation-player-outline'),
     outlineToggle: document.getElementById('presentation-player-outline-toggle'),
     stage: document.getElementById('presentation-player-stage'),
+    mobileQuizzes: document.getElementById('presentation-mobile-quizzes'),
     previous: document.getElementById('presentation-player-previous'),
     next: document.getElementById('presentation-player-next'),
     position: document.getElementById('presentation-player-position'),
@@ -68,7 +69,8 @@
     timerRunning: true,
     notesFontSize: 1.1,
     syncChannel: null,
-    quizAnswers: {}
+    quizAnswers: Object.create(null),
+    quizResponses: Object.create(null)
   };
 
 
@@ -366,129 +368,116 @@
       frame.setAttribute('allow', 'fullscreen; encrypted-media');
       node.append(frame);
     } else if (item.type === 'quiz') {
-      const card = document.createElement('div');
-      card.className = 'presentation-player-quiz';
-      card.dataset.quizId = item.elementId;
-      Object.assign(card.style, {
-        background: item.background || '#ffffff',
-        border: `2px solid ${item.borderColor || '#d9e2ec'}`,
-        borderRadius: window.ChemPresentationLayout.length(item.borderRadius || 14),
-        color: item.color || '#17233a',
-        padding: window.ChemPresentationLayout.length(24),
-        boxSizing: 'border-box',
-        overflowY: 'auto',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: window.ChemPresentationLayout.length(14),
-        height: '100%'
-      });
-
-      const qBox = document.createElement('div');
-      qBox.className = 'presentation-quiz-question';
-      qBox.style.fontSize = window.ChemPresentationLayout.length(item.fontSize || 20);
-      qBox.style.fontWeight = '700';
-      if (window.ChemAssessmentText) {
-        window.ChemAssessmentText.render(qBox, item.question || 'Wybierz poprawną odpowiedź:');
-      } else {
-        qBox.textContent = item.question || 'Wybierz poprawną odpowiedź:';
-      }
-      if (item.blockNextUntilCorrect) {
-        const lockBadge = document.createElement('span');
-        lockBadge.className = 'presentation-quiz-lock-badge';
-        lockBadge.textContent = ' 🔒 Wymagana poprawna odpowiedź';
-        qBox.append(lockBadge);
-      }
-      card.append(qBox);
-
-      const optsBox = document.createElement('div');
-      optsBox.className = 'presentation-quiz-options';
-
-      const feedback = document.createElement('div');
-      feedback.className = 'presentation-quiz-feedback';
-      feedback.style.display = 'none';
-
-      function showCorrectFeedback() {
-        const label = document.createElement('strong');
-        label.textContent = 'Świetnie! Poprawna odpowiedź.';
-        feedback.replaceChildren(label);
-        if (item.explanation) {
-          const explanation = document.createElement('div');
-          if (window.ChemAssessmentText) window.ChemAssessmentText.render(explanation, item.explanation);
-          else explanation.textContent = item.explanation;
-          feedback.append(explanation);
-        }
-      }
-      const lockNotice = document.createElement('div');
-      lockNotice.className = 'presentation-quiz-locked-msg';
-      lockNotice.style.display = 'none';
-      lockNotice.textContent = '⚠️ Aby przejść do kolejnego slajdu, musisz wybrać poprawną odpowiedź!';
-
-      (item.options || []).forEach((opt, idx) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'presentation-quiz-option';
-        const letterSpan = document.createElement('span');
-        letterSpan.className = 'presentation-quiz-opt-letter';
-        letterSpan.textContent = String.fromCharCode(65 + idx);
-        const textSpan = document.createElement('span');
-        textSpan.className = 'presentation-quiz-opt-text';
-        if (window.ChemAssessmentText) {
-          window.ChemAssessmentText.render(textSpan, opt.text || '');
-        } else {
-          textSpan.textContent = opt.text || '';
-        }
-        btn.append(letterSpan, textSpan);
-
-        if (state.isPresenterMode && opt.correct) {
-          btn.classList.add('is-presenter-hint');
-        }
-
-        btn.addEventListener('click', (e) => {
-          e.stopPropagation();
-          if (state.quizAnswers[item.elementId]) return;
-
-          optsBox.querySelectorAll('.presentation-quiz-option').forEach((b) => b.classList.remove('is-selected', 'is-incorrect'));
-          btn.classList.add('is-selected');
-
-          if (opt.correct) {
-            btn.classList.add('is-correct');
-            state.quizAnswers[item.elementId] = true;
-            feedback.className = 'presentation-quiz-feedback is-correct';
-            showCorrectFeedback();
-            feedback.style.display = 'block';
-            lockNotice.style.display = 'none';
-            optsBox.querySelectorAll('.presentation-quiz-option').forEach((b) => {
-              if (b !== btn) b.disabled = true;
-            });
-          } else {
-            btn.classList.add('is-incorrect');
-            feedback.className = 'presentation-quiz-feedback is-incorrect';
-            feedback.textContent = 'Niestety nie, spróbuj jeszcze raz!';
-            feedback.style.display = 'block';
-          }
-        });
-
-        if (state.quizAnswers[item.elementId]) {
-          if (opt.correct) {
-            btn.classList.add('is-correct', 'is-selected');
-          } else {
-            btn.disabled = true;
-          }
-        }
-
-        optsBox.append(btn);
-      });
-
-      if (state.quizAnswers[item.elementId]) {
-        feedback.className = 'presentation-quiz-feedback is-correct';
-        showCorrectFeedback();
-        feedback.style.display = 'block';
-      }
-
-      card.append(optsBox, feedback, lockNotice);
-      node.append(card);
+      node.append(renderQuiz(item));
     }
     return node;
+  }
+
+  function renderQuiz(item) {
+    const type = item.quizType || 'single_choice', multiple = type === 'multiple_choice';
+    const textual = type === 'short_text' || type === 'open_answer';
+    const card = document.createElement('form');
+    card.className = `presentation-player-quiz${multiple ? ' is-multiple' : ''}`; card.dataset.quizId = item.elementId;
+    Object.assign(card.style, {
+      background: item.background || '#ffffff', border: `2px solid ${item.borderColor || '#d9e2ec'}`,
+      borderRadius: window.ChemPresentationLayout.length(item.borderRadius || 14), color: item.color || '#17233a',
+      padding: window.ChemPresentationLayout.length(24), boxSizing: 'border-box', overflowY: 'auto',
+      display: 'flex', flexDirection: 'column', gap: window.ChemPresentationLayout.length(14), height: '100%'
+    });
+    const question = document.createElement('div'); question.className = 'presentation-quiz-question';
+    question.style.fontSize = `max(16px, ${window.ChemPresentationLayout.length(item.fontSize || 20)})`; question.style.fontWeight = '700';
+    if (window.ChemAssessmentText) window.ChemAssessmentText.render(question, item.question);
+    else question.textContent = item.question || 'Wybierz poprawną odpowiedź:';
+    if (item.blockNextUntilCorrect) {
+      const badge = document.createElement('span'); badge.className = 'presentation-quiz-lock-badge';
+      badge.textContent = type === 'open_answer' ? 'Wymaga zatwierdzenia odpowiedzi' : 'Wymagana poprawna odpowiedź'; question.append(badge);
+    }
+    const options = document.createElement('div'); options.className = 'presentation-quiz-options';
+    options.setAttribute('role', 'group'); options.setAttribute('aria-label', multiple ? 'Zaznacz wszystkie poprawne odpowiedzi' : 'Odpowiedzi');
+    const feedback = document.createElement('div'); feedback.className = 'presentation-quiz-feedback'; feedback.setAttribute('role', 'status'); feedback.hidden = true;
+    const notice = document.createElement('div'); notice.className = 'presentation-quiz-locked-msg'; notice.style.display = 'none';
+    notice.textContent = type === 'open_answer' ? 'Wpisz i zatwierdź odpowiedź, aby przejść dalej.' : 'Aby przejść dalej, wybierz lub wpisz poprawną odpowiedź.';
+    let response = state.quizResponses[item.elementId] ?? (multiple ? [] : '');
+    let input, submit, edit;
+    const successMessage = type === 'open_answer' ? (item.explanation ? 'Odpowiedź zatwierdzona. Porównaj ją z omówieniem.' : 'Odpowiedź zatwierdzona.') : 'Poprawna odpowiedź.';
+    function showFeedback(passed, message) {
+      feedback.hidden = false; feedback.style.display = 'block';
+      feedback.className = `presentation-quiz-feedback ${passed ? 'is-correct' : 'is-incorrect'}`;
+      feedback.textContent = message;
+      if (passed && item.explanation) {
+        const copy = document.createElement('div');
+        if (window.ChemAssessmentText) window.ChemAssessmentText.render(copy, item.explanation); else copy.textContent = item.explanation;
+        feedback.append(copy);
+      }
+    }
+    function sync() {
+      const passed = state.quizAnswers[item.elementId] === true;
+      options.querySelectorAll('button').forEach(button => {
+        const selected = multiple ? response.includes(button.dataset.optionId) : response === button.dataset.optionId;
+        button.classList.toggle('is-selected', selected); button.setAttribute('aria-pressed', String(selected));
+        button.disabled = passed;
+        const correct = (item.options || []).find(option => option.id === button.dataset.optionId)?.correct;
+        button.classList.toggle('is-correct', passed && correct);
+      });
+      if (input) input.readOnly = passed;
+      if (submit) { submit.disabled = passed; submit.textContent = passed ? (type === 'open_answer' ? 'Odpowiedź zatwierdzona' : 'Sprawdzono') : (type === 'open_answer' ? 'Zatwierdź odpowiedź' : 'Sprawdź odpowiedź'); }
+      if (edit) edit.hidden = !passed;
+    }
+    function check() {
+      if (state.quizAnswers[item.elementId] === true) return;
+      const result = window.ChemPresentationStudioModel.evaluateQuiz(item, response);
+      if (!result.valid) { showFeedback(false, textual ? 'Wpisz odpowiedź.' : 'Zaznacz odpowiedź.'); return; }
+      if (result.passed) {
+        state.quizAnswers[item.elementId] = true; notice.style.display = 'none';
+        showFeedback(true, successMessage);
+      } else {
+        showFeedback(false, 'To nie jest poprawna odpowiedź. Spróbuj ponownie.');
+        if (input) input.setAttribute('aria-invalid', 'true');
+      }
+      sync();
+      if (!result.passed && !textual) options.querySelectorAll('button').forEach(button => button.classList.toggle('is-incorrect', button.getAttribute('aria-pressed') === 'true'));
+    }
+    if (textual) {
+      input = document.createElement(type === 'open_answer' ? 'textarea' : 'input'); input.className = 'presentation-quiz-response';
+      input.setAttribute('aria-label', item.question || 'Twoja odpowiedź'); input.placeholder = item.placeholder || 'Wpisz odpowiedź…';
+      input.maxLength = type === 'open_answer' ? 4000 : 300; input.value = String(response);
+      if (type === 'open_answer') input.rows = 4; else input.type = 'text';
+      input.addEventListener('input', () => { response = input.value; state.quizResponses[item.elementId] = response; input.removeAttribute('aria-invalid'); feedback.hidden = true; });
+      options.append(input);
+      if (type === 'open_answer') {
+        const help = document.createElement('small'); help.className = 'presentation-quiz-help'; help.textContent = 'Pytanie do samodzielnej pracy. Odpowiedź nie jest oceniana automatycznie.'; options.append(help);
+      }
+    } else {
+      if (multiple) { const help = document.createElement('small'); help.className = 'presentation-quiz-help'; help.textContent = 'Zaznacz wszystkie poprawne odpowiedzi, a następnie sprawdź.'; card.append(question, help); }
+      (item.options || []).forEach((option, index) => {
+        const button = document.createElement('button'); button.type = 'button'; button.className = 'presentation-quiz-option'; button.dataset.optionId = option.id;
+        const letter = document.createElement('span'); letter.className = 'presentation-quiz-opt-letter'; letter.textContent = String.fromCharCode(65 + index);
+        const text = document.createElement('span'); text.className = 'presentation-quiz-opt-text';
+        if (window.ChemAssessmentText) window.ChemAssessmentText.render(text, option.text); else text.textContent = option.text;
+        button.append(letter, text);
+        if (multiple) { const marker = document.createElement('span'); marker.className = 'presentation-quiz-checkbox'; marker.setAttribute('aria-hidden', 'true'); button.append(marker); }
+        if (state.isPresenterMode && option.correct) button.classList.add('is-presenter-hint');
+        button.addEventListener('click', event => {
+          event.stopPropagation(); if (state.quizAnswers[item.elementId] === true) return;
+          options.querySelectorAll('button').forEach(node => node.classList.remove('is-incorrect'));
+          if (multiple) { response = response.includes(option.id) ? response.filter(id => id !== option.id) : [...response, option.id]; feedback.hidden = true; }
+          else response = option.id;
+          state.quizResponses[item.elementId] = response; sync(); if (!multiple) check();
+        }); options.append(button);
+      });
+    }
+    if (!multiple) card.append(question);
+    card.append(options);
+    if (multiple || textual) { submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'presentation-quiz-submit'; card.append(submit); }
+    if (textual) {
+      edit = document.createElement('button'); edit.type = 'button'; edit.className = 'presentation-quiz-edit-answer'; edit.textContent = 'Zmień odpowiedź'; edit.hidden = true;
+      edit.addEventListener('click', () => { delete state.quizAnswers[item.elementId]; feedback.hidden = true; sync(); input.focus(); }); card.append(edit);
+    }
+    card.append(feedback, notice);
+    card.addEventListener('submit', event => { event.preventDefault(); check(); });
+    sync();
+    if (state.quizAnswers[item.elementId] === true) showFeedback(true, successMessage);
+    return card;
   }
 
   let imageCache = null;
@@ -562,13 +551,14 @@
       (el) => el.type === 'quiz' && el.blockNextUntilCorrect && !state.quizAnswers[el.elementId]
     );
     lockedQuizzes.forEach((quizEl) => {
-      const quizNode = elements.stage.querySelector(`[data-quiz-id="${quizEl.elementId}"]`);
+      const quizNode = [...elements.stage.querySelectorAll('[data-quiz-id]'), ...elements.mobileQuizzes.querySelectorAll('[data-quiz-id]')].find(node => node.dataset.quizId === quizEl.elementId);
       if (quizNode) {
         quizNode.classList.remove('presentation-quiz-shake');
         void quizNode.offsetWidth;
         quizNode.classList.add('presentation-quiz-shake');
         const alertMsg = quizNode.querySelector('.presentation-quiz-locked-msg');
         if (alertMsg) alertMsg.style.display = 'block';
+        if (elements.mobileQuizzes.contains(quizNode)) quizNode.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }
     });
   }
@@ -620,8 +610,17 @@
   }
 
   let fitFrame = 0;
+  function syncQuizLayout() {
+    const mobile = window.matchMedia ? window.matchMedia('(max-width: 900px)').matches : window.innerWidth <= 900;
+    const source = mobile ? elements.stage : elements.mobileQuizzes;
+    const destination = mobile ? elements.mobileQuizzes : elements.stage;
+    for (const node of [...source.children].filter(child => child.classList.contains('is-quiz'))) destination.append(node);
+    elements.mobileQuizzes.hidden = !mobile || !elements.mobileQuizzes.children.length;
+    elements.mobileQuizzes.classList.toggle('has-pending-quizzes', elements.mobileQuizzes.children.length > 0 && [...elements.mobileQuizzes.children].every(node => node.classList.contains('is-anim-hidden')));
+  }
   function fitStage() {
     if (elements.player.hidden || !state.definition) return;
+    syncQuizLayout();
     const shell = elements.stage.parentElement, controls = shell.querySelector('.presentation-player-controls');
     const style = getComputedStyle(shell), rect = shell.getBoundingClientRect();
     const width = shell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
@@ -648,16 +647,19 @@
     const maxStep = getMaxStep(slide);
     state.currentStep = Math.min(Math.max(0, state.currentStep || 0), maxStep);
     elements.stage.dataset.aspect = state.definition.settings.aspectRatio;
+    elements.stage.classList.toggle('has-only-quizzes', slide.elements.length > 0 && slide.elements.every(item => item.type === 'quiz') && !slide.backgroundRef);
     elements.stage.style.backgroundImage = 'none';
     elements.stage.style.background = slide.backgroundType === 'gradient'
       ? `linear-gradient(${slide.gradientAngle ?? 135}deg, ${slide.gradientFrom || '#ffffff'}, ${slide.gradientTo || '#cbd5e1'})`
       : slide.background;
     const slideElements = slide.elements.slice().sort((a, b) => a.z - b.z).map(renderElement);
+    elements.mobileQuizzes.replaceChildren();
     if (elements.annotationCanvas && elements.laserDot && elements.annotationToolbar) {
       elements.stage.replaceChildren(...slideElements, elements.annotationCanvas, elements.laserDot, elements.annotationToolbar);
     } else {
       elements.stage.replaceChildren(...slideElements);
     }
+    syncQuizLayout();
     elements.stage.classList.remove('is-animating');
     void elements.stage.offsetWidth;
     elements.stage.classList.add('is-animating');
@@ -692,11 +694,12 @@
     const maxStep = getMaxStep(slide);
     if (state.currentStep < maxStep) {
       state.currentStep += 1;
-      const targets = elements.stage.querySelectorAll(`.presentation-player-animated[data-anim-order="${state.currentStep}"]`);
+      const targets = elements.stage.parentElement.querySelectorAll(`.presentation-player-animated[data-anim-order="${state.currentStep}"]`);
       targets.forEach((el) => {
         el.classList.remove('is-anim-hidden');
         el.classList.add('is-anim-visible');
       });
+      syncQuizLayout();
       elements.previous.disabled = false;
       const isLast = state.index === state.definition.slides.length - 1;
       elements.next.textContent = (isLast && state.currentStep >= maxStep) ? 'Zakończ ✓' : 'Dalej →';
@@ -723,11 +726,12 @@
   function prevStepOrSlide() {
     if (!state.definition?.slides?.length) return;
     if (state.currentStep > 0) {
-      const targets = elements.stage.querySelectorAll(`.presentation-player-animated[data-anim-order="${state.currentStep}"]`);
+      const targets = elements.stage.parentElement.querySelectorAll(`.presentation-player-animated[data-anim-order="${state.currentStep}"]`);
       targets.forEach((el) => {
         el.classList.remove('is-anim-visible');
         el.classList.add('is-anim-hidden');
       });
+      syncQuizLayout();
       state.currentStep -= 1;
       elements.previous.disabled = state.index === 0 && state.currentStep === 0;
       const isLast = state.index === state.definition.slides.length - 1;
@@ -1308,7 +1312,7 @@
     try {
       const progressReady = progressApi && !state.preview ? progressApi.load().catch(() => {}) : Promise.resolve();
       state.definition = await requestDefinition();
-      state.index = 0; state.currentStep = 0; state.visited.clear(); state.quizAnswers = {};
+      state.index = 0; state.currentStep = 0; state.visited.clear(); state.quizAnswers = Object.create(null); state.quizResponses = Object.create(null);
       state.materialId = progressApi?.materialId('presentation', `${state.repositoryId}:${state.presentationId}`, params.get('material') || '') || '';
       if (progressApi && !state.preview) {
         await progressReady;
