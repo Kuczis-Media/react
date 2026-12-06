@@ -73,6 +73,8 @@
     loaded: false,
     active: false,
     busy: false,
+    dirty: true,
+    mediaUploads: 0,
     focusQuestionId: '',
     libraryPaging: pagedListApi.createState(),
     previewImageObserver: null,
@@ -84,6 +86,8 @@
   let draftTimer = null;
   let feedbackTimer = null;
   let openSequence = 0;
+  let previewOwner = null, previewPage = 0;
+  const previewAnswers = new Map(), PREVIEW_PAGE_SIZE = 6;
   let csvTarget = null, csvReadSequence = 0, csvFileSequence = 0, csvPreviewTimer = null, csvTargetError = '';
 
   const create = (tag, className, text) => {
@@ -131,9 +135,13 @@
   }
 
   function markChanged(message = 'Niezapisane zmiany zapisano lokalnie.') {
+    openSequence++;
+    state.dirty = true;
     root.clearTimeout(draftTimer);
     draftTimer = root.setTimeout(flush, 200);
-    elements.badge.textContent = 'Szkic na tym urządzeniu';
+    elements.badge.textContent = 'Niezapisane zmiany';
+    const previewLink = elements.deckLink.querySelector('a');
+    if (previewLink) previewLink.replaceWith(create('small', '', 'Zapisz zmiany, aby otworzyć aktualny podgląd ucznia.'));
     setStatus(message);
   }
 
@@ -166,12 +174,12 @@
     elements.deckLink.hidden = !deck;
     if (deck) {
       elements.deckLink.replaceChildren(create('small', '', 'Udostępnij pulę w kafelku Quiz na dashboardzie lub jako „Powtórka / Fiszki” w lekcji. '));
-      if (state.remoteSha && state.remoteId === quiz.quizId) {
+      if (state.remoteSha && state.remoteId === quiz.quizId && !state.dirty) {
         const link = create('a', '', 'Otwórz podgląd ucznia ↗');
         const params = new URLSearchParams({ repo: state.repositoryId, quiz: quiz.quizId, preview: '1' });
         link.href = `/members/module/quiz/?${params}`; link.target = '_blank'; link.rel = 'noopener noreferrer';
         elements.deckLink.append(link);
-      }
+      } else elements.deckLink.append(create('small', '', 'Zapisz zmiany, aby otworzyć aktualny podgląd ucznia.'));
       void loadCourses();
     }
     elements.id.value = quiz.quizId;
@@ -185,10 +193,10 @@
     elements.coverReference.textContent = quiz.metadata.cover.ref || 'Brak obrazu';
     elements.coverRemove.disabled = !quiz.metadata.cover.ref;
     elements.deleteButton.disabled = !state.remoteSha || state.remoteId !== quiz.quizId || state.busy;
-    elements.saveButton.disabled = state.busy;
-    elements.publishButton.disabled = state.busy;
+    elements.saveButton.disabled = state.busy || state.mediaUploads > 0;
+    elements.publishButton.disabled = state.busy || state.mediaUploads > 0;
     elements.newButton.disabled = state.busy; elements.newDeckButton.disabled = state.busy;
-    elements.badge.textContent = state.remoteSha && state.remoteId === quiz.quizId
+    elements.badge.textContent = state.dirty ? 'Niezapisane zmiany' : state.remoteSha && state.remoteId === quiz.quizId
       ? quiz.metadata.status === 'published' ? 'Opublikowany' : 'Zapisany szkic'
       : 'Szkic na tym urządzeniu';
   }
@@ -356,7 +364,7 @@
       content.append(media); row.append(correct, content, remove);
       section.append(row);
     });
-    if (question.type !== 'true_false' && question.options.length < 6) {
+    if (question.type !== 'true_false' && question.options.length < (state.quiz.mode === 'deck' ? 6 : 12)) {
       const add = create('button', 'mini-button quiz-add-option', '＋ Dodaj odpowiedź');
       add.type = 'button';
       add.dataset.quizAction = 'add-option';
@@ -366,7 +374,7 @@
   }
 
   function renderQuestions() {
-    if (root.NextMedUI?.render('studio-quiz', elements.questions, { questions: state.quiz.questions, renderOptions, renderFlashcard, renderOcclusion, deck: state.quiz.mode === 'deck', focusQuestionId: state.focusQuestionId })) {
+    if (root.NextMedUI?.render('studio-quiz', elements.questions, { questions: state.quiz.questions, renderOptions, renderFlashcard, renderOcclusion, deck: state.quiz.mode === 'deck', focusQuestionId: state.focusQuestionId, getUrl: previewImageUrl })) {
       elements.questionCount.textContent = questionLabel(state.quiz.questions.length);
       return;
     }
@@ -412,6 +420,7 @@
       const selectMedia = create('button', 'mini-button', 'Wybierz obraz'); selectMedia.type = 'button'; selectMedia.dataset.quizAction = 'select-media';
       const removeMedia = create('button', 'mini-button is-danger', 'Usuń obraz z pytania'); removeMedia.type = 'button'; removeMedia.dataset.quizAction = 'remove-media'; removeMedia.disabled = !question.image.ref;
       media.append(mediaCopy, selectMedia, removeMedia);
+      if (question.image.ref) media.append(root.ChemQuizFlashcards.image(question.image, previewImageUrl));
 
       card.append(
         heading,
@@ -473,7 +482,9 @@
 
   function renderFlashcard(question) {
     const editor = create('div', 'quiz-flashcard-editor');
-    editor.append(create('p', 'quiz-editor-hint', '1. Wpisz pytanie z przodu. 2. Dodaj odpowiedź z tyłu. 3. Sprawdź podgląd. Równania wstawisz przyciskiem fx, a obrazy — przyciskiem pod tekstem.'));
+    const cleanup = [];
+    editor.dispose = () => cleanup.forEach(dispose => dispose());
+    editor.append(create('p', 'quiz-editor-hint', 'Wpisz pytanie i odpowiedź. Zdjęcie możesz wkleić, przeciągnąć na wybraną stronę lub dodać ze wspólnej biblioteki.'));
     function insertSnippet(textarea, before, after = '', placeholder = '') {
       const start = textarea.selectionStart ?? textarea.value.length;
       const end = textarea.selectionEnd ?? start;
@@ -520,29 +531,32 @@
         makeBtn('ΔH', 'Wstaw symbol entalpii', () => insertSnippet(input, ' \\Delta H ')),
         makeBtn('B', 'Pogrubienie (**tekst**)', () => insertSnippet(input, '**', '**', 'tekst'))
       );
+      const formatting = create('details', 'quiz-format-tools');
+      formatting.append(create('summary', '', 'Formatowanie i symbole'), toolbar);
 
       const formulaDrawer = create('div', 'quiz-formula-drawer');
       formulaDrawer.hidden = true;
       if (root.ChemAssessmentEditor?.formulaBuilder) {
-        const toggleDrawerBtn = makeBtn('📐 Kreator równań', 'Otwórz zaawansowany kreator wzorów i reakcji', () => {
+        const toggleDrawerBtn = makeBtn('Kreator równań', 'Otwórz zaawansowany kreator wzorów i reakcji', () => {
+          if (!formulaDrawer.childNodes.length) formulaDrawer.append(root.ChemAssessmentEditor.formulaBuilder((formula) => {
+            insertSnippet(input, `\\(${formula}\\)`);
+            formulaDrawer.hidden = true;
+          }, { insertLabel: 'Wstaw wzór do fiszki' }));
           formulaDrawer.hidden = !formulaDrawer.hidden;
         });
         toolbar.append(toggleDrawerBtn);
-
-        formulaDrawer.append(root.ChemAssessmentEditor.formulaBuilder((formula) => {
-          insertSnippet(input, `\\(${formula}\\)`);
-          formulaDrawer.hidden = true;
-        }, { insertLabel: 'Wstaw wzór do fiszki' }));
       }
 
-      section.append(toolbar, formulaDrawer);
+      section.append(formatting, formulaDrawer);
       section.append(fieldLabel(side === 'front' ? 'Co ma sobie przypomnieć uczeń?' : 'Jaka jest odpowiedź?', input));
 
       const livePreview = create('div', 'quiz-face-latex-preview');
       livePreview.hidden = true;
       const updateLivePreview = () => {
+        if (!editor.isConnected) return;
         const val = input.value;
-        const hasMath = /[$|\\]|\\ce|\^|_|\\frac/.test(val);
+        const hasMath = /\$|\\\(|\\\[/.test(val);
+        root.MathJax?.typesetClear?.([livePreview]);
         if (!hasMath || !val.trim()) {
           livePreview.hidden = true;
           livePreview.replaceChildren();
@@ -550,7 +564,7 @@
         }
         livePreview.hidden = false;
         livePreview.replaceChildren();
-        const pLabel = create('small', 'quiz-face-latex-preview-label', '✨ Podgląd wzorów LaTeX:');
+        const pLabel = create('small', 'quiz-face-latex-preview-label', 'Podgląd wzorów');
         const rendered = create('div', 'quiz-face-latex-rendered');
         if (root.ChemAssessmentText?.render) {
           root.ChemAssessmentText.render(rendered, val);
@@ -560,8 +574,9 @@
         }
         livePreview.append(pLabel, rendered);
       };
-      input.addEventListener('input', updateLivePreview);
-      root.setTimeout(updateLivePreview, 100);
+      let mathTimer = root.setTimeout(updateLivePreview, 100);
+      input.addEventListener('input', () => { root.clearTimeout(mathTimer); mathTimer = root.setTimeout(updateLivePreview, 350); });
+      cleanup.push(() => { root.clearTimeout(mathTimer); root.MathJax?.typesetClear?.([livePreview]); });
 
       section.append(livePreview);
       question[side].images.forEach((entry, index) => {
@@ -579,12 +594,65 @@
       const add = create('button', 'mini-button', `Dodaj obraz — ${side === 'front' ? 'przód' : 'tył'}`);
       add.type = 'button'; add.dataset.quizAction = 'add-flashcard-media'; add.dataset.side = side;
       add.disabled = question[side].images.length >= 8;
-      section.append(add); faces.append(section);
+      section.append(add);
+      const fileInput = create('input'); fileInput.type = 'file'; fileInput.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'; fileInput.multiple = true; fileInput.hidden = true;
+      const upload = create('button', 'mini-button', 'Dodaj pliki'); upload.type = 'button'; upload.addEventListener('click', () => fileInput.click());
+      const status = create('small', 'quiz-face-upload-status'); status.setAttribute('role', 'status');
+      const owner = state.quiz, repositoryId = state.repositoryId, quizId = owner.quizId;
+      const current = () => state.quiz === owner && state.repositoryId === repositoryId && owner.quizId === quizId && owner.questions.includes(question);
+      let uploading = false, dragDepth = 0;
+      async function uploadFiles(files) {
+        files = [...files].filter(file => file.type?.startsWith('image/'));
+        if (!files.length || uploading || !current()) return;
+        uploading = true; upload.disabled = true; state.mediaUploads++; renderSettings();
+        let count = 0, failure = '';
+        try {
+          if (!root.ChemMediaManager?.uploadImage) throw new Error('Przesyłanie obrazów jest niedostępne. Odśwież Studio.');
+          const createThumbnails = files.some(file => file.type !== 'image/svg+xml') && root.ChemMediaManager.chooseThumbnails
+            ? await root.ChemMediaManager.chooseThumbnails({ repositoryId, scope: 'shared' }) : undefined;
+          if (createThumbnails === null) return;
+          for (const file of files) {
+            if (!current()) return;
+            if (question[side].images.length >= 8) { failure = 'Jedna strona fiszki mieści maksymalnie 8 obrazów.'; break; }
+            status.textContent = `Dodawanie obrazu ${count + 1} z ${files.length}…`;
+            const asset = await root.ChemMediaManager.uploadImage(file, { repositoryId, scope: 'shared', current, ...(typeof createThumbnails === 'boolean' ? { createThumbnails } : {}) });
+            if (!current()) return;
+            if (!asset) break;
+            if (question[side].images.length >= 8) { failure = 'Przesłany plik jest w bibliotece; ta strona ma już 8 obrazów.'; break; }
+            question[side].images.push({ ref: asset.reference, repositoryId: asset.repositoryId || repositoryId,
+              alt: String(file.name || '').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300) });
+            count++;
+            markChanged();
+          }
+        } catch (error) { failure = error.message; }
+        finally {
+          uploading = false; upload.disabled = false; state.mediaUploads--; renderSettings();
+          if (current()) {
+            if (count) { render(); setStatus(`Dodano ${count} obrazów do fiszki.${failure ? ` ${failure}` : ''}`, Boolean(failure)); }
+            else status.textContent = failure || 'Dodawanie anulowano.';
+          }
+        }
+      }
+      fileInput.addEventListener('change', () => { void uploadFiles(fileInput.files); fileInput.value = ''; });
+      section.addEventListener('paste', event => {
+        const files = [...(event.clipboardData?.items || [])].filter(item => item.kind === 'file' && item.type.startsWith('image/')).map(item => item.getAsFile()).filter(Boolean);
+        if (!files.length) return; event.preventDefault(); event.stopPropagation(); void uploadFiles(files);
+      });
+      const hasFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
+      section.addEventListener('dragenter', event => { if (!hasFiles(event)) return; event.preventDefault(); dragDepth++; section.classList.add('is-file-over'); });
+      section.addEventListener('dragover', event => { if (hasFiles(event)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } });
+      section.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; section.classList.remove('is-file-over'); } });
+      section.addEventListener('drop', event => {
+        if (!hasFiles(event)) return; event.preventDefault(); event.stopPropagation(); dragDepth = 0; section.classList.remove('is-file-over'); void uploadFiles(event.dataTransfer.files);
+      });
+      section.append(upload, fileInput, status); faces.append(section);
     }
     editor.append(faces);
     const explanation = create('textarea'); explanation.rows = 3; explanation.maxLength = 3000;
     explanation.value = question.explanation; explanation.dataset.quizField = 'explanation';
     editor.append(fieldLabel('Wyjaśnienie (opcjonalnie)', explanation));
+    const ai = create('input'); ai.type = 'checkbox'; ai.checked = question.aiHelpEnabled === true; ai.dataset.quizField = 'aiHelpEnabled';
+    editor.append(fieldLabel('Pozwól uczniowi pytać AI o tę fiszkę', ai, 'quiz-inline-check'), create('small', 'quiz-editor-hint', 'AI otrzyma obie strony, wyjaśnienie i ilustracje. Domyślnie pomoc jest wyłączona. Zmiana zaczyna obowiązywać po zapisaniu fiszki.'));
     const preview = create('details'); preview.append(create('summary', '', 'Podgląd tej fiszki i obrazów'));
     preview.className = 'quiz-editor-details';
     const refreshPreview = () => {
@@ -599,6 +667,7 @@
     };
     preview.addEventListener('toggle', refreshPreview);
     let timer;
+    cleanup.push(() => root.clearTimeout(timer));
     editor.addEventListener('input', () => {
       root.clearTimeout(timer);
       if (preview.open) timer = root.setTimeout(refreshPreview, 200);
@@ -694,10 +763,12 @@
     if (question.type === 'open') {
       const input = create(question.multiline === false ? 'input' : 'textarea');
       if (question.multiline !== false) input.rows = 5;
+      input.maxLength = 8000; input.setAttribute('aria-label', 'Twoja odpowiedź');
       input.placeholder = 'Twoja odpowiedź'; input.dataset.previewText = '1';
       fieldset.append(input);
     } else if (question.type === 'text') {
       const input = create('textarea'); input.rows = 2; input.maxLength = 500;
+      input.setAttribute('aria-label', 'Twoja odpowiedź');
       input.placeholder = 'Twoja odpowiedź'; input.dataset.previewText = '1';
       fieldset.append(input);
     } else {
@@ -722,6 +793,8 @@
     // Keep cached managed images while typing; only release on material change.
     state.previewImageObserver?.disconnect();
     const quiz = state.quiz;
+    if (previewOwner !== quiz) { previewOwner = quiz; previewAnswers.clear(); previewPage = 0; }
+    root.MathJax?.typesetClear?.([elements.preview]);
     root.NextMedUI?.releaseWithin?.(elements.preview);
     if (quiz.mode === 'deck' && root.ChemQuizFlashcards) {
       const props = { questions: quiz.questions, getUrl: previewImageUrl, preview: true, initialQuestionId: state.focusQuestionId };
@@ -740,7 +813,27 @@
     }
     shell.append(create('h2', '', quiz.metadata.title));
     if (quiz.metadata.description) shell.append(create('p', 'quiz-preview-description', quiz.metadata.description));
-    quiz.questions.forEach((question, index) => shell.append(previewQuestion(question, index)));
+    previewPage = Math.min(previewPage, Math.max(0, Math.ceil(quiz.questions.length / PREVIEW_PAGE_SIZE) - 1));
+    const start = previewPage * PREVIEW_PAGE_SIZE;
+    quiz.questions.slice(start, start + PREVIEW_PAGE_SIZE).forEach((question, offset) => {
+      const field = previewQuestion(question, start + offset), answer = previewAnswers.get(question.questionId);
+      const input = field.querySelector('[data-preview-text]');
+      if (input) input.value = typeof answer === 'string' ? answer : '';
+      else field.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach(control => { control.checked = Array.isArray(answer) && answer.includes(control.value); });
+      const remember = () => previewAnswers.set(question.questionId, input ? input.value : [...field.querySelectorAll('input:checked')].map(control => control.value));
+      field.addEventListener('input', remember); field.addEventListener('change', remember);
+      shell.append(field);
+    });
+    if (quiz.questions.length > PREVIEW_PAGE_SIZE) {
+      const navigation = create('nav', 'quiz-preview-pagination'); navigation.setAttribute('aria-label', 'Strony podglądu quizu');
+      for (const [step, label] of [[-1, 'Poprzednie'], [1, 'Następne']]) {
+        const button = create('button', 'mini-button', label); button.type = 'button';
+        button.disabled = step < 0 ? !previewPage : start + PREVIEW_PAGE_SIZE >= quiz.questions.length;
+        button.addEventListener('click', () => { previewPage += step; renderPreview(); }); navigation.append(button);
+      }
+      navigation.append(create('small', '', `${start + 1}–${Math.min(start + PREVIEW_PAGE_SIZE, quiz.questions.length)} z ${quiz.questions.length} pytań`));
+      shell.append(navigation);
+    }
     const result = create('p', 'quiz-preview-result');
     result.hidden = true;
     const check = create('button', 'button button-primary', 'Sprawdź odpowiedzi');
@@ -752,7 +845,7 @@
   }
 
   function checkPreview(form, resultNode) {
-    const answers = {};
+    const answers = Object.fromEntries(previewAnswers);
     state.quiz.questions.forEach((question) => {
       const fieldset = form.querySelector(`[data-preview-question="${question.questionId}"]`);
       if (!fieldset) return;
@@ -1104,6 +1197,8 @@
     } else if (field === 'flashcardAlt' && question.type === 'flashcard') {
       const image = question[control.dataset.side]?.images?.[Number(control.dataset.imageIndex)];
       if (image) image.alt = control.value.slice(0, 300);
+    } else if (field === 'aiHelpEnabled' && question.type === 'flashcard') {
+      question.aiHelpEnabled = control.checked;
     } else if (field === 'prompt') question.prompt = control.value;
     else if (field === 'points') question.points = Math.round(Math.max(0, Math.min(10000, Number(control.value) || 0)) * 100) / 100;
     else if (field === 'required') question.required = control.checked;
@@ -1143,6 +1238,8 @@
     if (!question) return;
     if (action === 'preview-question') {
       state.focusQuestionId = question.questionId;
+      if (previewOwner !== state.quiz) { previewOwner = state.quiz; previewAnswers.clear(); }
+      previewPage = Math.floor(state.quiz.questions.indexOf(question) / PREVIEW_PAGE_SIZE);
       renderPreview();
       const target = state.quiz.mode === 'deck' ? elements.preview.querySelector('.quiz-deck-study')
         : Array.from(elements.preview.querySelectorAll('[data-preview-question], [data-flashcard-id], [data-occlusion-id]')).find((node) => Object.values(node.dataset).includes(question.questionId));
@@ -1167,7 +1264,7 @@
       if (!root.confirm('Usunąć to pytanie?')) return;
       state.quiz.questions = state.quiz.questions.filter((entry) => entry !== question);
     } else if (action === 'add-option') {
-      if (question.options.length >= 6) return;
+      if (question.options.length >= (state.quiz.mode === 'deck' ? 6 : 12)) return;
       question.options.push(modelApi.createOption({ text: `Odpowiedź ${question.options.length + 1}` }, question.options.length));
     } else if (action === 'delete-option' && question.options.length > 2) {
       question.options = question.options.filter((entry) => entry.optionId !== button.dataset.optionId);
@@ -1247,6 +1344,7 @@
     renderCourses();
     state.remoteId = '';
     state.remoteSha = '';
+    state.dirty = true;
     saveLocal();
     render();
     setStatus(deck ? 'Nowa pula fiszek jest gotowa. Wybierz kurs i uzupełnij obie strony kart.' : 'Nowy quiz jest gotowy.');
@@ -1257,6 +1355,9 @@
 
   async function save(publish) {
     if (state.busy) return;
+    if (state.mediaUploads) { setStatus('Poczekaj na zakończenie dodawania zdjęć, a następnie zapisz materiał.'); return; }
+    const owner = state.quiz, repositoryId = state.repositoryId, quizId = owner.quizId;
+    const current = () => state.quiz === owner && state.repositoryId === repositoryId && owner.quizId === quizId;
     const before = JSON.stringify(state.quiz);
     const candidate = clone(state.quiz);
     candidate.metadata.status = publish ? 'published' : 'draft';
@@ -1275,23 +1376,23 @@
         filename: candidate.quizId,
         content: modelApi.serialize(candidate),
         expectedSha: state.remoteId === candidate.quizId ? state.remoteSha : '',
-        repositoryId: state.repositoryId
+        repositoryId
       });
+      root.document.dispatchEvent(new CustomEvent('chemdisk-content-changed', { detail: { kind: 'quiz', repositoryId } }));
+      if (!current()) return;
       const replaceDraft = JSON.stringify(state.quiz) === before;
       if (replaceDraft) state.quiz = validation.quiz;
       state.remoteId = candidate.quizId;
       state.remoteSha = result.sha;
+      state.dirty = !replaceDraft;
       // Rich widgets retain the question objects they edit. Rebind them when
       // publication replaces the draft with its normalized definition.
       if (replaceDraft) { renderQuestions(); renderPreview(); }
       saveLocal();
-      setStatus(publish ? 'Quiz opublikowano.' : 'Szkic quizu zapisano.');
+      setStatus(!replaceDraft ? 'Wysłaną wersję zapisano. Późniejsze zmiany pozostają w szkicu — zapisz je ponownie.' : publish ? 'Quiz opublikowano.' : 'Szkic quizu zapisano.');
       await loadLibrary(true);
-      root.document.dispatchEvent(new CustomEvent('chemdisk-content-changed', {
-        detail: { kind: 'quiz', repositoryId: state.repositoryId }
-      }));
     } catch (error) {
-      setStatus(error?.message || 'Nie udało się zapisać quizu.', true);
+      if (current()) setStatus(error?.message || 'Nie udało się zapisać quizu.', true);
     } finally {
       state.busy = false;
       renderSettings();
@@ -1303,15 +1404,18 @@
     if (!state.remoteSha || state.remoteId !== state.quiz.quizId) return;
     if (!root.confirm(`Usunąć zapisany quiz „${state.quiz.metadata.title}”? Dodane obrazy pozostaną w bibliotece obrazów i można je usunąć osobno.`)) return;
     state.busy = true;
+    const owner = state.quiz, repositoryId = state.repositoryId, remoteId = state.remoteId, remoteSha = state.remoteSha;
     renderSettings();
     try {
       await library.remove('quiz', {
-        filename: state.remoteId,
-        expectedSha: state.remoteSha,
-        repositoryId: state.repositoryId
+        filename: remoteId,
+        expectedSha: remoteSha,
+        repositoryId
       });
+      if (state.quiz !== owner || state.repositoryId !== repositoryId) return;
       state.remoteId = '';
       state.remoteSha = '';
+      state.dirty = true;
       setStatus('Quiz usunięto z biblioteki. Szkic na tym urządzeniu pozostał w Studio.');
       await loadLibrary(true);
       root.document.dispatchEvent(new CustomEvent('chemdisk-content-changed', {
@@ -1344,6 +1448,7 @@
     state.repositoryId = asset.repositoryId || result.repositoryId || state.repositoryId;
     state.remoteId = targetId;
     state.remoteSha = result.sha || asset.sha;
+    state.dirty = false;
     state.report = null;
     state.attemptReport = null;
     state.focusQuestionId = '';
@@ -1585,5 +1690,5 @@
   bind();
   root.addEventListener('pagehide', flush);
   root.addEventListener('pagehide', (event) => { if (!event.persisted) revokeObjectUrls(); });
-  root.ChemQuizBuilder = Object.freeze({ activate, assetDeleted, flush, openAsset, importCsv });
+  root.ChemQuizBuilder = Object.freeze({ activate, assetDeleted, flush, openAsset, importCsv, save });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

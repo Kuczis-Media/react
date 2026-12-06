@@ -129,6 +129,7 @@
     return read(getUrl).then(url => show(url, false)).then(() => shown).catch(async error => {
       await small;
       if (!shown) fail(error);
+      else if (current()) options.onFullError?.(error);
       return shown;
     });
   }

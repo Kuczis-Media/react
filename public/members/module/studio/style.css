@@ -6116,7 +6116,12 @@ html[data-theme="dark"] .exam-validation.is-error { color: #ffb6bd; background: 
 
   .studio-header {
     padding: 9px 12px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
   }
+
+  .studio-header .brand, .studio-header .brand-copy { min-width: 0; }
+  .studio-header .brand-copy strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   .brand-copy small,
   .save-indicator,

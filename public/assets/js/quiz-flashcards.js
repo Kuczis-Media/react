@@ -12,6 +12,29 @@
     node.type = 'button'; node.addEventListener('click', action);
     return node;
   }
+  const pendingImages = new Map(), imageQueue = [];
+  let imageObserver, imageCleanup, activeImages = 0;
+  function drainImages() {
+    while (activeImages < 3 && imageQueue.length) {
+      const { figure, load } = imageQueue.shift();
+      if (!figure.isConnected) continue;
+      activeImages++;
+      Promise.resolve().then(load).catch(() => {}).finally(() => { activeImages--; drainImages(); });
+    }
+  }
+  function scheduleImage(figure, load) {
+    const enqueue = () => { pendingImages.delete(figure); imageObserver?.unobserve(figure); imageQueue.push({ figure, load }); drainImages(); };
+    if (!root.IntersectionObserver) { enqueue(); return; }
+    if (!imageObserver) imageObserver = new root.IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) pendingImages.get(entry.target)?.();
+    }, { rootMargin: '300px 0px' });
+    pendingImages.set(figure, enqueue); imageObserver.observe(figure);
+    if (!imageCleanup && root.MutationObserver) imageCleanup = new root.MutationObserver(() => {
+      for (const node of pendingImages.keys()) if (!node.isConnected) { imageObserver.unobserve(node); pendingImages.delete(node); }
+      if (!pendingImages.size) { imageObserver.disconnect(); imageCleanup.disconnect(); }
+    });
+    imageCleanup?.observe(root.document.body, { childList: true, subtree: true });
+  }
   function imageCache(readBlob, readPreviewBlob) {
     const entries = new Map();
     let bytes = 0, generation = 0, trimScheduled = false;
@@ -19,7 +42,7 @@
       const visible = new Set([...root.document.querySelectorAll('img[src]')].map((img) => img.src));
       for (const [ref, entry] of entries) {
         if (entries.size <= 32 && bytes <= 64 * 1024 * 1024) break;
-        if (!entry.url || visible.has(entry.url)) continue;
+        if (!entry.url || entry.users || visible.has(entry.url)) continue;
         root.URL.revokeObjectURL(entry.url); bytes -= entry.bytes; entries.delete(ref);
       }
     }
@@ -30,7 +53,7 @@
         return entry.promise;
       }
       const owner = generation;
-      const entry = { url: '', bytes: 0, promise: null };
+      const entry = { url: '', bytes: 0, users: 0, promise: null };
       entry.promise = Promise.resolve().then(() => (variant === 'thumbnail' ? readPreviewBlob : readBlob)(ref, repositoryId)).then((blob) => {
         if (owner !== generation) throw new Error('PREVIEW_CHANGED');
         entry.url = root.URL.createObjectURL(blob); entry.bytes = blob.size; bytes += blob.size;
@@ -42,6 +65,11 @@
       }).catch((error) => { if (entries.get(key) === entry) entries.delete(key); throw error; });
       entries.set(key, entry); return entry.promise;
     }
+    get.retain = url => { for (const entry of entries.values()) if (entry.url === url) entry.users++; };
+    get.release = url => {
+      for (const entry of entries.values()) if (entry.url === url) entry.users = Math.max(0, entry.users - 1);
+      if (!trimScheduled) { trimScheduled = true; root.setTimeout(() => { trimScheduled = false; trim(); }, 0); }
+    };
     function clear() {
       generation++;
       entries.forEach((entry) => { if (entry.url) root.URL.revokeObjectURL(entry.url); });
@@ -56,22 +84,29 @@
     const img = create('img'); img.alt = value.alt || ''; img.decoding = 'async';
     const status = create('span', '', 'Wczytywanie obrazu…');
     status.setAttribute('role', 'status');
-    figure.append(img, status);
+    const retry = button('Ponów wczytywanie', () => load()); retry.hidden = true;
+    const failed = () => { if (!figure.isConnected) return; status.hidden = false; status.textContent = 'Nie udało się wczytać obrazu.'; retry.hidden = false; };
+    figure.append(img, status, retry);
+    function load() {
+      retry.hidden = true; status.hidden = false; status.textContent = 'Wczytywanie obrazu…';
     if (root.ChemProgressiveImage) {
-      Promise.resolve().then(() => root.ChemProgressiveImage.load(img, getUrl, {
+      return root.ChemProgressiveImage.load(img, getUrl, {
         reference: value.ref, repositoryId: value.repositoryId,
         onDisplay: () => { status.hidden = true; },
-        onError: () => { img.hidden = true; status.hidden = false; status.textContent = 'Nie udało się wczytać obrazu.'; }
-      }));
-      return figure;
+        onError: () => { img.hidden = true; failed(); },
+        onFullError: () => { failed(); status.textContent = 'Wyświetlam miniaturę. Możesz ponowić wczytywanie pełnego obrazu.'; }
+      });
     }
     // Start after mounting; stale previews never attach a completed request.
-    Promise.resolve().then(() => getUrl(value.ref, value.repositoryId)).then((url) => {
+    return Promise.resolve().then(() => getUrl(value.ref, value.repositoryId)).then((url) => {
       if (!img.isConnected) return;
-      img.onload = () => status.remove();
-      img.onerror = () => { img.hidden = true; status.textContent = 'Nie udało się wczytać obrazu.'; };
+      img.hidden = false;
+      img.onload = () => { status.hidden = true; };
+      img.onerror = () => { img.hidden = true; failed(); };
       img.src = url;
-    }).catch(() => { if (figure.isConnected) status.textContent = 'Nie udało się wczytać obrazu.'; });
+    }).catch(failed);
+    }
+    Promise.resolve().then(() => { if (figure.isConnected) scheduleImage(figure, load); });
     return figure;
   }
   function text(value, getUrl) {
@@ -125,13 +160,66 @@
     node.append(images);
     return node;
   }
-  function card(question, getUrl) {
+  function aiClient({ repositoryId, quizId, preview = false }) {
+    return async (questionId, message, history, signal) => {
+      const token = await root.ChemAuth.getAccessToken();
+      const response = await root.fetch('/.netlify/functions/quiz', { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ action: 'flashcard-help', repositoryId, quizId, questionId, message, history, preview }) });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const messages = { FLASHCARD_AI_DISABLED: 'Autor wyłączył pomoc AI dla tej fiszki.', AI_NOT_CONFIGURED: 'Pomoc AI nie została jeszcze skonfigurowana.',
+          AI_RATE_LIMITED: 'Limit zapytań został osiągnięty. Spróbuj później.', AI_QUOTA_EXCEEDED: 'Limit zapytań został osiągnięty. Spróbuj później.',
+          SEQUENCE_LOCKED: 'Najpierw ukończ wcześniejsze materiały.', QUIZ_NOT_PUBLISHED: 'Ta pula nie jest obecnie dostępna.',
+          ADMIN_REQUIRED: 'Ten podgląd jest dostępny tylko dla autora.' };
+        throw new Error(messages[payload.error] || 'Nie udało się uzyskać odpowiedzi AI. Spróbuj ponownie.');
+      }
+      if (!payload.text?.trim()) throw new Error('AI nie zwróciło odpowiedzi. Spróbuj ponownie.');
+      return payload;
+    };
+  }
+  function aiHelp(question, getUrl, { askAi } = {}) {
+    const host = create('details', 'quiz-flashcard-ai');
+    host.append(create('summary', '', 'Zapytaj AI o tę fiszkę'));
+    host.append(create('p', 'quiz-editor-hint', askAi ? 'AI otrzyma przód i tył fiszki, wyjaśnienie oraz ilustracje. Rozmowa nie zmienia wyniku ani postępu.' : 'Podgląd pomocy AI. Zapisz fiszkę i otwórz podgląd ucznia, aby zadać pytanie.'));
+    if (!askAi) return host;
+    const conversation = create('div', 'quiz-flashcard-ai-conversation'), status = create('p', 'quiz-flashcard-ai-status'); status.setAttribute('role', 'status');
+    const input = create('textarea'); input.rows = 2; input.maxLength = 2000; input.placeholder = 'Czego nie rozumiesz?'; input.setAttribute('aria-label', 'Twoje pytanie do AI');
+    const history = []; let busy = false, activeRequest;
+    host.dispose = () => activeRequest?.abort();
+    const send = button('Wyślij pytanie', async () => {
+      if (busy) return;
+      const message = input.value.trim();
+      if (!message) { status.textContent = 'Wpisz pytanie.'; input.focus(); return; }
+      busy = true; send.disabled = true; input.readOnly = true; status.textContent = 'Przygotowuję odpowiedź…';
+      const controller = new root.AbortController();
+      activeRequest = controller;
+      const timer = root.setTimeout(() => controller.abort(), 45_000);
+      try {
+        const result = await askAi(question.questionId, message, history.slice(-6), controller.signal);
+        if (!host.isConnected) return;
+        const entry = create('section', 'quiz-flashcard-ai-message');
+        entry.append(create('strong', '', 'Twoje pytanie'), create('p', '', message), create('strong', '', 'Wyjaśnienie AI'), text(result.text, getUrl));
+        conversation.append(entry);
+        // Keep the DOM, memory and subsequent requests bounded during long chats.
+        while (conversation.children.length > 4) { root.MathJax?.typesetClear?.([conversation.firstElementChild]); conversation.firstElementChild.remove(); }
+        history.push({ role: 'user', content: message }, { role: 'assistant', content: result.text.slice(0, 4000) });
+        if (history.length > 6) history.splice(0, history.length - 6);
+        input.value = ''; status.textContent = result.warning || 'Odpowiedź AI może zawierać błędy. Porównaj ją z materiałem.';
+      } catch (error) { if (host.isConnected) status.textContent = error.name === 'AbortError' ? 'Odpowiedź trwała zbyt długo. Spróbuj ponownie.' : error.message; }
+      finally { root.clearTimeout(timer); activeRequest = null; busy = false; send.disabled = false; input.readOnly = false; }
+    });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send.click(); } });
+    host.append(conversation, input, send, status);
+    return host;
+  }
+  function card(question, getUrl, options = {}) {
     const node = create('section', 'quiz-flashcard');
     node.dataset.flashcardId = question.questionId;
     const front = face(question.front, getUrl);
     const back = create('section', 'quiz-flashcard-back'); back.hidden = true;
     const reveal = button('Pokaż odpowiedź', () => {
-      if (back.hidden) {
+      if (!back.childNodes.length) {
         back.replaceChildren(create('h3', '', 'Odpowiedź'), face(question.back, getUrl));
         if (question.explanation) back.append(create('h4', '', 'Wyjaśnienie'), text(question.explanation, getUrl));
       }
@@ -142,6 +230,9 @@
     });
     reveal.dataset.flashcardReveal = '1'; reveal.setAttribute('aria-expanded', 'false');
     node.append(create('h3', '', 'Przód'), front, reveal, back);
+    if (question.aiHelpEnabled === true) {
+      const help = aiHelp(question, getUrl, options); node.append(help); node.dispose = () => help.dispose?.();
+    }
     return node;
   }
   function feedback(question, result, getUrl, showExplanation = true) {
@@ -237,11 +328,12 @@
     if (checked) showResult();
     return node;
   }
-  function study({ questions, getUrl, onComplete, preview = false, review, mode, initialQuestionId }) {
-    if (review && !preview && root.ChemStudyView) return root.ChemStudyView.study({ questions, getUrl, onComplete, review, mode });
+  function study({ questions, getUrl, onComplete, preview = false, review, mode, initialQuestionId, askAi }) {
+    if (review && !preview && root.ChemStudyView) return root.ChemStudyView.study({ questions, getUrl, onComplete, review, mode, askAi });
     const sourceQuestions = questions;
     questions = root.ChemQuizOcclusionModel ? root.ChemQuizOcclusionModel.expand(sourceQuestions) : questions;
     const node = create('section', 'quiz-deck-study');
+    node.dispose = () => node.querySelector('.quiz-flashcard')?.dispose?.();
     let index = preview ? Math.max(0, questions.findIndex((q) => q.questionId === initialQuestionId)) : 0, finished = false;
     const ratings = new Map(); // Session-only; at most 200 questions × 50 masks, no image duplication.
     const answers = new Map();
@@ -255,12 +347,13 @@
       node.querySelector('[data-flashcard-reveal], textarea, input')?.focus({ preventScroll: true });
     }
     function render() {
+      node.dispose();
       root.MathJax?.typesetClear?.([node]);
       const question = questions[index], flashcard = ['flashcard', 'image_occlusion'].includes(question.type);
       const heading = create('p', 'quiz-deck-position', `Karta ${index + 1} z ${questions.length} · przejrzano ${ratings.size}`);
       const actions = create('div', 'quiz-flashcard-ratings'); actions.hidden = true;
       const record = answers.get(question.questionId) || {};
-      const current = question.type === 'image_occlusion' ? root.ChemQuizOcclusion.card(question, getUrl) : flashcard ? card(question, getUrl) : practiceCard(question, getUrl, {
+      const current = question.type === 'image_occlusion' ? root.ChemQuizOcclusion.card(question, getUrl) : flashcard ? card(question, getUrl, { askAi }) : practiceCard(question, getUrl, {
         ...record, onAnswer: (answer) => answers.set(question.questionId, { answer, checked: false }),
         onCheck: (answer) => { answers.set(question.questionId, { answer, checked: true }); actions.hidden = false; }
       });
@@ -292,6 +385,7 @@
     async function finish() {
       if (finished) return;
       finished = true;
+      node.dispose();
       node.replaceChildren(create('h2', '', 'Pula przejrzana'), create('p', '', `Ukończono ${ratings.size} kart.${preview ? ' To podgląd — postęp nie jest zapisywany.' : ''}`));
       try { if (!preview) await onComplete?.(); }
       catch (_) { node.append(create('p', '', 'Nie udało się zapisać postępu.')); }
@@ -300,7 +394,7 @@
     }
     function onKeydown(event) {
       if (!node.isConnected || finished) return;
-      if (event.repeat || event.target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (event.repeat || event.target?.closest('input, textarea, select, .quiz-flashcard-ai, [contenteditable="true"]')) return;
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const revealBtn = node.querySelector('[data-flashcard-reveal]');
       const isRevealed = revealBtn?.getAttribute('aria-expanded') === 'true';
@@ -379,7 +473,7 @@
     });
   }
 
-  const api = Object.freeze({ text, face, card, study, image, imageCache, feedback, practiceCard, generateAbcd });
+  const api = Object.freeze({ text, face, card, study, image, imageCache, feedback, practiceCard, generateAbcd, aiClient, aiHelp });
   root.ChemQuizFlashcards = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -2,7 +2,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { register, LazyImage, LimitedList, Widget } from '../shared/runtime.jsx';
 
 function EducationalText({ value, getUrl }) {
-  return window.ChemQuizFlashcards ? <Widget factory={() => window.ChemQuizFlashcards.text(value, getUrl)} revision={value} /> : <span>{value}</span>;
+  const factory = useCallback(() => window.ChemQuizFlashcards.text(value, getUrl), [value, getUrl]);
+  return window.ChemQuizFlashcards ? <Widget factory={factory} revision={value} /> : <span>{value}</span>;
+}
+function Flashcard({ question, getUrl, askAi }) {
+  const factory = useCallback(() => window.ChemQuizFlashcards.card(question, getUrl, { askAi }), [question, getUrl, askAi]);
+  return <Widget factory={factory} revision={question.questionId} />;
 }
 function ImageOcclusion({ question, getUrl }) {
   // Loading more quiz questions must not redraw a random mask or hide an
@@ -10,7 +15,7 @@ function ImageOcclusion({ question, getUrl }) {
   const factory = useCallback(() => window.ChemQuizOcclusion.player(question, getUrl), [question, getUrl]);
   return <Widget factory={factory} revision={question.questionId} />;
 }
-function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, getUrl, showExplanation = true }) {
+function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, getUrl, showExplanation = true, askAi }) {
   const incoming = answers[q.questionId] ?? (['open', 'text'].includes(q.type) ? '' : []);
   const [value, setValue] = useState(incoming);
   const signature = JSON.stringify(incoming);
@@ -22,7 +27,7 @@ function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, 
   const text = ['open', 'text'].includes(q.type);
   const Tag = q.type === 'text' || (q.type === 'open' && q.multiline !== false) ? 'textarea' : 'input';
   if (q.type === 'image_occlusion') return <ImageOcclusion question={q} getUrl={getUrl} />;
-  if (q.type === 'flashcard') return <Widget factory={() => window.ChemQuizFlashcards.card(q, getUrl)} revision={q.questionId} />;
+  if (q.type === 'flashcard') return <Flashcard question={q} getUrl={getUrl} askAi={askAi} />;
   return <fieldset className={`quiz-player-question ${tone}`} data-question-id={q.questionId}>
     <div className="quiz-player-question-heading"><span>Pytanie {index + 1}</span><span>{q.type === 'open' && q.gradingMode === 'ungraded' ? 'bez punktów' : `${q.points} pkt`}</span></div>
     <div className="quiz-player-prompt"><EducationalText value={q.prompt} getUrl={getUrl} /></div>

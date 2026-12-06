@@ -121,6 +121,7 @@ async function handleSubmit(event, auth) {
   const parsed = parseJsonBody(event);
   if (!parsed.ok) return responseForFailure(parsed);
   const body = parsed.value;
+  if (body.action === 'flashcard-help') return handleFlashcardHelp(body, auth);
   const allowed = new Set(['action', 'repositoryId', 'quizId', 'answers', 'materialId', 'preview']);
   if (Object.keys(body).some((key) => !allowed.has(key))) return json({ error: 'UNEXPECTED_FIELDS' }, 400);
   if (body.action !== 'submit') return json({ error: 'INVALID_QUIZ_ACTION' }, 400);
@@ -188,6 +189,31 @@ async function handleSubmit(event, auth) {
       : error instanceof SyntaxError ? 'QUIZ_FILE_INVALID'
         : error?.code === 'EXAM_CONFLICT' ? 'QUIZ_CONFLICT' : 'QUIZ_STORAGE_UNAVAILABLE';
     return json({ error: code }, code === 'QUIZ_FILE_INVALID' ? 422 : status);
+  }
+}
+
+async function handleFlashcardHelp(body, auth) {
+  const allowed = new Set(['action', 'repositoryId', 'quizId', 'questionId', 'message', 'history', 'preview']);
+  if (Object.keys(body).some(key => !allowed.has(key))) return json({ error: 'UNEXPECTED_FIELDS' }, 400);
+  const { repositoryId = 'default', quizId, questionId, message, history = [], preview = false } = body;
+  if (!SAFE_ID.test(quizId || '') || !SAFE_REPOSITORY_ID.test(repositoryId) || typeof questionId !== 'string'
+    || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(questionId)
+    || typeof message !== 'string' || !message.trim() || message.length > 2000
+    || typeof preview !== 'boolean' || !Array.isArray(history) || history.length > 6
+    || history.some((entry, index) => !entry || entry.role !== (index % 2 ? 'assistant' : 'user') || typeof entry.content !== 'string' || !entry.content.trim() || entry.content.length > 4000)
+    || history.length % 2) return json({ error: 'INVALID_FLASHCARD_HELP' }, 400);
+  if (preview && !auth.roles.includes('admin')) return json({ error: 'ADMIN_REQUIRED' }, 403);
+  try {
+    const { asset, definition } = await readQuiz(repositoryId, quizId);
+    if (!preview && (definition.metadata.status !== 'published' || (definition.mode === 'deck' && !definition.metadata.active))) return json({ error: 'QUIZ_NOT_PUBLISHED' }, 404);
+    if (definition.mode === 'deck' && !preview) await require('../study-access').assertAccess(auth, definition, asset.repositoryId || repositoryId);
+    const question = definition.questions.find(item => item.questionId === questionId);
+    if (!question || question.type !== 'flashcard') return json({ error: 'FLASHCARD_NOT_FOUND' }, 404);
+    if (question.aiHelpEnabled !== true) return json({ error: 'FLASHCARD_AI_DISABLED' }, 403);
+    return json(await require('../flashcard-ai').answer({ definition, question, repositoryId: asset.repositoryId || repositoryId, userId: auth.userId, message: message.trim(), history }));
+  } catch (error) {
+    const known = error instanceof contentRepository.ContentRepositoryError || error?.code === 'SEQUENCE_LOCKED' || /^AI_[A-Z0-9_]+$/.test(error?.code || '') || error?.code === 'EMPTY_MODEL_RESPONSE';
+    return json({ error: known ? error.code : 'FLASHCARD_AI_UNAVAILABLE' }, Number.isInteger(error?.status) ? error.status : error?.code === 'SEQUENCE_LOCKED' ? 409 : 503);
   }
 }
 

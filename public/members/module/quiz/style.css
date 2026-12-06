@@ -527,6 +527,12 @@ body {
 .quiz-player-question { border-radius: 16px; box-shadow: none; padding: clamp(18px, 3vw, 28px); }
 .quiz-player-question legend { line-height: 1.5; }
 .quiz-player-option { border-radius: 10px; line-height: 1.55; }
+.quiz-player-form, .quiz-player-question, .quiz-player-prompt, .quiz-player-hero, .quiz-player-option, .quiz-player-text { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.quiz-player-text { box-sizing: border-box; resize: vertical; font-size: 16px; }
+.quiz-player-option { min-height: 48px; }
+.quiz-player-option:hover { transform: none; }
+.quiz-player-option:has(input:checked) { box-shadow: none; }
+.quiz-player-prompt :is(pre, table, mjx-container[display="true"]) { max-width: 100%; overflow-x: auto; }
 .quiz-player-question img[data-media-quality] { display: block; width: 100%; object-fit: contain; }
 .quiz-player-question img.is-loading { min-height: 140px; background: var(--chem-surface-soft, #f1f5f7); border-radius: 10px; color: transparent; }
 .quiz-player :is(button, input, textarea):focus-visible { outline: 3px solid var(--quiz-accent); outline-offset: 3px; }

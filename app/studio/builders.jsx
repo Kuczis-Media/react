@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { register, Widget } from '../shared/runtime.jsx';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { register, Widget, LazyImage } from '../shared/runtime.jsx';
 import { ModelInput } from './canvases.jsx';
 
 register('studio-exam-list', ({ questions, selected, labels, bank = false, references = [] }) => <>{questions.map(({ question, reference = false }, index) => {
@@ -19,28 +19,34 @@ function Field({ label, children, className, math = false, hidden = false }) {
   return math ? <div className="quiz-math-field">{field}<button type="button" className="mini-button assessment-equation-trigger" aria-label={`Dodaj równanie: ${label}`}
     onMouseDown={(e) => e.preventDefault()} onClick={(e) => window.ChemAssessmentEditor?.openFor(e.currentTarget.parentElement.querySelector('textarea,input'))}>fx · Dodaj równanie</button></div> : field;
 }
-function QuizCard({ question, index, count, renderOptions, renderFlashcard, renderOcclusion, deck, focusQuestionId }) {
+function QuizCard({ question, index, count, renderOptions, renderFlashcard, renderOcclusion, deck, focusQuestionId, getUrl }) {
   const [open, setOpen] = useState(index < 3 || question.questionId === focusQuestionId);
+  const revision = JSON.stringify(question);
+  const optionsFactory = useCallback(() => renderOptions(question, index), [question, revision, index, renderOptions]);
+  const flashcardFactory = useCallback(() => renderFlashcard(question), [question, revision, renderFlashcard]);
+  const occlusionFactory = useCallback(() => renderOcclusion(question), [question, revision, renderOcclusion]);
+  useEffect(() => { if (question.questionId === focusQuestionId) setOpen(true); }, [focusQuestionId, question.questionId]);
   return <article className="quiz-question-card" data-question-id={question.questionId}>
     <header className="quiz-question-card-heading"><div><small>{question.type === 'flashcard' ? 'Fiszka' : 'Pytanie'} {index + 1}</small><strong>{['flashcard', 'image_occlusion'].includes(question.type) || deck ? 'Nauka bez punktów' : `${question.points} ${question.points === 1 ? 'punkt' : 'pkt'}`}</strong></div>
       <div className="quiz-question-actions"><button type="button" className="mini-button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Zwiń' : 'Edytuj'}</button>
         {[['preview-question', 'Podgląd', 'Podgląd tej karty', false], ['up', '↑', 'Przenieś wyżej', index === 0], ['down', '↓', 'Przenieś niżej', index === count - 1], ['duplicate', 'Duplikuj', 'Duplikuj', false], ['delete', 'Usuń', 'Usuń', count === 1]].map(([action, text, label, disabled]) =>
           <button type="button" key={action} className={`mini-button${action === 'delete' ? ' is-danger' : ''}`} data-quiz-action={action} aria-label={label} disabled={disabled}>{text}</button>)}
       </div></header>
-    {!open ? <p>{question.prompt || 'Nowe pytanie'}</p> : question.type === 'image_occlusion' ? <Widget factory={() => renderOcclusion(question)} revision={JSON.stringify(question)} /> : question.type === 'flashcard' ? <Widget factory={() => renderFlashcard(question)} revision={JSON.stringify(question)} /> : <>
+    {!open ? <p>{question.prompt || (question.type === 'flashcard' ? 'Fiszka z ilustracją' : 'Nowe pytanie')}</p> : question.type === 'image_occlusion' ? <Widget factory={occlusionFactory} revision={revision} /> : question.type === 'flashcard' ? <Widget factory={flashcardFactory} revision={revision} /> : <>
       <div className="quiz-question-controls"><Field label="Rodzaj"><ModelInput as="select" className="quiz-question-type" data-quiz-field="type" value={question.type}>
         {[['single', 'Jedna odpowiedź'], ['multiple', 'Wiele odpowiedzi'], ['true_false', 'Prawda / fałsz'], ['text', 'Odpowiedź tekstowa'], ['open', 'Pytanie otwarte'], ['flashcard', 'Fiszka'], ['image_occlusion', 'Obraz z maskami']].filter(([value]) => !deck || window.ChemQuizPractice.DECK_TYPES.includes(value)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </ModelInput></Field><Field label="Punkty" hidden={deck}><ModelInput type="number" min="0" max="10000" step="0.1" value={question.points} data-quiz-field="points" /></Field>
         <Field label="Wymagane" className="quiz-inline-check" hidden={deck}><input type="checkbox" defaultChecked={question.required} key={String(question.required)} data-quiz-field="required" /></Field></div>
       <Field label="Treść pytania" math><ModelInput as="textarea" rows="3" maxLength="3000" value={question.prompt} data-quiz-field="prompt" /></Field>
       <div className="quiz-question-media"><div><small>Obraz do pytania</small><code>{question.image.ref || 'Brak obrazu'}</code></div>
-        <button className="mini-button" type="button" data-quiz-action="select-media">Wybierz obraz</button><button className="mini-button is-danger" type="button" data-quiz-action="remove-media" disabled={!question.image.ref}>Usuń obraz z pytania</button></div>
-      <Widget factory={() => renderOptions(question, index)} revision={JSON.stringify(question)} />
+        <button className="mini-button" type="button" data-quiz-action="select-media">Wybierz obraz</button><button className="mini-button is-danger" type="button" data-quiz-action="remove-media" disabled={!question.image.ref}>Usuń obraz z pytania</button>
+        {question.image.ref && getUrl && <LazyImage image={question.image} getUrl={getUrl} />}</div>
+      <Widget factory={optionsFactory} revision={revision} />
       <Field label="Informacja zwrotna / wyjaśnienie" math><ModelInput as="textarea" rows="2" maxLength="3000" value={question.explanation} data-quiz-field="explanation" placeholder="Opcjonalne wyjaśnienie po sprawdzeniu" /></Field>
     </>}
   </article>;
 }
-register('studio-quiz', ({ questions, renderOptions, renderFlashcard, renderOcclusion, deck, focusQuestionId }) => <>{questions.map((question, index) => <QuizCard key={question.questionId} question={question} index={index} count={questions.length} renderOptions={renderOptions} renderFlashcard={renderFlashcard} renderOcclusion={renderOcclusion} deck={deck} focusQuestionId={focusQuestionId} />)}</>);
+register('studio-quiz', ({ questions, renderOptions, renderFlashcard, renderOcclusion, deck, focusQuestionId, getUrl }) => <>{questions.map((question, index) => <QuizCard key={question.questionId} question={question} index={index} count={questions.length} renderOptions={renderOptions} renderFlashcard={renderFlashcard} renderOcclusion={renderOcclusion} deck={deck} focusQuestionId={focusQuestionId} getUrl={getUrl} />)}</>);
 
 function SlideThumbnailImage({ reference, repositoryId, presentationId, fit = 'cover' }) {
   const ref = useRef(null), [url, setUrl] = useState('');

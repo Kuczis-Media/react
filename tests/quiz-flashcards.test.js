@@ -136,6 +136,59 @@ test('flashcard preview reveals back and explanation, renders Markdown/LaTeX saf
   assert.ok(card.querySelector('sub'), 'Chemical formula has an immediate subscript preview');
   assert.match(card.textContent, /Dwa atomy wodoru/);
   assert.deepEqual(refs, ['photos/woda.webp', 'assets/shared/odpowiedz.png']);
+  const back = card.querySelector('.quiz-flashcard-back .quiz-flashcard-face');
+  card.querySelector('[data-flashcard-reveal]').click();
+  card.querySelector('[data-flashcard-reveal]').click(); await tick();
+  assert.equal(card.querySelector('.quiz-flashcard-back .quiz-flashcard-face'), back, 'Revealing again preserves decoded images and math');
+  assert.equal(refs.length, 2);
+});
+
+test('flashcard images show thumbnails first, retain the image node and allow retry without a thumbnail', async t => {
+  const w = browser(t); w.eval(read('assets/js/progressive-image.js'));
+  let resolveFull;
+  const url = () => new Promise(resolve => { resolveFull = resolve; }); url.preview = async () => 'blob:thumbnail';
+  const figure = w.ChemQuizFlashcards.image({ ref: 'photos/one.png', alt: 'Ilustracja' }, url); w.document.body.append(figure);
+  await tick(); const img = figure.querySelector('img');
+  assert.equal(img.dataset.mediaQuality, 'thumbnail'); assert.equal(figure.querySelector('[role="status"]').hidden, true);
+  resolveFull('blob:full'); await tick(); assert.equal(figure.querySelector('img'), img); assert.equal(img.dataset.mediaQuality, 'full');
+  let fail = true;
+  const failed = w.ChemQuizFlashcards.image({ ref: 'photos/old.png' }, async () => { if (fail) throw Error('offline'); return 'blob:old'; });
+  w.document.body.append(failed); await tick(); assert.equal(failed.querySelector('button').hidden, false);
+  fail = false; failed.querySelector('button').click(); await tick();
+  assert.equal(failed.querySelector('img').dataset.mediaQuality, 'full'); assert.equal(failed.querySelector('button').hidden, true);
+});
+
+test('offscreen flashcard images wait for visibility and load in a bounded queue', async t => {
+  const w = browser(t), observers = [], completions = []; let active = 0, maximum = 0;
+  w.IntersectionObserver = class { constructor(callback) { this.callback = callback; observers.push(this); } observe() {} unobserve() {} disconnect() {} };
+  const images = Array.from({ length: 8 }, (_, i) => w.ChemQuizFlashcards.image({ ref: `photos/image-${i}.png` }, () => {
+    active++; maximum = Math.max(maximum, active); return new Promise(resolve => completions.push(() => { active--; resolve('blob:image'); }));
+  }));
+  w.document.body.append(...images); await tick(); assert.equal(completions.length, 0);
+  observers[0].callback(images.map(target => ({ target, isIntersecting: true }))); await tick();
+  assert.equal(completions.length, 3); assert.equal(maximum, 3);
+  images[7].remove();
+  for (let i = 0; i < 7; i++) { assert.ok(completions[i]); completions[i](); await tick(); }
+  assert.equal(completions.length, 7, 'A detached image never starts'); assert.equal(maximum, 3);
+});
+
+test('inline AI is opt-in, sends only explicit questions, retains failed input and carries follow-up history', async t => {
+  const w = browser(t), q = deck().questions[0]; q.front.images = []; q.back.images = [];
+  assert.equal(w.ChemQuizFlashcards.card(q, async () => '').querySelector('.quiz-flashcard-ai'), null);
+  q.aiHelpEnabled = true;
+  let fail = true, complete; const calls = [];
+  const askAi = async (...args) => { calls.push(args); if (fail) throw Error('Brak połączenia'); return new Promise(resolve => { complete = () => resolve({ text: '**Woda** to H₂O.' }); }); };
+  const card = w.ChemQuizFlashcards.card(q, async () => '', { askAi }); w.document.body.append(card);
+  const help = card.querySelector('.quiz-flashcard-ai'); help.open = true; await tick(); assert.equal(calls.length, 0);
+  const field = help.querySelector('textarea'); field.value = 'Dlaczego?'; help.querySelector('button').click(); await tick();
+  assert.equal(field.value, 'Dlaczego?'); assert.match(help.textContent, /Brak połączenia/); assert.equal(field.readOnly, false);
+  fail = false; help.querySelector('button').click(); await tick();
+  assert.equal(field.readOnly, true); help.querySelector('button').click(); assert.equal(calls.length, 2, 'Busy clicks cannot duplicate AI requests');
+  complete(); await tick(); assert.equal(field.value, ''); assert.ok(help.querySelector('.quiz-flashcard-ai-message strong'));
+  field.value = 'A wiązania?'; field.dispatchEvent(new w.KeyboardEvent('keydown', { bubbles: true, key: 'Enter', ctrlKey: true })); await tick();
+  assert.equal(calls[2][0], q.questionId); assert.equal(calls[2][1], 'A wiązania?');
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[2][2])), [{ role: 'user', content: 'Dlaczego?' }, { role: 'assistant', content: '**Woda** to H₂O.' }]);
+  const signal = calls[2][3]; card.dispose(); assert.equal(signal.aborted, true); complete(); await tick();
 });
 
 test('student deck loads once, reviews locally and only saves start/completion progress', async (t) => {
@@ -177,6 +230,18 @@ test('flashcard image cache deduplicates reads, limits retained images and relea
   assert.ok(revoked.includes(firstUrl));
   assert.equal(revoked.length, 4, 'Only 32 non-visible image URLs are retained');
   cache.clear(); assert.equal(revoked.length, 36);
+});
+
+test('flashcard cache protects an image while it is being decoded, then releases it under pressure', async t => {
+  const w = browser(t), revoked = []; let sequence = 0;
+  w.URL.createObjectURL = () => `blob:image-${++sequence}`; w.URL.revokeObjectURL = url => revoked.push(url);
+  const cache = w.ChemQuizFlashcards.imageCache(async () => new Blob(['image']));
+  const retained = await cache.get('photos/decoding.png'); cache.get.retain(retained);
+  for (let i = 0; i < 40; i++) await cache.get(`photos/other-${i}.png`);
+  await tick(); assert.equal(revoked.includes(retained), false);
+  cache.get.release(retained); await tick();
+  for (let i = 40; i < 44; i++) await cache.get(`photos/other-${i}.png`);
+  await tick(); assert.equal(revoked.includes(retained), true); cache.clear();
 });
 
 test('NextMed scheduler: rating intervals, prediction and Fuzz Factor', () => {

@@ -67,6 +67,7 @@ function validateDefinition(value, expectedQuizId = '') {
       if (!Number.isInteger(config.maxTypos) || config.maxTypos < 0 || config.maxTypos > 2) return invalid();
     }
     if (question.type === 'flashcard') {
+      if (question.aiHelpEnabled !== undefined && typeof question.aiHelpEnabled !== 'boolean') return invalid();
       if (question.points !== 0 || question.required !== false || question.options.length || question.acceptedAnswers.length) return invalid();
       for (const side of ['front', 'back']) {
         const face = question[side];

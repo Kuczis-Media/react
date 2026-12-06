@@ -89,7 +89,7 @@
       return {
         questionId: stable(seed.questionId, 'question'), ...tags, type, prompt: front.text.slice(0, 3000),
         points: 0, required: false, image: image(), options: [], acceptedAnswers: [],
-        front, back: face(seed.back), explanation: text(seed.explanation, 3000)
+        front, back: face(seed.back), explanation: text(seed.explanation, 3000), aiHelpEnabled: seed.aiHelpEnabled === true
       };
     }
     let options = (Array.isArray(seed.options) ? seed.options : defaultOptions())

@@ -249,12 +249,15 @@ html[data-theme="dark"] .quiz-workspace .quiz-player-option {
 
 
 /* Shared cards in Studio and in the learner's study session. */
-.quiz-flashcard { padding: clamp(20px, 3vw, 36px); border-radius: 16px; border-color: var(--chem-line, #d5deea); background: var(--chem-surface, #fff); color: var(--chem-text, #17243a); box-shadow: 0 4px 18px #14243b08; }
-.quiz-flashcard:hover { box-shadow: 0 4px 18px #14243b08; }
+.quiz-flashcard { padding: clamp(20px, 3vw, 36px); border-radius: 12px; border-color: var(--chem-line, #d5deea); background: var(--chem-surface, #fff); color: var(--chem-text, #17243a); box-shadow: none; transition: border-color 140ms ease; }
+.quiz-flashcard:hover, html[data-theme="dark"] .quiz-flashcard { box-shadow: none; }
 .quiz-flashcard h3, .quiz-flashcard h4 { font-size: 14px; line-height: 1.5; color: var(--chem-muted, #637083); }
 .quiz-flashcard-face { font-size: 16px; }
 .quiz-flashcard-text > :first-child { margin-top: 0; }
 .quiz-flashcard-text > :last-child { margin-bottom: 0; }
+.quiz-flashcard-text :is(table, pre, mjx-container[display="true"]) { display: block; max-width: 100%; overflow-x: auto; }
+.quiz-flashcard :is(input, textarea, button) { box-sizing: border-box; max-width: 100%; font: inherit; }
+.quiz-flashcard button { min-height: 44px; white-space: normal; }
 .quiz-flashcard-back { padding-top: 22px; margin-top: 22px; border-top: 1px solid var(--chem-line, #d5deea); }
 .quiz-flashcard-image img { width: 100%; max-height: min(480px, 60dvh); border-radius: 10px; box-shadow: none; }
 .quiz-flashcard-image img.is-loading { min-height: 140px; color: transparent; background: var(--chem-surface-soft, #f1f5f7); }
@@ -262,6 +265,7 @@ html[data-theme="dark"] .quiz-workspace .quiz-player-option {
 .quiz-flashcard-image span[hidden] { display: none; }
 .quiz-flashcard-ratings { gap: 8px; }
 .quiz-flashcard-ratings button { min-height: 46px; border-radius: 10px; font-size: 13px; }
+.quiz-flashcard-ratings button:hover { transform: none; box-shadow: none; }
 .quiz-flashcard-navigation { gap: 10px; align-items: center; }
 .quiz-flashcard-navigation button { min-height: 42px; border-radius: 10px; }
 .quiz-flashcard :is(button, textarea):focus-visible, .quiz-flashcard-ratings button:focus-visible { outline: 3px solid var(--chem-primary, #087a6b); outline-offset: 3px; }
@@ -272,3 +276,15 @@ html[data-theme="dark"] .quiz-workspace .quiz-player-option {
   .quiz-flashcard-hint { line-height: 1.7; }
 }
 @media (prefers-reduced-motion: reduce) { .quiz-flashcard, .quiz-flashcard-back { transition: none; animation: none; } }
+
+.quiz-flashcard-ai { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--chem-line, #d5deea); font-size: .9rem; min-width: 0; }
+.quiz-flashcard-ai summary { cursor: pointer; min-height: 44px; padding: 8px 0; font-weight: 600; }
+.quiz-flashcard-ai > p { line-height: 1.6; color: var(--chem-muted, #637083); }
+.quiz-flashcard-ai textarea { display: block; width: 100%; max-width: 100%; box-sizing: border-box; min-height: 84px; padding: 12px; margin: 12px 0; font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; color: inherit; background: var(--chem-surface, #fff); border: 1px solid var(--chem-line, #d5deea); border-radius: 8px; }
+.quiz-flashcard-ai-status { font-size: .8rem; overflow-wrap: anywhere; }
+.quiz-flashcard-ai-message { padding: 14px 0; border-top: 1px solid var(--chem-line, #d5deea); overflow-wrap: anywhere; }
+.quiz-flashcard-ai-message > strong { font-size: .78rem; color: var(--chem-muted, #637083); }
+.quiz-flashcard-ai-message > p { white-space: pre-wrap; }
+.quiz-flashcard-ai-message .quiz-flashcard-text { margin-top: 8px; }
+.quiz-flashcard-ai-conversation { max-height: 520px; overflow-y: auto; overscroll-behavior: contain; }
+.quiz-flashcard-image > button { margin-top: 8px; font-size: .85rem; }

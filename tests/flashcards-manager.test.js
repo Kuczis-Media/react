@@ -12,7 +12,7 @@ function fixture(t, options = {}) {
   const w = dom.window; t.after(() => w.close());
   const quiz = model.createQuiz({ mode: 'deck', quizId: 'chemia', metadata: { title: 'Chemia', status: 'published', courseId: 'course' }, questions: [
     { questionId: 'io', type: 'image_occlusion', prompt: 'Rozpoznaj narząd', image: { ref: 'photos/source.png' }, occlusion: { mode: 'one_per_mask', masks: [{ maskId: 'a', name: 'Pierwsza', answer: 'Serce', x: .1, y: .1, width: .2, height: .2 }, { maskId: 'b', name: 'Druga', answer: 'Płuco', x: .4, y: .4, width: .2, height: .2 }] } },
-    ...Array.from({ length: 35 }, (_, i) => ({ questionId: `f${i}`, type: 'flashcard', front: { text: `Pytanie ${i} **Żółć** $H_2O$` }, back: { text: `Odpowiedź ${i}`, images: [{ ref: 'assets/shared/answer.png' }] } }))
+    ...Array.from({ length: 35 }, (_, i) => ({ questionId: `f${i}`, type: 'flashcard', aiHelpEnabled: options.aiEnabled && i === 0, front: { text: `Pytanie ${i} **Żółć** $H_2O$` }, back: { text: `Odpowiedź ${i}`, images: [{ ref: 'assets/shared/answer.png' }] } }))
   ] });
   const records = Object.fromEntries(scheduler.cards(quiz.questions).map((c) => [c.studyKey, scheduler.review(null, 3)]));
   const versions = {}, requests = [], images = [];
@@ -36,9 +36,25 @@ function fixture(t, options = {}) {
       return { saved: true, records: changes, resetVersions: changedVersions };
     }
   };
+  if (options.progressive) w.eval(read('assets/js/progressive-image.js'));
   for (const p of ['members/module/lesson/lesson-parser.js', 'assets/js/assessment-text.js', 'assets/js/quiz-practice.js', 'assets/js/quiz-occlusion-model.js', 'assets/js/quiz-flashcards.js', 'assets/js/quiz-occlusion.js', 'assets/js/study-scheduler.js', 'assets/js/study-client.js', 'members/module/flashcards/script.js']) w.eval(read(p));
   return { w, d: w.document, requests, images, records, allowPost() { failed = false; }, switchOwner() { owner = 'student-two'; w.dispatchEvent(new w.CustomEvent('chem-auth-user-changed', { detail: { authenticated: true } })); } };
 }
+
+test('manager uses thumbnail loading and author-controlled AI without starting a review', async t => {
+  const h = fixture(t, { progressive: true, aiEnabled: true }); await tick(); await tick();
+  const requests = [];
+  h.w.fetch = async (_, options) => { requests.push(JSON.parse(options.body)); return new Response(JSON.stringify({ text: 'Wyjaśnienie tej fiszki.' })); };
+  const row = h.d.querySelector('[data-card-id="f0"]'); row.querySelector('details').open = true; await tick(); await tick();
+  assert.equal(h.images.length, 2); assert.ok(h.images.some(input => input.variant === 'thumbnail'));
+  const help = row.querySelector('.quiz-flashcard-ai'); assert.ok(help); help.open = true; await tick();
+  help.querySelector('textarea').value = 'Co to znaczy?'; help.querySelector('button').click(); await tick(); await tick();
+  assert.equal(requests.length, 1); assert.equal(requests[0].action, 'flashcard-help'); assert.equal(requests[0].questionId, 'f0');
+  assert.equal(requests[0].repositoryId, 'glowne'); assert.match(help.textContent, /Wyjaśnienie tej fiszki/);
+  assert.equal(h.requests.filter(request => request.method === 'POST').length, 0, 'Asking AI does not rate or reset the flashcard');
+  const next = h.d.querySelector('[data-card-id="f1"]'); next.querySelector('details').open = true; await tick();
+  assert.equal(next.querySelector('.quiz-flashcard-ai'), null);
+});
 
 test('separate manager paginates cards, renders rich media lazily and resets each mask independently', async (t) => {
   const h = fixture(t); await tick(); await tick();

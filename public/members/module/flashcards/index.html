@@ -21,6 +21,7 @@
   <script src="/assets/js/auth.js"></script>
   <script src="/assets/js/progress.js"></script>
   <script src="/assets/js/content-library.js"></script>
+  <script src="/assets/js/progressive-image.js"></script>
   <script src="/members/module/mathjax-config.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
   <script defer src="/assets/js/landing-delivery-model.js"></script>
@@ -42,7 +43,7 @@
   <header class="flashcards-topbar">
     <a href="/members/" data-brand-home class="flashcards-topbar-home" aria-label="Wróć do panelu kursanta">
       <span data-brand-logo-slot aria-hidden="true">N</span>
-      <strong><span data-brand-name>NextMed</span> · Baza i Menedżer Fiszek</strong>
+      <strong><span data-brand-name>NextMed</span> · Fiszki</strong>
     </a>
     <div class="flashcards-topbar-actions">
       <a href="/members/" class="flashcards-back-link">← Wróć do kursu</a>
@@ -103,14 +104,14 @@
           <div class="flashcards-controls-bar">
             <div class="flashcards-filter-pills" id="filter-pills" role="group" aria-label="Filtruj karty według statusu">
               <button type="button" class="flashcards-filter-pill is-active" data-filter="all">Wszystkie</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="learned">🟢 Zapamiętane</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="learning">🔵 W nauce</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="new">⚪ Nowe</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="hard">🔴 Trudne</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="due">🟠 Do powtórki</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="learned">Zapamiętane</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="learning">W nauce</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="new">Nowe</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="hard">Trudne</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="due">Do powtórki</button>
             </div>
             <div class="flashcards-card-search-wrap">
-              <input type="search" id="card-search-input" class="flashcards-search-input" placeholder="🔍 Szukaj pytań i odpowiedzi…" aria-label="Filtruj karty w puli">
+              <input type="search" id="card-search-input" class="flashcards-search-input" placeholder="Szukaj pytań i odpowiedzi…" aria-label="Filtruj karty w puli">
             </div>
           </div>
 

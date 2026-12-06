@@ -882,10 +882,18 @@ Na stronie głównej Studio działa **Eksplorator treści**. Wybierz repozytoriu
 
 1. Otwórz **Studio treści → Quiz** i wybierz repozytorium.
 2. Ustaw ID, tytuł, opis, próg zaliczenia i opcjonalne losowanie pytań.
-3. Dodaj pytania: **Jedna odpowiedź**, **Wiele odpowiedzi**, **Prawda / fałsz** albo **Odpowiedź tekstowa**.
+3. Dodaj pytania: **Jedna odpowiedź**, **Wiele odpowiedzi**, **Prawda / fałsz**, **Odpowiedź tekstowa**, **Pytanie otwarte**, **Fiszka — przód i tył** albo **Obraz z maskami**.
 4. Zaznacz poprawne warianty lub wpisz akceptowane odpowiedzi tekstowe — po jednej w wierszu.
 5. Obraz okładki lub pytania wybierz w tym samym Media Managerze. Przed pierwszym zapisem dostępne są media wspólne; po utworzeniu `quiz.json` możesz też używać lokalnego `quizzes/<quizId>/photos/`.
-6. Sprawdź działanie w panelu **Podgląd ucznia**, a potem kliknij **Zapisz draft** albo **Opublikuj**.
+6. Sprawdź działanie w panelu **Podgląd ucznia**, a potem kliknij **Zapisz szkic** albo **Opublikuj**. `Ctrl/Cmd+S` zapisuje szkic do biblioteki. Cofanie wpisanego tekstu działa standardowym skrótem przeglądarki.
+
+Treść odpowiedzi wpisujesz bezpośrednio w pola przy pytaniu. Zaznaczenie obok pola oznacza poprawny wariant. Quiz obsługuje do 12 wariantów, a pytanie ćwiczeniowe w puli fiszek do 6. Podgląd zwykłego quizu pokazuje po 6 pytań; przechodzenie między stronami i odświeżanie podglądu zachowuje wpisane odpowiedzi. **Podgląd** przy pytaniu przechodzi od razu do właściwej strony. Stan **Niezapisane zmiany** pozostaje widoczny do zapisu; edycja podczas zapisu wymaga kolejnego zapisu.
+
+**Fiszki i miniatury.** Kliknij **Nowa pula fiszek**, wybierz kurs i uzupełnij przód oraz tył. Każda strona może zawierać tekst i do 8 obrazów. Zdjęcia możesz wkleić do pola, przeciągnąć na odpowiednią stronę, wybrać jako pliki lub pobrać ze wspólnej biblioteki lekcji i quizów. Przy dodawaniu plików pojawia się wybór tworzenia miniatur, z możliwością zapamiętania decyzji. Obraz bez miniatury nadal działa; brakujące miniatury utworzysz w Media Managerze. Uczeń, menadżer fiszek i podgląd pokazują miniaturę, a następnie pełne zdjęcie. Zdjęcia fiszek są ładowane blisko widoku, najwyżej trzy naraz. Przy błędzie dostępne jest ponowienie. Odkrywanie odpowiedzi ponownie zachowuje już wczytane obrazy.
+
+**Pomoc AI przy fiszce.** Zaznacz **Pozwól uczniowi pytać AI o tę fiszkę** i zapisz materiał. Domyślnie opcja jest wyłączona, również dla starszych fiszek. Uczeń rozwija **Zapytaj AI o tę fiszkę** i wpisuje pytanie bez opuszczania karty; może też dopytywać. Serwer za każdym razem sprawdza aktualną zgodę autora i dostęp do materiału. AI otrzymuje zapisany przód, tył, wyjaśnienie, tytuł, opis, tagi i ilustracje, również wskazane w Markdown. Do ilustracji używane są miniatury lub oryginały, gdy miniatur nie ma; przy niedostępnym/niewspieranym obrazie otrzymuje opis ALT i informację, że nie widzi obrazu. Żądanie ma limit 24 ilustracji i 8 MiB danych obrazów. Rozmowa korzysta z konfiguracji i limitów modułu **Czat**, uruchamia się wyłącznie po wysłaniu pytania i nie zmienia ocen ani terminów powtórek. W lokalnym podglądzie Studio widoczna jest informacja o funkcji; rozmowę przetestujesz po zapisaniu w **podglądzie ucznia**. Niezapisane zmiany blokują ten link, aby nie otwierać starszej wersji fiszki.
+
+**Menadżer fiszek** pokazuje po 12 pul i 25 kart na stronie. Rozwinięcie karty pobiera jej obrazy; przeglądanie, wyszukiwanie i pytanie do AI nie zapisują samooceny. Nauka i ocenianie trudności działają w sesji otwartej przyciskiem **Ucz się**.
 
 Quiz jest zapisywany jako strukturalny JSON, bez dowolnego HTML. Przeglądarka i backend walidują typy pytań, stabilne identyfikatory, punktację oraz referencje mediów. Zapis do GitHuba jest wykonywany dopiero po kliknięciu jednej z dwóch jawnych akcji.
 

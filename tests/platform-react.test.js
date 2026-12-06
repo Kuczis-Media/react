@@ -1189,6 +1189,85 @@ test('new flashcards open for editing even after the first three and have a live
   assert.match(h.d.getElementById('quiz-preview').textContent, /Zaktualizowane pytanie/);
 });
 
+test('flashcard teacher pastes and drops images on either face, cancels thumbnails and preserves AI permission on save', async t => {
+  const saved = [], h = await occlusionUploadStudio(t, { save: async (kind, value) => { saved.push(plain(value)); return { sha: 'b'.repeat(40) }; } });
+  h.d.getElementById('quiz-new-deck-button').click(); await tick();
+  let face = () => h.d.querySelector('.quiz-face-editor.is-front');
+  const text = new h.w.Event('paste', { bubbles: true, cancelable: true }); Object.defineProperty(text, 'clipboardData', { value: { items: [], files: [] } });
+  face().querySelector('textarea').dispatchEvent(text); assert.equal(text.defaultPrevented, false);
+  h.w.localStorage.clear();
+  const file = new h.w.File(['picture'], 'obraz.webp', { type: 'image/webp' });
+  pasteImage(h, face().querySelector('textarea'), file); await tick();
+  assert.ok(h.d.querySelector('.chem-thumbnail-dialog').open); assert.equal(h.uploads.length, 0);
+  h.d.querySelector('.chem-thumbnail-dialog').dispatchEvent(new h.w.Event('cancel', { cancelable: true })); await tick();
+  assert.equal(h.draft().questions.find(q => q.type === 'flashcard').front.images.length, 0);
+  assert.match(face().querySelector('[role="status"]').textContent, /anulowano/);
+  await h.rememberThumbnails();
+  pasteImage(h, face().querySelector('textarea'), file, true); await tick(); await tick();
+  assert.equal(h.uploads.length, 1); assert.equal(h.uploads[0].scope, 'shared');
+  const drop = new h.w.Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'], files: [file] } }); h.d.querySelector('.quiz-face-editor.is-back').dispatchEvent(drop); await tick(); await tick();
+  assert.equal(drop.defaultPrevented, true); assert.equal(h.uploads.length, 2);
+  h.d.querySelector('[data-quiz-field="aiHelpEnabled"]').click(); await tick();
+  const draft = h.draft().questions.find(q => q.type === 'flashcard');
+  assert.equal(draft.aiHelpEnabled, true); assert.equal(draft.front.images.length, 1); assert.equal(draft.back.images.length, 1);
+  h.d.getElementById('quiz-save-draft-button').click(); await tick();
+  assert.equal(saved.length, 1, h.d.getElementById('quiz-builder-status').textContent);
+  const value = JSON.parse(saved[0].content).questions.find(q => q.type === 'flashcard'); assert.equal(value.aiHelpEnabled, true);
+  assert.deepEqual(value.front.images, draft.front.images); assert.deepEqual(value.back.images, draft.back.images);
+});
+
+test('long teacher preview is bounded, preserves typed answers across refresh/pages and jumps to a selected question', async t => {
+  const value = require('../public/members/module/studio/quiz-model').createQuiz({ quizId: 'long', questions: Array.from({ length: 200 }, (_, i) => ({ questionId: `q${i}`, type: 'text', prompt: `Pytanie ${i}`, acceptedAnswers: ['tlen'] })) });
+  const h = await studio(t, { readQuiz: async () => ({ quiz: value, sha: 'a'.repeat(40) }) });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'quiz'); await h.w.ChemQuizBuilder.openAsset({ filename: 'long', repositoryId: 'glowne' });
+  assert.equal(h.d.querySelectorAll('#quiz-preview [data-preview-question]').length, 6);
+  await input(h.w, h.d.querySelector('#quiz-preview [data-preview-text]'), 'tlen');
+  h.d.querySelector('.quiz-preview-pagination button:last-of-type').click(); await tick();
+  assert.equal(h.d.querySelector('#quiz-preview [data-preview-question]').dataset.previewQuestion, 'q6');
+  h.d.querySelector('.quiz-preview-pagination button:first-of-type').click(); await tick();
+  assert.equal(h.d.querySelector('#quiz-preview [data-preview-text]').value, 'tlen');
+  await input(h.w, h.d.querySelector('[data-quiz-field="prompt"]'), 'Zmienione pytanie'); await new Promise(resolve => setTimeout(resolve, 220));
+  assert.equal(h.d.querySelector('#quiz-preview [data-preview-text]').value, 'tlen');
+  h.d.querySelector('[data-question-id="q199"] [data-quiz-action="preview-question"]').click(); await tick();
+  assert.ok(h.d.querySelector('#quiz-preview [data-preview-question="q199"]'));
+  assert.ok(h.d.querySelectorAll('#quiz-preview [data-preview-question]').length <= 6);
+});
+
+test('saving quiz during later edits or another document never marks those edits as published', async t => {
+  const model = require('../public/members/module/studio/quiz-model');
+  let finish;
+  const saved = model.createQuiz({ mode: 'deck', quizId: 'saved', questions: [{ type: 'flashcard', front: { text: 'Przód' }, back: { text: 'Tył' } }] });
+  const h = await studio(t, { readQuiz: async name => ({ quiz: model.createQuiz({ ...saved, quizId: name }), sha: 'a'.repeat(40) }), save: async () => new Promise(resolve => { finish = resolve; }) });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'quiz'); await h.w.ChemQuizBuilder.openAsset({ filename: 'saved', repositoryId: 'glowne' });
+  assert.ok(h.d.querySelector('#quiz-deck-link a'));
+  h.d.querySelector('[data-quiz-field="aiHelpEnabled"]').click(); await tick();
+  assert.equal(h.d.querySelector('#quiz-deck-link a'), null); assert.match(h.d.getElementById('quiz-status-badge').textContent, /Niezapisane/);
+  h.d.getElementById('quiz-save-draft-button').click(); await tick();
+  await input(h.w, h.d.querySelector('[data-quiz-field="backText"]'), 'Nowa odpowiedź podczas zapisu');
+  finish({ sha: 'b'.repeat(40) }); await tick();
+  assert.match(h.d.getElementById('quiz-status-badge').textContent, /Niezapisane/);
+  assert.equal(h.d.querySelector('[data-quiz-field="backText"]').value, 'Nowa odpowiedź podczas zapisu');
+  h.d.getElementById('quiz-save-draft-button').click(); await tick();
+  await h.w.ChemQuizBuilder.openAsset({ filename: 'second', repositoryId: 'druga' });
+  finish({ sha: 'c'.repeat(40) }); await tick();
+  h.w.ChemQuizBuilder.flush(); assert.equal(JSON.parse(h.w.localStorage.getItem('chemdisk.studio.quiz.v1')).quizId, 'second');
+  assert.equal(h.d.getElementById('quiz-id').value, 'second');
+  assert.equal(new URL(h.d.querySelector('#quiz-deck-link a').href).searchParams.get('quiz'), 'second');
+});
+
+test('quiz text keeps native undo and Ctrl/Cmd+S saves the current draft once', async t => {
+  const saved = [], h = await studio(t, { save: async (kind, input) => { saved.push(plain(input)); return { sha: 'b'.repeat(40) }; } });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'quiz');
+  const field = h.d.querySelector('[data-quiz-field="prompt"]'); await input(h.w, field, 'Ile atomów wodoru zawiera woda?');
+  const undo = new h.w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'z', ctrlKey: true }); field.dispatchEvent(undo);
+  assert.equal(undo.defaultPrevented, false, 'Native text undo remains available');
+  const save = new h.w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 's', metaKey: true }); field.dispatchEvent(save); await tick();
+  assert.equal(save.defaultPrevented, true); assert.equal(saved.length, 1);
+  assert.equal(JSON.parse(saved[0].content).questions[0].prompt, 'Ile atomów wodoru zawiera woda?');
+  field.dispatchEvent(new h.w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 's', metaKey: true, repeat: true })); await tick(); assert.equal(saved.length, 1);
+});
+
 test('actual lesson builder uses multiline options and the same line breaks in saved Markdown and preview', async (t) => {
   const h = await studio(t);
   await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');

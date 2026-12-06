@@ -9150,6 +9150,14 @@
     document.addEventListener('keydown', (event) => {
       const modifier = event.metaKey || event.ctrlKey;
       if (!modifier) return;
+      if (state.mode === 'quiz') {
+        if (event.key.toLowerCase() === 's') {
+          event.preventDefault();
+          if (!event.repeat && !document.querySelector('dialog[open]')) void window.ChemQuizBuilder?.save(false);
+        }
+        // Quiz text fields keep the browser's own undo/redo history.
+        return;
+      }
       if (event.key.toLowerCase() === 'z') {
         event.preventDefault();
         if (event.shiftKey) redo();

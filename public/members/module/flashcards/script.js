@@ -80,7 +80,7 @@
       catalogFailed = true; $('pools-status').textContent = 'Nie udało się pobrać tej strony biblioteki. Ponów pobranie.';
     } finally { if (current === catalogSequence && owned()) { moreBusy = false; renderPools(); } }
   }
-  function clearCards() { root.MathJax?.typesetClear?.([$('cards-container')]); $('cards-container').replaceChildren(); }
+  function clearCards() { $('cards-container').querySelectorAll('.flashcards-detail-body').forEach(body => body.dispose?.()); root.MathJax?.typesetClear?.([$('cards-container')]); $('cards-container').replaceChildren(); }
   async function openPool(pool) {
     if (busy || !owned()) return;
     if (data?.client.pending) { status('Najpierw ponów zapis oczekujących zmian.'); return; }
@@ -105,9 +105,10 @@
       client = root.ChemStudyClient.connect(pool.repositoryId, pool.deckId);
       await client.load(true);
       if (current !== sequence || !owned()) { client.dispose(); return; }
-      const images = rich.imageCache((reference, mediaRepositoryId) => root.ChemContentLibrary.readMediaBlob({ reference, repositoryId: mediaRepositoryId || payload.repositoryId || pool.repositoryId,
-        scope: reference.startsWith('assets/shared/') ? 'shared' : 'local', materialKind: reference.startsWith('assets/shared/') ? '' : 'quiz', materialId: reference.startsWith('assets/shared/') ? '' : pool.deckId }));
-      data = { quiz, cards: scheduler.cards(quiz.questions), client, images };
+      const readImage = (reference, mediaRepositoryId, variant = '') => root.ChemContentLibrary.readMediaBlob({ reference, repositoryId: mediaRepositoryId || payload.repositoryId || pool.repositoryId,
+        scope: reference.startsWith('assets/shared/') ? 'shared' : 'local', materialKind: reference.startsWith('assets/shared/') ? '' : 'quiz', materialId: reference.startsWith('assets/shared/') ? '' : pool.deckId, ...(variant ? { variant } : {}) });
+      const images = rich.imageCache(readImage, (ref, repo) => readImage(ref, repo, 'thumbnail'));
+      data = { quiz, cards: scheduler.cards(quiz.questions), client, images, askAi: rich.aiClient({ repositoryId: pool.repositoryId, quizId: pool.deckId }) };
       client.onStatus((s) => { if (current !== sequence) return; status(s.error || (s.pending ? `Oczekuje na zapis: ${s.pending}.` : !s.enabled ? 'Zapisywanie postępu jest wyłączone.' : '')); $('retry-save').hidden = !s.pending; });
       $('active-pool-title').textContent = quiz.metadata.title; $('active-pool-desc').textContent = quiz.metadata.description || 'Rozwiń kartę, aby zobaczyć treść. Shift + klik zaznacza zakres. Przeglądanie nie rozpoczyna nauki.';
       const url = new URL(root.location.href); url.searchParams.set('repo', pool.repositoryId); url.searchParams.set('quiz', pool.deckId); root.history.replaceState(null, '', url);
@@ -154,6 +155,9 @@
       for (const answer of c.acceptedAnswers || []) host.append(rich.text(answer, data.images.get));
     }
     if (c.explanation) host.append(node('h4', 'Wyjaśnienie'), rich.text(c.explanation, data.images.get));
+    if (c.type === 'flashcard' && c.aiHelpEnabled === true) {
+      const help = rich.aiHelp(c, data.images.get, { askAi: data.askAi }); host.append(help); host.dispose = () => help.dispose?.();
+    }
     return host;
   }
   function renderCards() {
@@ -178,7 +182,7 @@
       summary.append(node('span', caption(c), 'flashcards-row-title'), node('span', label, `flashcards-stat-badge flashcards-badge-${cls}`)); details.append(summary);
       details.addEventListener('toggle', () => {
         if (details.open && details.children.length === 1) details.append(detail(c));
-        else if (!details.open && details.children.length > 1) { root.MathJax?.typesetClear?.([details]); details.lastElementChild.remove(); }
+        else if (!details.open && details.children.length > 1) { details.lastElementChild.dispose?.(); root.MathJax?.typesetClear?.([details]); details.lastElementChild.remove(); }
       });
       const actions = node('div', null, 'flashcards-row-actions'), learn = node('a', 'Ucz się'); learn.href = studyLink(active, { cards: c.studyKey });
       learn.addEventListener('click', (event) => { if (busy || data.client.pending) event.preventDefault(); });

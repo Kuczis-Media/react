@@ -184,7 +184,7 @@
 
   function renderQuestion(question, index) {
     if (question.type === 'image_occlusion') return window.ChemQuizOcclusion.player(question, reactImageUrl);
-    if (question.type === 'flashcard') return window.ChemQuizFlashcards.card(question, reactImageUrl);
+    if (question.type === 'flashcard') return window.ChemQuizFlashcards.card(question, reactImageUrl, { askAi: state.askAi });
     const fieldset = create('fieldset', 'quiz-player-question');
     fieldset.dataset.questionId = question.questionId;
     const heading = create('div', 'quiz-player-question-heading');
@@ -288,11 +288,11 @@
       elements.questionCount.previousElementSibling.textContent = 'Karty';
       elements.questionCount.textContent = String(quiz.questions.reduce((count, q) => count + (q.type === 'image_occlusion' && q.occlusion.mode === 'one_per_mask' ? Math.max(1, q.occlusion.masks.length) : 1), 0));
       elements.checkingMode.textContent = state.studyClient
-        ? 'Odsłoń odpowiedź lub rozwiąż pytanie, a potem oceń trudność. Oceny zapisujemy na Twoim koncie i planujemy kolejne powtórki — bez AI i bez punktacji.'
+        ? 'Odsłoń odpowiedź lub rozwiąż pytanie, a potem oceń trudność. Samooceny zapisujemy na Twoim koncie i planujemy kolejne powtórki. Pomoc AI jest dostępna przy fiszkach, dla których autor ją włączył.'
         : 'To podgląd nauki: odsłaniaj fiszki i sprawdzaj odpowiedzi. Oceny nie planują tu powtórek.';
       if (state.studyClient) elements.questionCount.textContent = String(window.ChemStudyScheduler.cards(quiz.questions).length);
       const props = {
-        questions: state.questions, getUrl: state.deckImageCache.get, preview, review: state.studyClient, mode: params.get('study'),
+        questions: state.questions, getUrl: state.deckImageCache.get, preview, review: state.studyClient, mode: params.get('study'), askAi: state.askAi,
         onComplete: async () => {
           state.attempts += 1;
           await saveResult({ percent: null, passed: null, gradingStatus: 'not_scored' });
@@ -319,7 +319,7 @@
     return window.NextMedUI?.render('quiz-questions', elements.form, {
       questions: state.questions, answers: state.answers, results: state.questionResults,
       locked: state.controlsLocked, revealId, getUrl: reactImageUrl,
-      showExplanation: state.quiz.settings.showFeedback,
+      showExplanation: state.quiz.settings.showFeedback, askAi: state.askAi,
       onAnswer: (id, value) => { if (!state.controlsLocked) state.answers[id] = value; }
     });
   }
@@ -350,7 +350,7 @@
       elements.check.disabled = locked;
       return;
     }
-    elements.form.querySelectorAll('input, textarea').forEach((input) => { input.disabled = locked; });
+    elements.form.querySelectorAll('input, textarea').forEach((input) => { if (!input.closest('.quiz-flashcard-ai')) input.disabled = locked; });
     elements.form.querySelectorAll('.assessment-equation-trigger').forEach((button) => { button.disabled = locked; });
     elements.check.disabled = locked;
   }
@@ -596,6 +596,7 @@
     if (elements.form.dataset.reactView) renderReactQuestions();
     else {
     elements.form.querySelectorAll('input, textarea').forEach((input) => {
+      if (input.closest('.quiz-flashcard-ai')) return;
       input.disabled = false;
       if (['checkbox', 'radio'].includes(input.type)) input.checked = false;
       else input.value = '';
@@ -617,6 +618,7 @@
     await beginProgress();
     const quizPayload = await requestQuiz();
     state.quiz = quizPayload.quiz;
+    state.askAi = window.ChemQuizFlashcards.aiClient({ repositoryId: quizPayload.repositoryId || repositoryId, quizId, preview });
     if (state.quiz.mode === 'deck' && !preview && window.ChemStudyClient && progressApi?.studyRequest) {
       state.studyClient = await window.ChemStudyClient.connect(repositoryId, quizId).load();
     }

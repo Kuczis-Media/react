@@ -2,8 +2,9 @@
   'use strict';
   const el = (tag, text, cls = '') => { const n = document.createElement(tag); n.className = cls; if (text != null) n.textContent = text; return n; };
   const button = (text, fn) => { const n = el('button', text, 'quiz-player-button mini-button'); n.type = 'button'; n.addEventListener('click', fn); return n; };
-  function study({ questions, getUrl, review: client, onComplete, mode: initialMode, order: initialOrder, cards: initialCards }) {
+  function study({ questions, getUrl, review: client, onComplete, mode: initialMode, order: initialOrder, cards: initialCards, askAi }) {
     const scheduler = root.ChemStudyScheduler, all = scheduler.cards(questions), host = el('section', null, 'quiz-deck-study study-session');
+    host.dispose = () => host.querySelector('.quiz-flashcard')?.dispose?.();
     const now = () => client.now?.() ?? Date.now();
     let mode = Object.hasOwn(scheduler.MODES, initialMode) ? initialMode : Object.keys(client.records).length ? 'due' : 'new', queue = [], current, checked, answer, correct, reviewed = 0, completionSaved = false, resetting = false, testing = false;
     let orderMode = initialOrder || 'sequential';
@@ -80,6 +81,7 @@
 
     const reload = button('Odśwież kolejkę', () => { queue = selectQueue(); render(); });
     const abcdBtn = button('🎯 Test ABCD z fiszek', () => {
+      host.dispose();
       if (!root.ChemQuizFlashcards?.generateAbcd) return;
       const abcdQuestions = root.ChemQuizFlashcards.generateAbcd([...new Map(eligible.map((q) => [q.questionId, q])).values()], { limit: Number.isFinite(sessionLimit) ? sessionLimit : 20 });
       testing = true; root.MathJax?.typesetClear?.([stage]); stage.replaceChildren();
@@ -187,6 +189,7 @@
       stats.textContent = `${Number.isFinite(sessionLimit) ? `Limit sesji: ${sessionLimit} kart · ` : ''}${s.due} do powtórzenia · ${s.new} nowych · ${s.hard} trudnych · ${s.failed} błędnych. Poprawne: ${s.correct}/${s.attempts}.`;
     }
     function render() {
+      host.dispose();
       testing = false;
       root.MathJax?.typesetClear?.([stage]); stage.replaceChildren(); updateStats();
       current = queue[0]; checked = false; answer = null; correct = null;
@@ -204,7 +207,7 @@
       const ratings = el('div', null, 'quiz-flashcard-ratings'); ratings.hidden = true;
       const flash = ['flashcard', 'image_occlusion'].includes(current.type);
       const card = current.type === 'image_occlusion' ? root.ChemQuizOcclusion.card(current, getUrl)
-        : flash ? root.ChemQuizFlashcards.card(current, getUrl)
+        : flash ? root.ChemQuizFlashcards.card(current, getUrl, { askAi })
           : root.ChemQuizFlashcards.practiceCard(current, getUrl, { onAnswer: (v) => { answer = v; }, onCheck: (v, result) => { answer = v; correct = result.correct; checked = true; ratings.hidden = false; } });
       card.addEventListener('flashcard-reveal', (e) => { checked = e.detail; ratings.hidden = !checked; });
       const predictions = scheduler.predictIntervals ? scheduler.predictIntervals(client.records[current.studyKey], now()) : null;
@@ -247,7 +250,7 @@
     }
     function onKeydown(event) {
       if (!host.isConnected) return;
-      if (testing || event.repeat || event.target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (testing || event.repeat || event.target?.closest('input, textarea, select, .quiz-flashcard-ai, [contenteditable="true"]')) return;
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const revealBtn = host.querySelector('[data-flashcard-reveal]');
       if ((event.code === 'Space' || event.key === ' ') && revealBtn && !checked) {
