@@ -33,19 +33,24 @@
     return true;
   }
 
-  function create(value, format, onChange) {
+  function create(value, format, onChange, options = {}) {
     const box = element('div', 'assessment-editor');
     let style = rich.normalizeFormat(format);
     const text = element('textarea');
-    text.value = value || ''; text.rows = 6; text.maxLength = 10_000;
+    text.value = value || ''; text.rows = options.compact ? 4 : 6; text.maxLength = 10_000;
     text.setAttribute('aria-label', 'Treść pytania');
     const preview = element('div', 'assessment-editor-preview');
     preview.setAttribute('aria-label', 'Podgląd treści pytania');
     let timer = 0;
+    let toolsDetails = null, previewDetails = null;
+    function renderPreview() {
+      if (options.compact && (!box.isConnected || !toolsDetails?.open || !previewDetails?.open)) return;
+      rich.render(preview, text.value, style);
+    }
     function changed() {
       onChange(text.value, { ...style });
       root.clearTimeout(timer);
-      timer = root.setTimeout(() => rich.render(preview, text.value, style), 180);
+      timer = root.setTimeout(renderPreview, 180);
     }
     text.addEventListener('input', changed);
     const toolbar = element('div', 'assessment-toolbar');
@@ -70,8 +75,20 @@
     controls.append(field('Czcionka całego pytania', font), field('Wyrównanie', align), field('Rozmiar', size), field('Kolor tekstu', color), field('Całe pytanie pogrubione', bold), resetColor);
     const previewBox = element('section', 'assessment-question-preview');
     previewBox.append(element('strong', 'assessment-preview-label', 'Tak zobaczy to uczestnik'), preview);
-    box.append(element('strong', '', 'Treść pytania'), toolbar, text, controls, formulaBuilder((formula) => insert(text, `\n\\[${formula}\\]\n`)), previewBox);
-    rich.render(preview, text.value, style);
+    box.append(element('strong', '', 'Treść pytania'), toolbar, text);
+    if (options.compact) {
+      const appearance = element('details', 'assessment-appearance');
+      appearance.append(element('summary', '', 'Wygląd tekstu'), controls);
+      previewDetails = element('details', 'assessment-preview-details');
+      previewDetails.append(element('summary', '', 'Podgląd treści'), previewBox);
+      const tools = element('details', 'assessment-tools');
+      toolsDetails = tools;
+      tools.append(element('summary', '', 'Formatowanie i podgląd'), appearance, formulaBuilder((formula) => insert(text, `\n\\[${formula}\\]\n`)), previewDetails);
+      const formula = equationButton(text); formula.textContent = 'fx'; toolbar.append(formula);
+      tools.addEventListener('toggle', renderPreview); previewDetails.addEventListener('toggle', renderPreview);
+      box.append(tools);
+    } else box.append(controls, formulaBuilder((formula) => insert(text, `\n\\[${formula}\\]\n`)), previewBox);
+    renderPreview();
     return box;
   }
 

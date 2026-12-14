@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 function setup({ reduced = false, preview = false, exported = false, route, typing = false, loading = false } = {}) {
   const listeners = {}; const documentListeners = {}; const scheduled = new Map();
-  const mediaListeners = {}; const appended = []; const removed = []; const timers = new Map(); let sequence = 0;
+  const mediaListeners = {}; const appended = []; const styles = []; const removed = []; const timers = new Map(); let sequence = 0;
   function node() {
     const events = {}; const properties = {}; const classes = new Set();
     return {
@@ -39,7 +39,7 @@ function setup({ reduced = false, preview = false, exported = false, route, typi
       querySelector: (selector) => selector === '.reading-progress span' ? progress : selector === '.hero-typewriter' && typing ? typingLine : selector === 'meta[name="nextmed-landing-export"]' && exported ? node() : null,
       querySelectorAll: (selector) => selector === '[data-parallax]' ? [parallax] : selector === '[data-reveal]' ? [reveal] : [],
       addEventListener: (event, listener) => { documentListeners[event] = listener; },
-      createElement: node, head: { append: (item) => appended.push(item) }
+      createElement: node, head: { append: (item) => (item.rel === 'stylesheet' ? styles : appended).push(item) }
     },
     IntersectionObserver: class { observe() {} disconnect() {} unobserve() {} }
   };
@@ -48,7 +48,7 @@ function setup({ reduced = false, preview = false, exported = false, route, typi
   vm.runInNewContext(fs.readFileSync(require.resolve('../public/assets/start_site/script.js'), 'utf8'), context);
   function flush() { const pending = [...scheduled.values()]; scheduled.clear(); pending.forEach((callback) => callback()); }
   function tick() { const pending = [...timers.values()]; timers.clear(); pending.forEach((callback) => callback()); }
-  return { context, listeners, documentListeners, scheduled, media, mediaListeners, appended, removed, offer, offerStatus, toggle, progress, parallax, reveal, root, flush, timers, tick, typingLine, typingInk };
+  return { context, listeners, documentListeners, scheduled, media, mediaListeners, appended, styles, removed, offer, offerStatus, toggle, progress, parallax, reveal, root, flush, timers, tick, typingLine, typingInk };
 }
 
 test('landing parallax batches scroll events into one frame and has no idle animation loop', () => {
@@ -62,6 +62,7 @@ test('landing parallax batches scroll events into one frame and has no idle anim
   assert.ok(scene.parallax.style.properties['--parallax-y']);
   assert.equal(scene.appended.length, 1, 'Only pricing loads automatically; no Identity scripts or session polling');
   assert.equal(scene.appended[0].src, '/assets/payments/payments.js');
+  assert.equal(scene.styles[0].href, '/assets/payments/payments.css');
 });
 
 test('reduced motion, page setting and reader toggle disable movement', () => {

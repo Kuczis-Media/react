@@ -76,7 +76,7 @@ function repositoryConfigs(env = process.env) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
       throw new ContentRepositoryError('CONTENT_REPOSITORIES_INVALID', 503);
     }
-    const allowed = new Set(['id', 'label', 'repository', 'ref', 'root', 'tokenEnv', 'default']);
+    const allowed = new Set(['id', 'label', 'repository', 'ref', 'root', 'tokenEnv', 'default', 'lessonMedia']);
     if (Object.keys(entry).some((key) => !allowed.has(key))) {
       throw new ContentRepositoryError('CONTENT_REPOSITORIES_INVALID', 503);
     }
@@ -97,7 +97,8 @@ function repositoryConfigs(env = process.env) {
       (root && !SAFE_ROOT.test(root)) ||
       !SAFE_TOKEN_ENV.test(tokenEnv) ||
       (provider.provider === 'gitea' ? !tokenEnv.startsWith('GITEA_TOKEN') : tokenEnv.startsWith('GITEA_TOKEN')) ||
-      (entry.default != null && typeof entry.default !== 'boolean')
+      (entry.default != null && typeof entry.default !== 'boolean') ||
+      (entry.lessonMedia !== undefined && typeof entry.lessonMedia !== 'boolean')
     ) {
       throw new ContentRepositoryError('CONTENT_REPOSITORIES_INVALID', 503);
     }
@@ -108,6 +109,7 @@ function repositoryConfigs(env = process.env) {
       id,
       label,
       default: isDefault,
+      ...(entry.lessonMedia === true ? { lessonMedia: true } : {}),
       ...provider,
       configured: Boolean(token && provider.apiUrl),
       token,
@@ -117,7 +119,7 @@ function repositoryConfigs(env = process.env) {
       root
     };
   });
-  if (defaultCount !== 1) {
+  if (defaultCount !== 1 || configs.filter(config => config.lessonMedia).length > 1) {
     throw new ContentRepositoryError('CONTENT_REPOSITORIES_INVALID', 503);
   }
   return configs;
@@ -174,6 +176,7 @@ function publicConfig(config) {
     id: config.id,
     label: config.label,
     default: Boolean(config.default),
+    ...(config.lessonMedia === true ? { lessonMedia: true } : {}),
     repository: SAFE_REPOSITORY.test(config.repository) ? config.repository : '',
     ref: SAFE_REF.test(config.ref) ? config.ref : '',
     root: !config.root || SAFE_ROOT.test(config.root) ? config.root : ''
@@ -1056,15 +1059,19 @@ async function renameMedia(rawScope, rawMaterialKind, rawMaterialId, rawReferenc
 
 // Read only the requested content directory. Gitea paginates trees; GitHub
 // truncates recursive trees explicitly, so never return an incomplete catalog.
-async function readDirectoryTree(config, directory, options, recursive = false) {
+async function readDirectoryTree(config, directory, options, recursive = false, knownSha = '') {
+  if (SAFE_SHA.test(knownSha)) return readTree(config, knownSha, options, recursive);
   const parts = directory.split('/');
   const name = parts.pop();
   const parent = await (await githubRequest(config, parts.join('/'), options)).json();
   const folder = Array.isArray(parent) && parent.find(entry => entry.type === 'dir' && entry.name === name);
   if (!SAFE_SHA.test(folder?.sha || '')) throw new ContentRepositoryError('CONTENT_REPOSITORY_RESPONSE_INVALID');
+  return readTree(config, folder.sha, options, recursive);
+}
+async function readTree(config, sha, options, recursive) {
   const entries = [], pages = new Set();
   for (let page = 1; ; page++) {
-    const url = git.apiUrl(config, folder.sha, false, 'git/trees');
+    const url = git.apiUrl(config, sha, false, 'git/trees');
     if (recursive) url.searchParams.set('recursive', config.provider === 'gitea' ? 'true' : '1');
     if (config.provider === 'gitea') { url.searchParams.set('page', page); url.searchParams.set('per_page', '1000'); }
     const response = await git.request(config, url, options);
@@ -1080,10 +1087,13 @@ async function readDirectoryTree(config, directory, options, recursive = false) 
 }
 async function completeMediaDirectory(config, location, entries, options) {
   if (entries.length < 1000) return entries;
-  const tree = await readDirectoryTree(config, location.directory, options);
+  const tree = await readDirectoryTree(config, location.directory, options, false, location.directorySha);
   return tree.filter(entry => ['blob', 'tree'].includes(entry.type) && !entry.path.includes('/'))
     .map(entry => ({ ...entry, type: entry.type === 'tree' ? 'dir' : 'file', name: entry.path }));
 }
+
+const thumbnailFilename = filename => `${filename}.webp`;
+const thumbnailRelativePath = filename => `.thumbs/${thumbnailFilename(filename)}`;
 
 async function listMedia(rawScope, rawMaterialKind, rawMaterialId, options = {}) {
   const location = mediaLocation(rawScope, rawMaterialKind, rawMaterialId);
@@ -1103,17 +1113,23 @@ async function listMedia(rawScope, rawMaterialKind, rawMaterialId, options = {})
   catch { throw new ContentRepositoryError('CONTENT_REPOSITORY_RESPONSE_INVALID', 503); }
   if (!Array.isArray(entries)) throw new ContentRepositoryError('CONTENT_REPOSITORY_RESPONSE_INVALID', 503);
   entries = await completeMediaDirectory(config, location, entries, options);
-  const mayHaveThumbnails = entries.some(entry => entry.type === 'dir' && entry.name === '.thumbs');
+  const thumbFolder = entries.find(entry => entry?.name === '.thumbs');
+  // Some provider listings omit dot folders. Also probe them on an explicit refresh.
+  const probe = (options.force || config.provider === 'gitea')
+    && entries.some(entry => entry?.type === 'file' && /\.(png|jpe?g|webp|gif)$/i.test(entry.name));
   let thumbnailNames = new Set();
-  if (mayHaveThumbnails) {
+  if (thumbFolder || probe) {
     try {
       const directory = `${location.directory}/.thumbs`;
       const response = await githubRequest(config, directory, { ...options, notFoundCode: 'CONTENT_FILE_NOT_FOUND' });
       const values = await response.json();
       if (!Array.isArray(values)) throw new ContentRepositoryError('CONTENT_REPOSITORY_RESPONSE_INVALID', 503);
-      const all = await completeMediaDirectory(config, { ...location, directory }, values, options);
-      thumbnailNames = new Set(all.filter(entry => entry.type === 'file').map(entry => entry.name));
-    } catch (error) { if (error.code !== 'CONTENT_FILE_NOT_FOUND') thumbnailNames = null; }
+      const all = await completeMediaDirectory(config, { directory, directorySha: thumbFolder?.sha }, values, options);
+      thumbnailNames = new Set(all.filter(entry => entry.type === 'file' && entry.size !== 0).map(entry => entry.name));
+    } catch (error) {
+      // An unreadable or inconsistent listing is not proof that all thumbnails are absent.
+      if (thumbFolder || error.code !== 'CONTENT_FILE_NOT_FOUND') thumbnailNames = null;
+    }
   }
   const index = entries.some((entry) => entry.name === MEDIA_INDEX_FILENAME)
     ? await readMediaIndex(config, location, options) : { names: {} };
@@ -1134,7 +1150,7 @@ async function listMedia(rawScope, rawMaterialKind, rawMaterialId, options = {})
         reference: `${location.referencePrefix}${filename}`,
         path: `${location.directory}/${filename}`,
         mimeType: mediaMimeType(filename),
-        ...(thumbnailNames ? { hasThumbnail: thumbnailNames.has(`${filename}.webp`) } : {}),
+        hasThumbnail: thumbnailNames ? thumbnailNames.has(thumbnailFilename(filename)) : null,
         size: Number(entry.size) || 0,
         sha: cleanString(entry.sha)
       };
@@ -1168,12 +1184,12 @@ async function saveMedia(rawScope, rawMaterialKind, rawMaterialId, rawFilename, 
     let thumbnailSaved = false;
     if (thumbnail) {
       try {
-        await githubMutationRequest(config, `${location.directory}/.thumbs/${media.filename}.webp`, 'PUT', {
+        const saved = await githubMutationRequest(config, `${location.directory}/${thumbnailRelativePath(media.filename)}`, 'PUT', {
           message: `Add thumbnail for ${location.directory}/${media.filename}`,
           content: thumbnail.buffer.toString('base64'), branch: config.ref
         }, { ...options, creating: true, fileExpected: false });
-        thumbnailSaved = true;
-        removeMediaReadCache(mediaReadCacheKey(config, location.directory, `.thumbs/${media.filename}.webp`));
+        thumbnailSaved = SAFE_SHA.test(mutationResult(saved).sha);
+        removeMediaReadCache(mediaReadCacheKey(config, location.directory, thumbnailRelativePath(media.filename)));
       } catch { /* The original is safely stored. Legacy/full-size fallback remains available. */ }
     }
     return {
@@ -1204,19 +1220,48 @@ async function saveMediaThumbnail(rawScope, rawMaterialKind, rawMaterialId, rawR
   const thumbnail = decodeMedia('thumbnail.webp', rawBase64, 'image/webp');
   if (thumbnail.buffer.length > 256 * 1024) throw new ContentRepositoryError('CONTENT_FILE_TOO_LARGE', 413);
   const config = configFromOptions(options), filename = reference.slice(location.referencePrefix.length);
+  if (mediaMimeType(filename) === 'image/svg+xml') throw new ContentRepositoryError('MEDIA_INVALID', 422);
   return enqueueMutation(config, async () => {
-    const original = await (await githubRequest(config, `${location.directory}/${filename}`, { ...options, notFoundCode: 'CONTENT_FILE_NOT_FOUND' })).json();
-    if (original.sha !== expectedSha) throw new ContentRepositoryError('CONTENT_WRITE_CONFLICT', 409);
-    const thumbnailPath = `${location.directory}/.thumbs/${filename}.webp`;
-    let existing = false;
-    try {
-      await githubRequest(config, thumbnailPath, { ...options, notFoundCode: 'CONTENT_FILE_NOT_FOUND' }); existing = true;
-    } catch (error) { if (error.code !== 'CONTENT_FILE_NOT_FOUND') throw error; }
-    if (!existing) await githubMutationRequest(config, thumbnailPath, 'PUT', {
-      message: `Add thumbnail for ${location.directory}/${filename}`, content: thumbnail.buffer.toString('base64'), branch: config.ref
-    }, { ...options, creating: true, fileExpected: false });
-    removeMediaReadCache(mediaReadCacheKey(config, location.directory, `.thumbs/${filename}.webp`));
-    return { kind: 'media_thumbnail', reference, repositoryId: config.id, hasThumbnail: true, thumbnailSaved: true, sha: expectedSha };
+    const readEntry = async name => (await githubRequest(config, `${location.directory}/${name}`,
+      { ...options, notFoundCode: 'CONTENT_FILE_NOT_FOUND' })).json();
+    const checkOriginal = async () => {
+      if ((await readEntry(filename)).sha !== expectedSha) throw new ContentRepositoryError('CONTENT_WRITE_CONFLICT', 409);
+    };
+    const derivative = thumbnailRelativePath(filename);
+    const readThumbnail = async () => {
+      try {
+        const entry = await readEntry(derivative);
+        if (!SAFE_SHA.test(entry?.sha || '') || (entry.type && entry.type !== 'file')) {
+          throw new ContentRepositoryError('CONTENT_REPOSITORY_RESPONSE_INVALID', 503);
+        }
+        return entry;
+      } catch (error) {
+        if (error.code === 'CONTENT_FILE_NOT_FOUND') return null;
+        throw error;
+      }
+    };
+    await checkOriginal();
+    const previous = await readThumbnail();
+    let created = false;
+    if (!previous || previous.size === 0) {
+      try {
+        const saved = await githubMutationRequest(config, `${location.directory}/${derivative}`, 'PUT', {
+          message: `Add thumbnail for ${location.directory}/${filename}`, content: thumbnail.buffer.toString('base64'),
+          branch: config.ref, ...(previous ? { sha: previous.sha } : {})
+        }, { ...options, creating: !previous, fileExpected: Boolean(previous) });
+        if (!SAFE_SHA.test(mutationResult(saved).sha)) throw new ContentRepositoryError('CONTENT_REPOSITORY_RESPONSE_INVALID', 503);
+        created = true;
+      } catch (error) {
+        // Another instance may have created the file, or Git may have committed
+        // before losing the response. Confirm both paths before reporting success.
+        if (![409, 503, 504].includes(error.status)) throw error;
+        const confirmed = await readThumbnail();
+        if (!confirmed || confirmed.size === 0) throw error;
+        await checkOriginal();
+      }
+    }
+    removeMediaReadCache(mediaReadCacheKey(config, location.directory, derivative));
+    return { kind: 'media_thumbnail', reference, repositoryId: config.id, hasThumbnail: true, thumbnailSaved: true, sha: expectedSha, created };
   });
 }
 
@@ -1226,10 +1271,12 @@ async function readMedia(rawScope, rawMaterialKind, rawMaterialId, rawReference,
   const config = configFromOptions(options);
   const originalFilename = reference.slice(location.referencePrefix.length);
   if (options.variant && options.variant !== 'thumbnail') throw new ContentRepositoryError('INVALID_MEDIA_REFERENCE', 400);
-  const filename = options.variant === 'thumbnail' ? `.thumbs/${originalFilename}.webp` : originalFilename;
+  const filename = options.variant === 'thumbnail' ? thumbnailRelativePath(originalFilename) : originalFilename;
   const cacheKey = mediaReadCacheKey(config, location.directory, filename);
   const cached = cachedMedia(cacheKey);
-  if (cached) {
+  // The revision is a cache validator only. Never use it to select another
+  // branch or commit when fetching the original from the configured repository.
+  if (cached && (!options.revision || cached.sha === options.revision)) {
     return {
       buffer: cached.buffer,
       mimeType: cached.mimeType,
@@ -1248,16 +1295,21 @@ async function readMedia(rawScope, rawMaterialKind, rawMaterialId, rawReference,
     });
   } catch (error) {
     if (options.variant !== 'thumbnail' || error.code !== 'CONTENT_FILE_NOT_FOUND') throw error;
-    const original = await readMedia(rawScope, rawMaterialKind, rawMaterialId, rawReference, { ...options, variant: '' });
-    cacheMedia(cacheKey, original.buffer, original.mimeType, original.sha);
-    return original;
   }
-  const buffer = await readResponseBytes(response, MAX_MEDIA_BYTES);
+  const buffer = response ? await readResponseBytes(response, MAX_MEDIA_BYTES) : null;
+  if (!buffer?.length && options.variant === 'thumbnail') {
+    // A thumbnail can be created by another Function instance at any moment.
+    const original = await readMedia(rawScope, rawMaterialKind, rawMaterialId, rawReference, { ...options, variant: '' });
+    return { ...original, thumbnailFallback: true };
+  }
   const mimeType = mediaMimeType(filename);
   if (!mimeType) throw new ContentRepositoryError('INVALID_MEDIA_REFERENCE', 400);
   const rawEtag = response.headers && typeof response.headers.get === 'function'
     ? response.headers.get('etag') || '' : '';
   const sha = rawEtag.replace(/^"|"$/g, '').trim();
+  if (options.revision && config.provider === 'gitea' && sha !== options.revision) {
+    throw new ContentRepositoryError('CONTENT_WRITE_CONFLICT', 409);
+  }
   cacheMedia(cacheKey, buffer, mimeType, sha);
   return {
     buffer,
@@ -1280,7 +1332,7 @@ async function deleteMedia(rawScope, rawMaterialKind, rawMaterialId, rawReferenc
   return enqueueMutation(config, async () => {
     // Delete the derivative first: success must never leave an orphan thumbnail.
     // If the original deletion then fails, the intact original still serves as its preview.
-    const derivativePath = `${location.directory}/.thumbs/${filename}.webp`;
+    const derivativePath = `${location.directory}/${thumbnailRelativePath(filename)}`;
     let derivative = null;
     try {
       derivative = await (await githubRequest(config, derivativePath, { ...options, notFoundCode: 'CONTENT_FILE_NOT_FOUND' })).json();
@@ -1291,7 +1343,7 @@ async function deleteMedia(rawScope, rawMaterialKind, rawMaterialId, rawReferenc
         message: `Delete thumbnail for ${location.directory}/${filename}`, sha: derivative.sha, branch: config.ref
       }, { ...options, fileExpected: true });
     }
-    removeMediaReadCache(mediaReadCacheKey(config, location.directory, `.thumbs/${filename}.webp`));
+    removeMediaReadCache(mediaReadCacheKey(config, location.directory, thumbnailRelativePath(filename)));
     const data = await githubMutationRequest(
       config,
       `${location.directory}/${filename}`,

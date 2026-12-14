@@ -48,6 +48,7 @@ const MAX_BATCH_ANSWERS = 500;
 const MUTATIONS = new Set(['bootstrap', 'open', 'start', 'autosave', 'autosave-batch', 'confirm-answer', 'navigate', 'event', 'submit']);
 const EVENT_TYPES = new Set([
   'refresh', 'leave', 'resume', 'visibility_hidden', 'visibility_visible',
+  'window_blur', 'window_focus', 'fullscreen_enter', 'fullscreen_exit', 'connection_offline', 'connection_online',
   'cursor_leave', 'copy', 'paste', 'context_menu'
 ]);
 
@@ -101,7 +102,7 @@ async function handleGet(event, auth) {
   }
 
   const loaded = await loadDefinition(reference.repositoryId, reference.examId);
-  const access = definitionAccess(loaded.definition, auth, preview);
+  const access = definitionAccess(loaded.definition, auth, preview, action === 'result');
   if (!access.ok) return json({ error: access.error, ...access.details }, access.status);
   const store = getExamStore();
   const profile = profileFrom(auth.user);
@@ -144,7 +145,7 @@ async function handlePost(event, auth) {
   const loaded = await loadDefinition(reference.repositoryId, reference.examId);
   const preview = body.preview === true;
   if (preview && !auth.roles.includes('admin')) return json({ error: 'ADMIN_REQUIRED' }, 403);
-  const access = definitionAccess(loaded.definition, auth, preview);
+  const access = definitionAccess(loaded.definition, auth, preview, !['bootstrap', 'open', 'start'].includes(body.action));
   if (!access.ok) return json({ error: access.error, ...access.details }, access.status);
 
   if (!preview && ['bootstrap', 'open', 'start'].includes(body.action) && validMaterialId(body.materialId)) {
@@ -193,6 +194,7 @@ async function handlePost(event, auth) {
   const existing = await readAttempt(store, reference.repositoryId, reference.examId, auth.userId, body.attemptId);
   if (!existing) return json({ error: 'ATTEMPT_NOT_FOUND' }, 404);
   let attempt = await finalizeExpiredAttempt(store, existing.value, profileFrom(auth.user));
+  if (body.action === 'event') return logEvent(store, attempt, body, auth);
   if (attempt.status !== 'active') {
     return json({ error: 'ATTEMPT_FINISHED', result: resultForStudent(attempt, attempt.definitionSnapshot) }, 409);
   }
@@ -200,7 +202,6 @@ async function handlePost(event, auth) {
   if (body.action === 'autosave-batch') return autosaveBatch(store, attempt, body, auth);
   if (body.action === 'confirm-answer') return confirmAnswer(store, attempt, body, auth);
   if (body.action === 'navigate') return navigate(store, attempt, body, auth);
-  if (body.action === 'event') return logEvent(store, attempt, body, auth);
   return submit(store, attempt, body, auth, 'submitted');
 }
 
@@ -231,12 +232,13 @@ async function loadDefinition(repositoryId, examId) {
   return { definition, bank, sha: asset.sha };
 }
 
-function definitionAccess(definition, auth, preview) {
+function definitionAccess(definition, auth, preview, existingAttempt = false) {
   if (definition.status !== 'published' && !(preview && auth.roles.includes('admin'))) {
     return { ok: false, error: 'EXAM_NOT_PUBLISHED', status: 404 };
   }
   const availability = availabilityState(definition, auth.userId);
-  if (!availability.available && !(preview && auth.roles.includes('admin'))) {
+  const existingPastWindow = existingAttempt && ['EXAM_NOT_OPEN_YET', 'EXAM_CLOSED'].includes(availability.reason);
+  if (!availability.available && !existingPastWindow && !(preview && auth.roles.includes('admin'))) {
     return { ok: false, error: availability.reason, status: 403, details: availability };
   }
   return { ok: true, availability };
@@ -276,9 +278,6 @@ async function startAttempt(store, loaded, reference, body, auth) {
   const number = reservation.result?.number || 1;
   const initialVisibleEnd = visibleEndIndex(loaded.definition.display, 0, questions.length);
   const initialQuestionIds = questions.slice(0, initialVisibleEnd + 1).map((question) => question.questionId);
-  const questionExpiresAt = loaded.definition.timing.mode === 'question'
-    ? new Date(now + loaded.definition.timing.questionLimitSeconds * 1000).toISOString()
-    : null;
   const attempt = {
     version: 1,
     revision: 1,
@@ -302,8 +301,12 @@ async function startAttempt(store, loaded, reference, body, auth) {
     startedAt,
     expiresAt,
     questionStartedAt: Object.fromEntries(initialQuestionIds.map((questionId) => [questionId, startedAt])),
-    questionExpiresAt: questionExpiresAt
-      ? Object.fromEntries(initialQuestionIds.map((questionId) => [questionId, questionExpiresAt])) : {},
+    questionExpiresAt: loaded.definition.timing.mode === 'question'
+      ? Object.fromEntries(initialQuestionIds.map((questionId) => {
+          const question = questions.find(entry => entry.questionId === questionId);
+          const seconds = question?.timeLimitSeconds ?? loaded.definition.timing.questionLimitSeconds;
+          return [questionId, seconds > 0 ? new Date(now + seconds * 1000).toISOString() : null];
+        })) : {},
     timedOutQuestionIds: [],
     submittedAt: null,
     durationSeconds: null,
@@ -452,22 +455,61 @@ async function navigate(store, attempt, body, auth) {
 }
 
 async function logEvent(store, attempt, body, auth) {
-  const eventType = String(body.eventType || '');
-  if (!EVENT_TYPES.has(eventType)) return json({ error: 'INVALID_EVENT_TYPE' }, 400);
-  if (eventType === 'leave' && attempt.definitionSnapshot.security.leavePolicy === 'end_attempt') {
-    return submit(store, attempt, { ...body, force: true }, auth, 'left');
-  }
-  const outcome = await updateAttempt(store, operationInput(attempt, body), (draft) => {
-    const applied = applyAnswerBatch(draft, body.answers);
-    if (applied.error) return applied;
-    expireCurrentQuestionIfNeeded(draft);
-    addEvent(draft, eventType, safeEventDetails(body.details));
-    return {};
+  const events = normalizeSecurityEvents(body);
+  if (!events) return json({ error: 'INVALID_EVENT_TYPE' }, 400);
+  if (attempt.status === 'reset') return json({ error: 'ATTEMPT_FINISHED' }, 409);
+  const mayFinish = attempt.status === 'active' && attempt.definitionSnapshot.security.leavePolicy === 'end_attempt' && events.some(event => event.eventType === 'leave');
+  const operation = { ...operationInput(attempt, body), expectedRevision: null,
+    incrementRevision: attempt.status === 'active' && (mayFinish || body.answers !== undefined) };
+  const outcome = await updateAttempt(store, operation, (draft) => {
+    if (draft.status === 'reset') return { error: 'ATTEMPT_FINISHED' };
+    let answerError = '';
+    if (draft.status === 'active' && body.answers !== undefined) {
+      // Logging must survive stale/offline requests, but their answers must
+      // never replace a newer save. Check the version inside the atomic update.
+      if (!Number.isSafeInteger(body.revision) || body.revision !== draft.revision) answerError = 'ATTEMPT_VERSION_CONFLICT';
+      else {
+        const applied = applyAnswerBatch(draft, body.answers);
+        if (applied.error) answerError = applied.error;
+        else expireCurrentQuestionIfNeeded(draft);
+      }
+    }
+    const seen = new Set(draft.securityEventIds || (draft.events || []).map(event => event.eventId).filter(Boolean));
+    let left = false;
+    for (const event of events) {
+      if (seen.has(event.eventId)) continue;
+      addEvent(draft, event.eventType, event.details, { eventId: event.eventId, occurredAt: event.occurredAt });
+      seen.add(event.eventId);
+      if (event.eventType === 'leave') left = true;
+    }
+    draft.securityEventIds = [...seen].slice(-1000);
+    if (left && draft.status === 'active' && draft.definitionSnapshot.security.leavePolicy === 'end_attempt') {
+      finishAttempt(draft, 'submitted', 'left');
+    }
+    return { finished: left && draft.status !== 'active', answerError };
   });
   if (outcome.result?.error) return updateError(outcome.result);
   const saved = outcome.result?.attempt;
-  if (!saved.preview) await syncAttemptIndexes(store, saved, saved.profile);
-  return json({ attempt: safeAttempt(saved), logged: true });
+  if (outcome.result?.finished) await syncAttemptState(store, saved, auth);
+  else if (!saved.preview) await syncAttemptIndexes(store, saved, saved.profile);
+  return json({ attempt: safeAttempt(saved), logged: true, eventIds: events.map(event => event.eventId),
+    ...(outcome.result?.answerError ? { answerError: outcome.result.answerError } : {}) });
+}
+
+function normalizeSecurityEvents(body) {
+  const batch = body.events !== undefined;
+  if (batch && (!Array.isArray(body.events) || !body.events.length || body.events.length > 20 || body.eventType !== undefined || body.details !== undefined)) return null;
+  const values = batch ? body.events : [{ eventId: safeOperationId(body.operationId) || crypto.randomUUID(), eventType: body.eventType, details: body.details }];
+  const result = [];
+  for (const event of values) {
+    if (!plainObject(event) || Object.keys(event).some(key => !['eventId', 'eventType', 'occurredAt', 'details'].includes(key))
+      || !safeOperationId(event.eventId) || !EVENT_TYPES.has(event.eventType)
+      || (event.details !== undefined && !plainObject(event.details))
+      || (batch && (typeof event.occurredAt !== 'string' || event.occurredAt.length > 40 || !Number.isFinite(Date.parse(event.occurredAt))))) return null;
+    result.push({ eventId: event.eventId, eventType: event.eventType,
+      occurredAt: batch ? new Date(event.occurredAt).toISOString() : new Date().toISOString(), details: safeEventDetails(event.details) });
+  }
+  return result;
 }
 
 async function submit(store, attempt, body, auth, reason) {
@@ -713,9 +755,9 @@ function startQuestionTimer(attempt, questionId) {
   if (attempt.definitionSnapshot.timing.mode !== 'question' || attempt.questionStartedAt[questionId]) return;
   const now = Date.now();
   attempt.questionStartedAt[questionId] = new Date(now).toISOString();
-  attempt.questionExpiresAt[questionId] = new Date(
-    now + attempt.definitionSnapshot.timing.questionLimitSeconds * 1000
-  ).toISOString();
+  const seconds = attempt.questions.find(question => question.questionId === questionId)?.timeLimitSeconds
+    ?? attempt.definitionSnapshot.timing.questionLimitSeconds;
+  attempt.questionExpiresAt[questionId] = seconds > 0 ? new Date(now + seconds * 1000).toISOString() : null;
 }
 
 function questionTimedOut(attempt, questionId) {
@@ -734,15 +776,27 @@ function expireCurrentQuestionIfNeeded(attempt) {
 }
 
 function sanitizeAnswer(question, raw) {
-  if (['single_choice', 'true_false'].includes(question.type)) return String(raw || '').slice(0, 128);
+  const invalid = (code = 'ANSWER_INVALID', maxLength) => {
+    throw Object.assign(new Error(code), { code, ...(maxLength ? { maxLength } : {}) });
+  };
+  const text = (value, maximum) => {
+    if (value != null && !['string', 'number', 'boolean'].includes(typeof value)) invalid();
+    if (typeof value === 'number' && !Number.isFinite(value)) invalid();
+    const result = String(value ?? '').replace(/\0/g, '');
+    if (result.length > maximum) invalid('ANSWER_TOO_LONG', maximum);
+    return result;
+  };
+  if (['single_choice', 'true_false'].includes(question.type)) return text(raw, 128);
   if (question.type === 'multiple_choice' || question.type === 'ordering') {
-    return [...new Set((Array.isArray(raw) ? raw : []).map((value) => String(value).slice(0, 128)))].slice(0, 100);
+    if (raw != null && (!Array.isArray(raw) || raw.length > 100)) invalid();
+    return [...new Set((raw || []).map(value => text(value, 128)))];
   }
-  if (question.type === 'short_text' || question.type === 'number') return String(raw ?? '').slice(0, 10_000);
-  if (question.type === 'open_answer') return String(raw ?? '').replace(/\0/g, '').slice(0, 8_000);
+  if (question.type === 'short_text' || question.type === 'number') return text(raw, 10_000);
+  if (question.type === 'open_answer') return text(raw, 8_000);
   if (question.type === 'matching' || question.type === 'fill_blanks') {
-    if (!plainObject(raw)) return {};
-    return Object.fromEntries(Object.entries(raw).slice(0, 100).map(([key, value]) => [String(key).slice(0, 128), String(value ?? '').slice(0, 2_000)]));
+    if (raw == null) return {};
+    if (!plainObject(raw) || Object.keys(raw).length > 100) invalid();
+    return Object.fromEntries(Object.entries(raw).map(([key, value]) => [text(key, 128), text(value, 2_000)]));
   }
   return null;
 }
@@ -772,7 +826,12 @@ function applyAnswerBatch(attempt, rawAnswers) {
     if (!navigation.allowBack && index < attempt.currentIndex) return { error: 'BACK_NAVIGATION_DISABLED' };
     if (questionTimedOut(attempt, questionId)) return { error: 'QUESTION_TIME_EXPIRED' };
     if (confirmed.has(questionId)) return { error: 'ANSWER_ALREADY_CONFIRMED' };
-    updates.push([questionId, sanitizeAnswer(attempt.questions[index], rawAnswer)]);
+    try {
+      updates.push([questionId, sanitizeAnswer(attempt.questions[index], rawAnswer)]);
+    } catch (error) {
+      if (!['ANSWER_INVALID', 'ANSWER_TOO_LONG'].includes(error?.code)) throw error;
+      return { error: error.code, questionId, ...(error.maxLength ? { maxLength: error.maxLength } : {}) };
+    }
   }
   updates.forEach(([questionId, answer]) => { attempt.answers[questionId] = answer; });
   return { count: updates.length };
@@ -793,12 +852,13 @@ function answerIsComplete(question, answer) {
   return true;
 }
 
-function addEvent(attempt, type, details = {}) {
+function addEvent(attempt, type, details = {}, metadata = {}) {
   const question = attempt.questions[attempt.currentIndex];
   attempt.events = Array.isArray(attempt.events) ? attempt.events : [];
   attempt.events.push({
     type,
     timestamp: new Date().toISOString(),
+    ...(metadata.eventId ? { eventId: metadata.eventId, occurredAt: metadata.occurredAt } : {}),
     questionId: details.questionId || question?.questionId || null,
     index: Number.isSafeInteger(details.index) ? details.index : attempt.currentIndex,
     details: safeEventDetails(details)
@@ -866,7 +926,7 @@ function validateBodyFields(body) {
     'autosave-batch': ['attemptId', 'revision', 'operationId', 'answers'],
     'confirm-answer': ['attemptId', 'revision', 'operationId', 'questionId', 'answers'],
     navigate: ['attemptId', 'revision', 'operationId', 'targetIndex', 'flagged', 'answers'],
-    event: ['attemptId', 'revision', 'operationId', 'eventType', 'details', 'force', 'answers'],
+    event: ['attemptId', 'revision', 'operationId', 'eventType', 'details', 'events', 'force', 'answers'],
     submit: ['attemptId', 'revision', 'operationId', 'force', 'answers']
   };
   const allowed = new Set([...common, ...(byAction[body.action] || [])]);
@@ -893,6 +953,8 @@ function updateError(result) {
     ? 409 : result.error === 'ATTEMPT_NOT_FOUND' || result.error === 'QUESTION_NOT_FOUND' ? 404 : 400;
   return json({
     error: result.error,
+    questionId: result.questionId || undefined,
+    maxLength: Number.isSafeInteger(result.maxLength) ? result.maxLength : undefined,
     count: Number.isSafeInteger(result.count) ? result.count : undefined,
     attempt: result.attempt ? safeAttempt(result.attempt) : undefined
   }, status);

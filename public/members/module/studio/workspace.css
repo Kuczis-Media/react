@@ -252,3 +252,35 @@ body[data-studio-mode="home"] .save-indicator, body[data-studio-mode="home"] #un
   .presentation-properties-panel > header { position: sticky; top: 0; z-index: 2; background: var(--chem-surface); }
   #lesson-workspace .lesson-document-settings { padding: 14px; }
 }
+
+:is(#lesson-workspace, #exam-workspace) .toolbar-overflow { order: -1; }
+:is(#lesson-workspace, #exam-workspace) .toolbar-overflow-menu { left: 0; right: auto; }
+:is(#lesson-workspace, #exam-workspace) .toolbar-actions > [aria-haspopup="dialog"] {
+  order: -1; color: var(--chem-primary);
+  background: var(--chem-primary-soft); border-color: transparent;
+}
+:is(#lesson-workspace, #exam-workspace) .toolbar-actions > [aria-haspopup="dialog"]:hover {
+  border-color: var(--chem-primary);
+}
+:is(#lesson-workspace, #exam-workspace) .toolbar-actions > [aria-haspopup="dialog"] svg { flex: none; }
+@media (max-width: 600px) {
+  :is(#lesson-workspace, #exam-workspace) .workspace-toolbar { padding: 12px; gap: 10px; }
+  :is(#lesson-workspace, #exam-workspace) .workspace-toolbar .eyebrow { display: none; }
+  :is(#lesson-workspace, #exam-workspace):not(.is-toolbar-collapsed) .workspace-toolbar .toolbar-actions {
+    display: grid; width: 100%; gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  :is(#lesson-workspace, #exam-workspace) .workspace-toolbar .toolbar-actions > .button {
+    font-size: 12px; padding-inline: 5px; width: 100%; min-width: 0; min-height: 42px; margin: 0;
+    line-height: 1.35; white-space: normal; gap: 5px;
+  }
+  :is(#lesson-workspace, #exam-workspace) .toolbar-overflow > summary { min-height: 42px; }
+  #exam-workspace:not(.is-toolbar-collapsed) .workspace-toolbar .toolbar-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #exam-workspace #exam-images-button { grid-column: span 2; }
+}
+
+@media (max-width: 355px) {
+  .studio-header .brand-copy { display: none; }
+}
+@media (max-width: 600px) {
+  .toast-region { bottom: calc(86px + env(safe-area-inset-bottom)); }
+}

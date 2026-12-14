@@ -3,15 +3,17 @@ const storage = require('./progress-storage');
 const progress = require('./progress-common');
 
 function check(auth, definition, repo, catalog, active) {
-  const id = `quiz:${repo}:${definition.quizId}`;
-  const related = catalog.nodes.filter((n) => n.id === id || (n.type === 'quiz'
+  const type = definition.presentationId ? 'presentation' : 'quiz';
+  const contentId = definition.presentationId || definition.quizId;
+  const id = `${type}:${repo}:${contentId}`;
+  const related = catalog.nodes.filter((n) => n.id === id || (n.type === type
     && (n.settings.repositoryId || 'default') === repo
-    && (n.settings.contentFile === definition.quizId || n.settings.quizId === definition.quizId)));
+    && (n.settings.contentFile === contentId || (type === 'quiz' && n.settings.quizId === contentId))));
   if (!auth.roles.includes('admin')) {
     const access = progress.sequenceAccessMap(catalog, progress.aggregateUser(active, catalog), active.preferences);
     const byId = new Map(catalog.nodes.map((n) => [n.id, n]));
     const candidates = new Set([...related.map((n) => n.id), definition.metadata.courseId].filter(Boolean));
-    // Check ancestors too: a deck cannot bypass its locked parent section/course.
+    // Check ancestors too: a material cannot bypass its locked parent section/course.
     for (const candidate of candidates) {
       let nodeId = candidate; const visited = new Set();
       while (nodeId && !visited.has(nodeId)) {

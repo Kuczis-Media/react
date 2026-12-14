@@ -61,10 +61,10 @@
     host.append(list, add); render();
     return host;
   }
-  function exam(question, onChange) {
+  function exam(question, onChange, options = {}) {
     const host = make('div', 'exam-answer-fields');
     const notify = (structural = false) => onChange(structural);
-    const action = (label, callback, disabled) => button(label, () => { callback(); notify(true); render(); }, disabled);
+    const action = (label, callback, disabled) => button(label, () => { const focus = callback(); notify(true); render(); if (typeof focus === 'number') host.querySelectorAll('textarea')[focus]?.focus(); }, disabled);
     function render() {
       host.replaceChildren();
       if (Array.isArray(question.options)) renderChoices();
@@ -76,17 +76,21 @@
       const multiple = question.type === 'multiple_choice';
       const section = container('Odpowiedzi', multiple ? 'Zaznacz wszystkie poprawne odpowiedzi.' : 'Zaznacz kółkiem jedną poprawną odpowiedź.');
       const list = make('div', 'answer-row-list answer-choice-grid');
+      const warning = make('p', 'answer-warning', 'Zaznacz poprawną odpowiedź przed publikacją.');
+      warning.setAttribute('role', 'status'); warning.hidden = question.correctAnswerIds.length > 0;
       question.options.forEach((option, index) => {
         const row = make('div', 'answer-choice-row answer-choice-card');
         const isCorrect = question.correctAnswerIds.includes(option.answerId);
         row.classList.toggle('is-correct', isCorrect);
         
-        const letter = String.fromCharCode(65 + index);
+        const letter = index < 26 ? String.fromCharCode(65 + index) : String(index + 1);
+        row.setAttribute('data-answer-target', `answer:${option.answerId}`);
         const header = make('div', 'answer-choice-header');
         const badge = make('span', 'answer-choice-letter', letter);
         
         const toggleWrapper = make('label', 'answer-choice-toggle');
-        toggleWrapper.title = isCorrect ? 'Poprawna odpowiedź (kliknij aby odznaczyć)' : 'Kliknij, aby oznaczyć jako poprawną';
+        toggleWrapper.title = isCorrect ? multiple ? 'Poprawna odpowiedź — kliknij, aby odznaczyć' : 'Poprawna odpowiedź' : 'Oznacz jako poprawną odpowiedź';
+        toggleWrapper.setAttribute('data-state', isCorrect ? 'correct' : 'not-selected');
         const correct = make('input');
         correct.type = multiple ? 'checkbox' : 'radio';
         correct.name = `answer-${question.questionId}`;
@@ -95,7 +99,7 @@
         
         const checkIcon = make('span', 'answer-choice-check-icon', isCorrect ? '✓' : '');
         checkIcon.setAttribute('aria-hidden', 'true');
-        toggleWrapper.append(correct, checkIcon);
+        toggleWrapper.append(correct, checkIcon, make('span', 'answer-choice-correct-label', 'Poprawna'));
 
         const onToggle = () => {
           if (multiple) {
@@ -111,9 +115,15 @@
             item.classList.toggle('is-correct', active);
             const icon = item.querySelector('.answer-choice-check-icon');
             if (icon) icon.textContent = active ? '✓' : '';
+            const label = item.querySelector('.answer-choice-toggle');
+            if (label) {
+              label.setAttribute('data-state', active ? 'correct' : 'not-selected');
+              label.title = active ? multiple ? 'Poprawna odpowiedź — kliknij, aby odznaczyć' : 'Poprawna odpowiedź' : 'Oznacz jako poprawną odpowiedź';
+            }
             const inp = item.querySelector('input');
             if (inp) inp.checked = active;
           });
+          warning.hidden = question.correctAnswerIds.length > 0;
           notify();
         };
 
@@ -133,27 +143,60 @@
 
         header.append(badge, toggleWrapper);
         const textRow = textField(`Odpowiedź ${letter}`, option.text, (value) => { option.text = value; notify(); }, true);
-        if (root.ChemAssessmentEditor?.equationButton) {
-          const textarea = textRow.querySelector('textarea, input');
-          if (textarea) textRow.append(root.ChemAssessmentEditor.equationButton(textarea));
-        }
-
+        textRow.querySelector('span').className = 'sr-only';
+        const editor = textRow.querySelector('textarea');
+        editor.placeholder = 'Wpisz odpowiedź…';
+        editor.setAttribute('aria-label', `Treść odpowiedzi ${letter}`);
+        editor.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && question.type !== 'true_false' && question.options.length < 30) {
+            event.preventDefault(); addChoice();
+          }
+        });
         const deleteButton = action('Usuń', () => {
           question.options.splice(index, 1);
           question.correctAnswerIds = question.correctAnswerIds.filter((id) => id !== option.answerId);
+          return Math.min(index, question.options.length - 1);
         }, question.type === 'true_false' || question.options.length <= 2);
+        deleteButton.setAttribute('aria-label', `Usuń odpowiedź ${letter}`);
         deleteButton.classList.toggle('is-danger', true);
 
-        row.append(header, textRow, deleteButton);
-        if (option.images?.length) row.append(make('small', 'answer-attached', `${option.images.length} załączonych obrazów — zarządzaj nimi w panelu mediów pytania.`));
+        const actions = make('div', 'answer-inline-actions answer-choice-actions');
+        if (root.ChemAssessmentEditor?.equationButton) {
+          const formula = root.ChemAssessmentEditor.equationButton(editor);
+          formula.className += ' answer-choice-formula';
+          formula.textContent = 'fx';
+          formula.title = `Wstaw wzór do odpowiedzi ${letter}`;
+          formula.setAttribute('aria-label', formula.title);
+          actions.append(formula);
+        }
+        if (question.type !== 'true_false') for (const [label, offset] of [['↑', -1], ['↓', 1]]) {
+          const move = action(label, () => {
+            [question.options[index], question.options[index + offset]] = [question.options[index + offset], question.options[index]];
+            return index + offset;
+          }, index + offset < 0 || index + offset >= question.options.length);
+          move.setAttribute('aria-label', `${offset < 0 ? 'Przenieś wyżej' : 'Przenieś niżej'} odpowiedź ${letter}`);
+          actions.append(move);
+        }
+        if (options.onMedia) {
+          const media = button(option.images?.length ? `Obrazy (${option.images.length})` : 'Dodaj obraz', () => options.onMedia(`answer:${option.answerId}`));
+          media.setAttribute('aria-label', `Obrazy odpowiedzi ${letter}`);
+          actions.append(media);
+        }
+        actions.append(deleteButton);
+        row.append(header, textRow, actions);
+        if (option.images?.length) row.append(make('small', 'answer-attached', `${option.images.length} ${option.images.length === 1 ? 'obraz' : 'obrazy'} · podgląd i opis poniżej`));
         list.append(row);
       });
-      section.append(list);
-      if (!question.correctAnswerIds.length) section.append(make('p', 'answer-warning', 'Zaznacz poprawną odpowiedź przed publikacją.'));
-      if (question.type !== 'true_false') section.append(action('＋ Dodaj odpowiedź', () => {
-        question.options.push({ answerId: newId('answer', question.options.map((entry) => entry.answerId)), text: '', images: [] });
-      }, question.options.length >= 12));
+      section.append(list, warning);
+      if (question.type !== 'true_false') {
+        section.append(button('＋ Dodaj odpowiedź', addChoice, question.options.length >= 30));
+        section.append(make('small', 'answer-help', 'Ctrl/Cmd + Enter dodaje kolejną odpowiedź. Obraz możesz też wkleić lub upuścić bezpośrednio na odpowiedź.'));
+      }
       host.append(section);
+    }
+    function addChoice() {
+      question.options.push({ answerId: newId('answer', question.options.map((entry) => entry.answerId)), text: '', images: [] });
+      notify(true); render(); host.querySelectorAll('textarea')[question.options.length - 1]?.focus();
     }
     function renderPairs() {
       const section = container('Połącz w pary', 'Każdy wiersz to poprawna para. Uczniowi elementy zostaną przemieszane.');

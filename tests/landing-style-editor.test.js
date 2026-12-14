@@ -8,7 +8,7 @@ const defaults = require('../public/assets/data/landing-default.json');
 function editor() {
   const source = fs.readFileSync(require.resolve('../public/members/module/studio/landing/script.js'), 'utf8');
   const context = { URL, URLSearchParams, location: { search: '', origin: 'https://course.example' }, crypto: { randomUUID: () => 'editor-preview-token' },
-    NextMedAppearance: require('../public/assets/js/site-appearance.js'),
+    NextMedAppearance: require('../public/assets/js/site-appearance.js'), ChemLandingSections: require('../public/assets/js/landing-sections.js'),
     document: { getElementById: () => ({}), querySelector: () => ({}), addEventListener() {} }, defaults
   };
   context.window = context;
@@ -89,7 +89,7 @@ test('native field-color input and change events reach the live preview without 
   });
   const byId = (id) => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); };
   const context = { URL, URLSearchParams, location: { search: '', origin: 'https://course.example' }, crypto: { randomUUID: () => 'color-test' }, defaults,
-    NextMedAppearance: require('../public/assets/js/site-appearance.js'),
+    NextMedAppearance: require('../public/assets/js/site-appearance.js'), ChemLandingSections: require('../public/assets/js/landing-sections.js'),
     document: { getElementById: byId, querySelector: () => node(), createElement: node, addEventListener() {} },
     setTimeout() {}, clearTimeout() {}, requestAnimationFrame(callback) { callback(); return 1; }, cancelAnimationFrame() {}
   };
@@ -141,12 +141,13 @@ test('a pasted jsDelivr logo and reopening the image picker never require the op
     addEventListener(name, callback) { this.events[name] = callback; },
     setAttribute() {}, removeAttribute() {}, append(...items) { this.children.push(...items); }, replaceChildren(...items) { this.children = items; },
     querySelector() { return this.child || (this.child = node()); },
+    querySelectorAll() { return []; },
     showModal() { this.open = true; }, close() { this.open = false; },
     contentWindow: { postMessage(message) { previews.push(message); } }
   });
   const byId = (id) => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); };
   const context = { URL, URLSearchParams, AbortController, location: { search: '', origin: 'https://course.example' }, crypto: { randomUUID: () => 'assets-test' }, defaults,
-    NextMedAppearance: require('../public/assets/js/site-appearance.js'), ChemAuth: { getAccessToken: async () => 'test-token' },
+    NextMedAppearance: require('../public/assets/js/site-appearance.js'), ChemLandingSections: require('../public/assets/js/landing-sections.js'), ChemAuth: { getAccessToken: async () => 'test-token' },
     document: { getElementById: byId, querySelector: () => node(), createElement: node, addEventListener() {} },
     setTimeout() {}, clearTimeout() {},
     fetch: async (url) => { requests.push(url); return { ok: false, status: 503, json: async () => ({ error: 'SITE_ASSETS_NOT_CONFIGURED' }) }; }
@@ -185,4 +186,27 @@ test('landing logo reserves its own row and a positive gap before the tagline', 
   assert.match(css, /\.navbar \.logo \{[^}]*row-gap: 8px/);
   assert.match(css, /\.navbar \.logo > small \{[^}]*margin: 0/);
   assert.match(css, /\.navbar \.logo a\.has-brand-image img \{[^}]*display: block;[^}]*max-height: 44px/);
+});
+
+test('editor normalization and serialized JSON retain custom layouts, menu choices and stable item IDs in page order', () => {
+  const tools = editor(), shared = require('../public/assets/js/landing-sections.js'), input = structuredClone(defaults);
+  const section = shared.createCustomSection('cards', input.sections);
+  Object.assign(section, { title: 'Własna oferta', navLabel: 'Oferta', showInNav: true, layout: 'split' });
+  Object.assign(section.items[0], { title: 'Biologia', body: 'Pierwsza linia\nDruga linia', imageUrl: 'https://images.example/card.webp', imageAlt: 'Model komórki', ctaLabel: 'Poznaj kurs', ctaHref: '#services' });
+  input.sections.splice(1, 0, section); input.sections.forEach((value, order) => { value.order = order; });
+  const normalized = tools.normalizeLocalModel(input), result = JSON.parse(tools.serializeEmbeddedModel(normalized));
+  assert.equal(tools.validationIssue(normalized), '');
+  assert.deepEqual(result.sections.map(value => value.id), input.sections.map(value => value.id));
+  assert.deepEqual(result.sections[1], section);
+  assert.equal(result.sections.find(value => value.id === 'contact').showInNav, true, 'Historical system menu visibility is preserved');
+});
+
+test('editor rejects malformed custom section and item structures instead of silently dropping them', () => {
+  const tools = editor(), shared = require('../public/assets/js/landing-sections.js'), input = structuredClone(defaults);
+  input.sections.push(shared.createCustomSection('cards', input.sections));
+  for (const corrupt of [model => { model.sections.at(-1).type = 'unknown'; }, model => { model.sections.at(-1).items[0].imageUrl = 'javascript:alert(1)'; },
+    model => { model.sections.at(-1).items.push(structuredClone(model.sections.at(-1).items[0])); }, model => { model.sections.splice(0, 1); }]) {
+    const invalid = structuredClone(input); corrupt(invalid);
+    assert.match(tools.validationIssue(invalid), /sześć sekcji podstawowych/);
+  }
 });

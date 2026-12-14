@@ -49,6 +49,35 @@ test('NextMed scheduler has ordered intervals, deterministic dueAt, retained ans
   const reset = scheduler.review(value, 1, now); assert.equal(reset.interval, 1/1440); assert.ok(reset.ease < value.ease);
   assert.throws(() => scheduler.review(null, 0, now), /INVALID_REVIEW/);
 });
+test('custom intervals keep rating order and change only future reviews, with matching predictions and bounded growth', () => {
+  const schedule = { againMinutes: 5, hardMinutes: 120, goodDays: 2, easyDays: 5, intervalMultiplier: 1.5, maxIntervalDays: 730 };
+  const first = [1, 2, 3, 4].map(grade => scheduler.review(null, grade, now, null, null, { schedule }));
+  assert.deepEqual(first.map(record => record.interval), [5 / 1440, 1 / 12, 2, 5]);
+  const previous = scheduler.review(null, 3, now), unchanged = JSON.stringify(previous);
+  const predictions = scheduler.predictIntervals(previous, now, { schedule });
+  for (const grade of [1, 2, 3, 4]) assert.equal(predictions[grade].dueAt, scheduler.review(previous, grade, now, null, null, { schedule }).dueAt);
+  assert.equal(JSON.stringify(previous), unchanged, 'Changing settings never rewrites an existing due date');
+  let latest = first[3];
+  for (let i = 0; i < 50; i++) latest = scheduler.review(latest, 4, now, null, null, { schedule });
+  assert.equal(latest.interval, 730);
+  const normalized = scheduler.normalizeSettings({ againMinutes: 500, hardMinutes: -3, goodDays: 50, easyDays: 1, intervalMultiplier: Infinity, maxIntervalDays: 1 });
+  assert.equal(scheduler.validSettings(normalized), true);
+  assert.deepEqual(scheduler.review(previous, 3, now), scheduler.review(previous, 3, now, null, null, { schedule: scheduler.DEFAULT_SETTINGS }));
+});
+test('study server uses the saved author schedule, retains prior due dates and rejects learner configuration overrides', async t => {
+  const { call, value } = environment(t), first = await call('GET');
+  assert.deepEqual(first.studySchedule, scheduler.DEFAULT_SETTINGS);
+  const body = { generation: first.generation, reviews: [{ eventId: 'scheduled-review-0001', cardId: 'f1', grade: 3 }] };
+  const saved = await call('POST', body); assert.equal(saved.records.f1.interval, 1);
+  value.settings.studySchedule = { againMinutes: 5, hardMinutes: 120, goodDays: 2, easyDays: 5, intervalMultiplier: 1.5, maxIntervalDays: 730 };
+  const refreshed = await call('GET');
+  assert.equal(refreshed.generation, first.generation); assert.equal(refreshed.records.f1.dueAt, saved.records.f1.dueAt);
+  assert.deepEqual(refreshed.studySchedule, value.settings.studySchedule);
+  assert.equal((await call('POST', { ...body, studySchedule: scheduler.DEFAULT_SETTINGS })).status, 400);
+  const next = await call('POST', { ...body, reviews: [{ eventId: 'scheduled-review-0002', cardId: 'f1', grade: 1 }] });
+  assert.equal(next.records.f1.interval, 5 / 1440); assert.equal(next.records.f1.attempts, 2);
+  assert.deepEqual(next.studySchedule, value.settings.studySchedule);
+});
 test('review modes select due, new, wrong and hard without mixing per-mask card IDs', () => {
   const all = scheduler.cards(deck().questions), records = { f1: scheduler.review(null, 2, now) };
   assert.deepEqual(scheduler.select(all, records, 'new', now).map((q) => q.studyKey), ['q2']);
@@ -127,6 +156,24 @@ function browser(t) {
   dom.window.Date.now = () => now;
   t.after(() => dom.window.close()); return dom.window;
 }
+test('study client and learner buttons predict the same configured intervals without sending configuration in reviews', async t => {
+  const w = browser(t), posts = [], schedule = { againMinutes: 5, hardMinutes: 120, goodDays: 2, easyDays: 5, intervalMultiplier: 1.5, maxIntervalDays: 730 };
+  w.ChemAuth = { getUser: () => ({ id: 'student-one' }) };
+  w.ChemProgress = { studyRequest: async (method, body) => {
+    if (method === 'GET') return { records: {}, generation: 'generation', enabled: true, studySchedule: schedule, serverNow: new Date(now).toISOString() };
+    posts.push(JSON.parse(JSON.stringify(body)));
+    return { saved: true, records: { f1: scheduler.review(null, 3, now, null, null, { schedule }) }, studySchedule: { ...schedule, againMinutes: 10 } };
+  } };
+  for (const file of ['members/module/lesson/lesson-parser.js', 'assets/js/assessment-text.js', 'assets/js/quiz-practice.js', 'assets/js/quiz-flashcards.js', 'assets/js/study-scheduler.js', 'assets/js/study-client.js', 'assets/js/study-view.js']) w.eval(read(file));
+  const client = await w.ChemStudyClient.connect('repo', 'deck').load();
+  const view = w.ChemQuizFlashcards.study({ questions: [deck().questions[0]], getUrl: async () => '', review: client }); w.document.body.append(view);
+  assert.match(view.querySelector('[data-study-grade="1"]').textContent, /5 min/);
+  assert.match(view.querySelector('[data-study-grade="3"]').textContent, /2 dni/);
+  view.querySelector('[data-flashcard-reveal]').click(); view.querySelector('[data-study-grade="3"]').click();
+  assert.equal(client.records.f1.interval, 2); await client.flush();
+  assert.deepEqual(Object.keys(posts[0]).sort(), ['generation', 'reviews']);
+  assert.equal(posts[0].reviews[0].grade, 3); assert.equal(client.schedule.againMinutes, 10);
+});
 test('client batches grades, retries with the same IDs, merges server state and does not call AI', async (t) => {
   const w = browser(t), posts = []; let fail = true;
   w.ChemAuth = { getUser: () => ({ id: 'student-one' }) };

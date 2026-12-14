@@ -6,21 +6,18 @@
   'use strict';
 
   const QUICK_ITEMS = [
-    { title: 'Wznów ostatnią lekcję', category: 'Nawigacja', icon: '⚡', url: '/members/module/lesson/?repo=default&file=lekcja-1.json' },
-    { title: 'Fiszki i powtórki SRS na dziś', category: 'Nauka', icon: '🧠', url: '/members/module/quiz/?study=due' },
-    { title: 'Próbny Egzamin Maturalny', category: 'Egzamin', icon: '⏱️', url: '/members/module/exam/' },
-    { title: 'Czat z Asystentem AI', category: 'Narzędzia', icon: '✨', url: '/members/module/chat/' },
-    { title: 'Kalkulator stechiometryczny', category: 'Narzędzia', icon: '🧮', url: '/members/module/kalkulator/' },
-    { title: 'Cząsteczki 3D (ATONOM)', category: 'Narzędzia', icon: '🔬', url: '/members/module/atonom/' },
-    { title: 'Tablica wektorowa (Whiteboard)', category: 'Narzędzia', icon: '🎨', url: '/members/module/whiteboard/' },
-    { title: 'Wzory i stałe chemiczne (Tablice CKE)', category: 'Materiały', icon: '📑', url: '/members/module/pdf/?doc=tablice-cke' },
-    { title: 'Reakcja estryfikacji (mechanizm kwasowy)', category: 'Pojęcia chemiczne', icon: '🧪', url: '/members/module/lesson/?search=estryfikacja' },
-    { title: 'Wiązanie peptydowe i białka', category: 'Pojęcia chemiczne', icon: '🧪', url: '/members/module/lesson/?search=peptydowe' },
-    { title: 'Równanie kinetyczne i stała szybkości k', category: 'Pojęcia chemiczne', icon: '🧪', url: '/members/module/lesson/?search=kinetyka' },
-    { title: 'Przełącz motyw (Ciemny / Jasny)', category: 'Ustawienia', icon: '🌓', action: 'toggle-theme' },
-    { title: 'Pomoc i kontakt z nauczycielem', category: 'Pomoc', icon: '✉️', url: '/members/module/contact/' }
+    { title: 'Szukaj w materiałach kursu', category: 'Kurs', icon: '⌕', action: 'search' },
+    { title: 'Egzaminy w kursie', category: 'Kurs', icon: 'E', action: 'exam' },
+    { title: 'Asystenci AI w kursie', category: 'Kurs', icon: '✦', action: 'script' },
+    { title: 'Fiszki i powtórki', category: 'Nauka', icon: '▤', url: '/members/module/flashcards/' },
+    { title: 'Kalkulator stechiometryczny', category: 'Narzędzia', icon: '±', url: '/members/module/kalkulator/' },
+    { title: 'Cząsteczki 3D (ATONOM)', category: 'Narzędzia', icon: '⚛', url: '/members/module/atonom/' },
+    { title: 'Tablica wektorowa', category: 'Narzędzia', icon: '✎', url: '/members/module/whiteboard/' },
+    { title: 'Przełącz motyw', category: 'Ustawienia', icon: '◐', action: 'toggle-theme' },
+    { title: 'Pomoc i kontakt z nauczycielem', category: 'Pomoc', icon: '✉', url: '/members/module/contact/' }
   ];
 
+  let previousFocus;
   let modal = null;
   let input = null;
   let resultsContainer = null;
@@ -35,7 +32,7 @@
     modal.className = 'command-palette-modal';
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
-    modal.setAttribute('aria-label', 'Wyszukiwarka Command Palette');
+    modal.setAttribute('aria-label', 'Skróty i wyszukiwanie w kursie');
     modal.hidden = true;
 
     modal.innerHTML = `
@@ -43,7 +40,7 @@
       <div class="command-palette-dialog">
         <div class="command-palette-header">
           <span class="command-palette-icon" aria-hidden="true">⌕</span>
-          <input type="text" class="command-palette-input" id="command-palette-input" placeholder="Wyszukaj lekcję, wzór, narzędzie lub wpisz polecenie…" autocomplete="off" spellcheck="false" />
+          <input type="text" class="command-palette-input" id="command-palette-input" role="combobox" aria-controls="command-palette-results" aria-expanded="true" aria-label="Wyszukaj w kursie lub wybierz skrót" placeholder="Szukaj w kursie lub wybierz skrót…" autocomplete="off" spellcheck="false" />
           <kbd class="command-palette-esc">ESC</kbd>
         </div>
         <div class="command-palette-results" id="command-palette-results" role="listbox"></div>
@@ -68,7 +65,11 @@
     });
 
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown') {
+      if (e.isComposing) return;
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        moveSelection(e.shiftKey ? -1 : 1);
+      } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         moveSelection(1);
       } else if (e.key === 'ArrowUp') {
@@ -83,47 +84,30 @@
       }
     });
 
-    // Globalne skróty klawiaturowe: Ctrl+K, Cmd+K oraz '/' (poza polami tekstowymi)
-    document.addEventListener('keydown', (e) => {
-      const isMac = navigator.platform.toUpperCase().indexOf('MAC') >= 0;
-      const triggerKey = isMac ? e.metaKey : e.ctrlKey;
-      if (triggerKey && e.key.toLowerCase() === 'k') {
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !document.querySelector('dialog[open]')) {
         e.preventDefault();
         togglePalette();
-      } else if (e.key === '/' && !modal.hidden && document.activeElement !== input) {
-        e.preventDefault();
-        openPalette();
       }
     });
-
-    // Powiązanie z wyszukiwarką w topbarze
-    const topbarSearch = document.getElementById('resource-search');
-    if (topbarSearch) {
-      topbarSearch.addEventListener('focus', (e) => {
-        e.preventDefault();
-        topbarSearch.blur();
-        openPalette();
-      });
-      topbarSearch.parentElement?.addEventListener('click', (e) => {
-        e.preventDefault();
-        openPalette();
-      });
-    }
+    document.getElementById('course-shortcuts')?.addEventListener('click', openPalette);
   }
 
   function openPalette() {
     if (!modal) initCommandPalette();
+    previousFocus = document.activeElement;
     modal.hidden = false;
     document.body.classList.add('command-palette-open');
     input.value = '';
     search('');
-    setTimeout(() => input.focus(), 50);
+    input.focus();
   }
 
   function closePalette() {
     if (!modal) return;
     modal.hidden = true;
     document.body.classList.remove('command-palette-open');
+    previousFocus?.focus?.({ preventScroll: true });
   }
 
   function togglePalette() {
@@ -136,13 +120,19 @@
 
   function search(query) {
     const q = query.toLowerCase();
+    const shortcuts = QUICK_ITEMS.filter(item => !['exam', 'script'].includes(item.action)
+      || document.querySelector('#material-types [data-material-type="' + item.action + '"]'));
     if (!q) {
-      currentResults = QUICK_ITEMS.slice(0, 8);
+      currentResults = shortcuts;
     } else {
-      currentResults = QUICK_ITEMS.filter((item) =>
+      currentResults = shortcuts.filter((item) =>
         item.title.toLowerCase().includes(q) ||
         item.category.toLowerCase().includes(q)
       );
+    }
+    if (q) currentResults.unshift({ title: 'Szukaj w kursie „' + query + '”', category: 'Materiały', icon: '⌕', action: 'search' });
+    else if (document.querySelector('#dashboard-bento .bento-btn[href]')) {
+      currentResults.unshift({ title: 'Przejdź do ostatniego materiału', category: 'Kurs', icon: '→', action: 'resume' });
     }
     activeIndex = 0;
     renderResults();
@@ -151,6 +141,7 @@
   function renderResults() {
     resultsContainer.replaceChildren();
     if (!currentResults.length) {
+      input.removeAttribute('aria-activedescendant');
       const empty = document.createElement('div');
       empty.className = 'command-palette-empty';
       empty.textContent = 'Brak wyników wyszukiwania. Spróbuj innego hasła.';
@@ -158,9 +149,11 @@
       return;
     }
 
+    input.setAttribute('aria-activedescendant', 'command-item-' + activeIndex);
     currentResults.forEach((item, index) => {
       const row = document.createElement('div');
       row.className = `command-palette-item ${index === activeIndex ? 'is-active' : ''}`;
+      row.id = 'command-item-' + index;
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(index === activeIndex));
 
@@ -203,6 +196,7 @@
   }
 
   function updateActiveVisual() {
+    input.setAttribute('aria-activedescendant', 'command-item-' + activeIndex);
     const items = resultsContainer.querySelectorAll('.command-palette-item');
     items.forEach((item, idx) => {
       const active = idx === activeIndex;
@@ -216,7 +210,18 @@
     const item = currentResults[activeIndex];
     if (!item) return;
     closePalette();
-    if (item.action === 'toggle-theme') {
+    if (item.action === 'search') {
+      const field = document.getElementById('resource-search');
+      document.getElementById('material-clear')?.click();
+      field.value = input.value.trim();
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.focus();
+    } else if (item.action === 'exam' || item.action === 'script') {
+      document.getElementById('material-clear')?.click();
+      document.querySelector('#material-types [data-material-type="' + item.action + '"]')?.click();
+    } else if (item.action === 'resume') {
+      document.querySelector('#dashboard-bento .bento-btn[href]')?.click();
+    } else if (item.action === 'toggle-theme') {
       const themeToggle = document.getElementById('theme-toggle');
       if (themeToggle) themeToggle.click();
     } else if (item.url) {

@@ -87,6 +87,32 @@ test('GET returns repository metadata but never returns GitHub or Netlify secret
   assert.doesNotMatch(response.body, /super_secret|netlify-api-token/);
 });
 
+test('admin repository metadata and serialization preserve optional lesson image assignment without changing its owner', () => {
+  const api = adminRepositories._test;
+  const existing = [{ id: 'lessons', label: 'Lekcje', repository: 'school/course', ref: 'main', root: 'kursy/medycyna', default: true, lessonMedia: true, tokenEnv: 'GITHUB_CONTENT_TOKEN', token: 'fixture-secret' }];
+  const input = { id: 'lessons', label: 'Lekcje', repository: 'school/course', ref: 'main', root: 'kursy/medycyna', default: true };
+  const retained = api.normalizeRepository(input, 0, existing);
+  assert.equal(retained.lessonMedia, true, 'An older admin client does not silently clear the assignment');
+  assert.equal(api.publicAdminRepository(retained).lessonMedia, true);
+  const serialized = JSON.parse(api.serializeRepositoryConfiguration([retained]));
+  assert.equal(serialized[0].lessonMedia, true); assert.equal(serialized[0].root, 'kursy/medycyna'); assert.equal(serialized[0].repository, 'school/course');
+  assert.doesNotMatch(JSON.stringify(serialized), /fixture-secret/);
+  const removed = api.normalizeRepository({ ...input, lessonMedia: false }, 0, existing);
+  assert.equal(removed.lessonMedia, false); assert.equal(JSON.parse(api.serializeRepositoryConfiguration([removed]))[0].lessonMedia, undefined);
+  for (const value of ['true', null, 1]) assert.throws(() => api.normalizeRepository({ ...input, lessonMedia: value }, 0, existing), { code: 'INVALID_CONTENT_REPOSITORIES' });
+  assert.throws(() => api.validateRepositorySet([retained, { ...retained, id: 'second', default: false }]), { code: 'CONTENT_REPOSITORY_LESSON_MEDIA_CONFLICT' });
+});
+
+test('multiple lesson libraries are rejected before repository tests or Netlify writes', async t => {
+  installEnvironment(t); const requests = [];
+  installFetch(t, async url => { requests.push(String(url)); assert.ok(String(url).endsWith('/user')); return responseJson(canonicalAdmin); });
+  const response = await adminRepositories.handler(eventFor({ httpMethod: 'POST', headers: mutationHeaders(), body: JSON.stringify({ action: 'save', repositories: [
+    { id: 'first', label: 'Pierwsze', repository: 'school/first', default: true, lessonMedia: true },
+    { id: 'second', label: 'Drugie', repository: 'school/second', default: false, lessonMedia: true }
+  ] }) }), contextFor());
+  assert.equal(response.statusCode, 400); assert.equal(JSON.parse(response.body).error, 'CONTENT_REPOSITORY_LESSON_MEDIA_CONFLICT'); assert.equal(requests.length, 1);
+});
+
 test('Gitea admin metadata, connection test and save use Gitea ENV without returning secrets', async (t) => {
   installEnvironment(t, { git: {
     GIT_PROVIDER: 'gitea', GITEA_BASE_URL: 'https://git.example',
@@ -110,6 +136,7 @@ test('Gitea admin metadata, connection test and save use Gitea ENV without retur
       assert.equal(variable.key, 'GITEA_CONTENT_REPOSITORIES');
       assert.equal(variable.is_secret, false);
       assert.equal(JSON.parse(variable.values[0].value)[0].tokenEnv, 'GITEA_TOKEN');
+      assert.equal(JSON.parse(variable.values[0].value)[0].lessonMedia, true);
       assert.doesNotMatch(variable.values[0].value, /gitea_private_server/);
       return responseJson([variable], 201);
     }
@@ -122,7 +149,7 @@ test('Gitea admin metadata, connection test and save use Gitea ENV without retur
   assert.equal(metadata.tokenHelpUrl, 'https://git.example/user/settings/applications');
   assert.equal(metadata.repositories[0].tokenConfigured, true);
   assert.doesNotMatch(view.body, /gitea_private_server|netlify-api-token/);
-  const repository = { id: 'default', label: 'Materiały', repository: 'school/course', ref: 'main', default: true };
+  const repository = { id: 'default', label: 'Materiały', repository: 'school/course', ref: 'main', default: true, lessonMedia: true };
   for (const action of ['test', 'save']) {
     const result = await adminRepositories.handler(eventFor({ httpMethod: 'POST', headers: mutationHeaders(),
       body: JSON.stringify({ action, ...(action === 'test' ? { repository } : { repositories: [repository] }) }) }), contextFor());

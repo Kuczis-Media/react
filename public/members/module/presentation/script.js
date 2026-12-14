@@ -277,17 +277,7 @@
     } else if (item.type === 'formula') {
       const formula = document.createElement('div');
       formula.className = 'presentation-player-formula';
-      formula.style.color = item.color;
-      formula.style.fontSize = window.ChemPresentationLayout.length(item.fontSize);
-      if (window.ChemAssessmentText) {
-        let expr = String(item.expression || '').trim();
-        if (!expr.startsWith('\\(') && !expr.startsWith('\\[') && !expr.startsWith('$$')) {
-          expr = item.mode === 'chemistry' && !expr.startsWith('\\ce{') ? `\\[\\ce{${expr}}\\]` : `\\[${expr}\\]`;
-        }
-        window.ChemAssessmentText.render(formula, expr);
-      } else {
-        formula.textContent = item.expression;
-      }
+      window.ChemPresentationLayout.renderFormula(formula, item);
       node.append(formula);
     } else if (item.type === 'image') {
       const placeholder = document.createElement('div');
@@ -385,9 +375,10 @@
       display: 'flex', flexDirection: 'column', gap: window.ChemPresentationLayout.length(14), height: '100%'
     });
     const question = document.createElement('div'); question.className = 'presentation-quiz-question';
-    question.style.fontSize = `max(16px, ${window.ChemPresentationLayout.length(item.fontSize || 20)})`; question.style.fontWeight = '700';
     if (window.ChemAssessmentText) window.ChemAssessmentText.render(question, item.question);
     else question.textContent = item.question || 'Wybierz poprawną odpowiedź:';
+    question.style.fontSize = `max(16px, ${window.ChemPresentationLayout.length(item.fontSize || 20)})`;
+    question.style.fontWeight = '700';
     if (item.blockNextUntilCorrect) {
       const badge = document.createElement('span'); badge.className = 'presentation-quiz-lock-badge';
       badge.textContent = type === 'open_answer' ? 'Wymaga zatwierdzenia odpowiedzi' : 'Wymagana poprawna odpowiedź'; question.append(badge);
@@ -429,6 +420,7 @@
       if (!result.valid) { showFeedback(false, textual ? 'Wpisz odpowiedź.' : 'Zaznacz odpowiedź.'); return; }
       if (result.passed) {
         state.quizAnswers[item.elementId] = true; notice.style.display = 'none';
+        refreshSlideAccess();
         showFeedback(true, successMessage);
       } else {
         showFeedback(false, 'To nie jest poprawna odpowiedź. Spróbuj ponownie.');
@@ -454,6 +446,7 @@
         const letter = document.createElement('span'); letter.className = 'presentation-quiz-opt-letter'; letter.textContent = String.fromCharCode(65 + index);
         const text = document.createElement('span'); text.className = 'presentation-quiz-opt-text';
         if (window.ChemAssessmentText) window.ChemAssessmentText.render(text, option.text); else text.textContent = option.text;
+        text.style.fontSize = 'inherit';
         button.append(letter, text);
         if (multiple) { const marker = document.createElement('span'); marker.className = 'presentation-quiz-checkbox'; marker.setAttribute('aria-hidden', 'true'); button.append(marker); }
         if (state.isPresenterMode && option.correct) button.classList.add('is-presenter-hint');
@@ -471,7 +464,14 @@
     if (multiple || textual) { submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'presentation-quiz-submit'; card.append(submit); }
     if (textual) {
       edit = document.createElement('button'); edit.type = 'button'; edit.className = 'presentation-quiz-edit-answer'; edit.textContent = 'Zmień odpowiedź'; edit.hidden = true;
-      edit.addEventListener('click', () => { delete state.quizAnswers[item.elementId]; feedback.hidden = true; sync(); input.focus(); }); card.append(edit);
+      edit.addEventListener('click', () => {
+        delete state.quizAnswers[item.elementId];
+        feedback.hidden = true;
+        sync();
+        refreshSlideAccess();
+        input.focus();
+      });
+      card.append(edit);
     }
     card.append(feedback, notice);
     card.addEventListener('submit', event => { event.preventDefault(); check(); });
@@ -527,16 +527,19 @@
     mediaLoads.set(stage, pending); return pending;
   }
 
-  function getMaxStep(slide) {
-    if (!slide?.elements?.length) return 0;
-    let max = 0;
-    for (const el of slide.elements) {
-      if (el.animationType && el.animationType !== 'none' && el.animationOrder > 0) {
-        if (el.animationOrder > max) max = el.animationOrder;
+  const slideSteps = new WeakMap();
+  function animationSteps(slide) {
+    if (!slide?.elements?.length) return [0];
+    if (!slideSteps.has(slide)) {
+      const steps = new Set([0]);
+      for (const item of slide.elements) {
+        if (item.animationType && item.animationType !== 'none' && item.animationOrder > 0) steps.add(item.animationOrder);
       }
+      slideSteps.set(slide, [...steps].sort((a, b) => a - b));
     }
-    return max;
+    return slideSteps.get(slide);
   }
+  function getMaxStep(slide) { return animationSteps(slide).at(-1); }
 
   function isSlideLocked(slide) {
     if (state.isPresenterMode) return false;
@@ -563,16 +566,139 @@
     });
   }
 
-  let outlineDefinition = null;
+  const model = window.ChemPresentationStudioModel;
+  const aiButton = document.getElementById('presentation-ask');
+  const aiPanel = document.getElementById('presentation-help');
+  const aiContent = document.getElementById('presentation-help-content');
+  const conversations = new Map();
+  let helpSlide;
+  function setHelpVisible(visible, focus = false) {
+    aiPanel.hidden = !visible;
+    elements.player.classList.toggle('has-help', visible);
+    aiButton.setAttribute('aria-expanded', String(visible));
+    if (!visible && focus) aiButton.focus();
+    scheduleFit();
+  }
+
+  // A local preview has no published source. Only send fields used by slideText.
+  function previewForHelp(current, scope) {
+    const { presentationId, metadata, settings, slides } = state.definition;
+    return {
+      presentationId, settings: model.aiSettings(settings),
+      metadata: scope === 'author' ? {} : { title: metadata.title, description: metadata.description },
+      slides: slides.map(slide => {
+        const { slideId, aiScope } = slide;
+        const include = scope !== 'author' && (slide === current ||
+          (scope === 'presentation' && !['off', 'author'].includes(model.aiScope(settings, slide))));
+        return {
+          slideId, aiScope, aiContext: slide === current ? slide.aiContext : undefined,
+          title: include ? slide.title : undefined,
+          elements: include ? slide.elements.map(({ type, content, expression, headers, rows, alt, code, label, title, question, quizType, options }) => ({
+            type, content, expression, headers, rows, alt, code, label, title, question, quizType,
+            options: options?.map(({ text }) => ({ text }))
+          })) : []
+        };
+      })
+    };
+  }
+
+  function renderHelp(slide) {
+    const scope = model.aiScope(state.definition.settings, slide);
+    aiButton.hidden = scope === 'off' || !window.ChemQuizFlashcards;
+    if (helpSlide !== slide) {
+      conversations.get(helpSlide)?.cancel();
+      helpSlide = slide;
+      aiContent.replaceChildren();
+      if (aiButton.hidden || window.innerWidth <= 900) setHelpVisible(false);
+    }
+    if (aiButton.hidden || aiPanel.hidden || aiContent.firstElementChild) return;
+    let help = conversations.get(slide);
+    if (!help) {
+      const draft = state.preview && new URLSearchParams(location.search).has('draft') ? previewForHelp(slide, scope) : undefined;
+      const askAi = window.ChemQuizFlashcards.aiClient({
+        repositoryId: state.repositoryId, presentationId: state.presentationId, preview: state.preview, draft
+      });
+      const sourceLabel = {
+        slide: 'AI otrzyma treść tego slajdu, opisy ilustracji i wskazówki autora.',
+        presentation: 'AI korzysta z prezentacji, opisów ilustracji i wskazówek autora. Pierwszeństwo ma bieżący slajd.',
+        author: 'AI korzysta tylko ze wskazówek autora i tej rozmowy.'
+      }[scope];
+      help = window.ChemQuizFlashcards.aiHelp({ questionId: slide.slideId, type: 'slide' }, undefined, { askAi, sourceLabel });
+      help.open = true;
+      help.querySelector('summary').hidden = true;
+    }
+    conversations.delete(slide);
+    conversations.set(slide, help);
+    if (conversations.size > 6) {
+      const [old, node] = conversations.entries().next().value;
+      node.dispose(); conversations.delete(old);
+    }
+    document.getElementById('presentation-help-title').textContent = model.slideLabel(slide, state.index);
+    aiContent.append(help);
+  }
+  aiButton.addEventListener('click', () => {
+    const visible = aiPanel.hidden;
+    if (visible && elements.player.classList.contains('is-outline-open')) elements.outlineToggle.click();
+    setHelpVisible(visible);
+    if (visible) {
+      renderHelp(state.definition.slides[state.index]);
+      if (window.innerWidth > 900) aiContent.querySelector('textarea')?.focus({ preventScroll: true });
+      else aiPanel.scrollIntoView?.({ block: 'nearest' });
+    }
+  });
+  document.getElementById('presentation-help-close').addEventListener('click', () => setHelpVisible(false, true));
+  aiPanel.addEventListener('keydown', event => {
+    if (event.key === 'Escape') { event.preventDefault(); setHelpVisible(false, true); }
+    event.stopPropagation();
+  });
+
+  // A direct jump can reach the first required question, but cannot skip it.
+  let lastReachable = -1;
+  function refreshSlideAccess() {
+    const slides = state.definition.slides;
+    const previous = lastReachable;
+    lastReachable = state.index;
+    while (lastReachable < slides.length - 1 && !isSlideLocked(slides[lastReachable])) lastReachable++;
+    slideFinder.sync(state.index, previous !== lastReachable);
+  }
+
+  const search = document.getElementById('presentation-slide-search');
+  const slideFinder = window.ChemStudySearch.bindOutline({
+    kind: 'presentation', list: elements.outline, input: search, getText: model.slideText,
+    available: () => !state.isPresenterMode && !elements.player.hidden,
+    allowed: index => index <= lastReachable,
+    open() {
+      if (!elements.player.classList.contains('is-outline-open')) elements.outlineToggle.click();
+    },
+    onEscape() {
+      if (elements.player.classList.contains('is-outline-open')) elements.outlineToggle.click();
+      elements.outlineToggle.focus();
+    }
+  });
+
+  function followSlide() {
+    const active = elements.outline.children[state.index];
+    if (!active || active.hidden || !elements.player.classList.contains('is-outline-open')) return;
+    const top = active.offsetTop, list = elements.outline;
+    if (top < list.scrollTop || top + active.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = Math.max(0, top - list.clientHeight / 3);
+    }
+  }
+
+  let outlineDefinition = null, outlineIndex = -1;
   function renderOutline() {
     if (outlineDefinition === state.definition) {
-      [...elements.outline.children].forEach((button, index) => {
-        button.classList.toggle('is-active', index === state.index);
-        if (index === state.index) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
-      });
+      if (outlineIndex === state.index) return;
+      const previous = elements.outline.children[outlineIndex], current = elements.outline.children[state.index];
+      previous?.classList.remove('is-active');
+      previous?.removeAttribute('aria-current');
+      current.classList.add('is-active');
+      current.setAttribute('aria-current', 'step');
+      outlineIndex = state.index;
       return;
     }
     outlineDefinition = state.definition;
+    outlineIndex = state.index;
     elements.outline.replaceChildren(...state.definition.slides.map((slide, index) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -584,23 +710,29 @@
       title.textContent = slide.title;
       button.append(number, title);
       button.addEventListener('click', () => {
-        if (index > state.index && isSlideLocked(state.definition.slides[state.index])) {
-          triggerLockNotice();
-          return;
+        const target = Math.min(index, lastReachable);
+        if (target < 0) return;
+        if (window.innerWidth <= 780 && elements.player.classList.contains('is-outline-open')) elements.outlineToggle.click();
+        if (target !== state.index) {
+          state.index = target;
+          state.currentStep = 0;
+          render();
         }
-        state.index = index;
-        state.currentStep = 0;
-        render();
+        if (index > target) triggerLockNotice();
       });
       return button;
     }));
+    slideFinder.load(state.definition.slides, state.repositoryId, state.presentationId, state.preview);
   }
 
   function presentationPercent() {
     const slides = state.definition.slides;
     const mode = state.definition.progress?.mode || 'visited';
     if (mode === 'highest') {
-      return Math.max(0, ...Array.from(state.visited).map((id) => slides.findIndex((slide) => slide.slideId === id) + 1)) / slides.length * 100;
+      for (let i = slides.length - 1; i >= 0; i--) {
+        if (state.visited.has(slides[i].slideId)) return (i + 1) / slides.length * 100;
+      }
+      return 0;
     }
     if (mode === 'all_required') {
       const required = slides.filter((slide) => slide.required !== false);
@@ -624,7 +756,8 @@
     const shell = elements.stage.parentElement, controls = shell.querySelector('.presentation-player-controls');
     const style = getComputedStyle(shell), rect = shell.getBoundingClientRect();
     const width = shell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const height = Math.max(100, innerHeight - Math.max(0, rect.top) - (controls?.offsetHeight || 52) - 24);
+    const availableTop = rect.top > innerHeight / 2 ? 0 : Math.max(0, rect.top);
+    const height = Math.max(100, innerHeight - availableTop - (controls?.offsetHeight || 52) - 24);
     const size = window.ChemPresentationLayout.fit(width, height, state.definition.settings.aspectRatio);
     elements.stage.style.width = `${size.width}px`; elements.stage.style.height = `${size.height}px`;
     resizeCanvas();
@@ -633,6 +766,7 @@
     cancelAnimationFrame(fitFrame); fitFrame = requestAnimationFrame(fitStage);
   }
   async function toggleFullscreen() {
+    if (!document.fullscreenElement && state.definition?.settings.allowFullscreen === false) return;
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else if (elements.main.requestFullscreen) await elements.main.requestFullscreen();
@@ -660,9 +794,6 @@
       elements.stage.replaceChildren(...slideElements);
     }
     syncQuizLayout();
-    elements.stage.classList.remove('is-animating');
-    void elements.stage.offsetWidth;
-    elements.stage.classList.add('is-animating');
     if (slide.backgroundRef && slide.backgroundType === 'image') void loadBackground(slide);
     elements.position.textContent = `${state.index + 1} / ${state.definition.slides.length}`;
     const currentPercent = Math.max(0, Math.min(100, Math.round(presentationPercent())));
@@ -679,6 +810,9 @@
     const isLast = state.index === state.definition.slides.length - 1;
     elements.next.textContent = (isLast && state.currentStep >= maxStep) ? 'Zakończ ✓' : 'Dalej →';
     renderOutline();
+    refreshSlideAccess();
+    followSlide();
+    renderHelp(slide);
     scheduleFit();
     saveProgress(slide);
     scheduleSlidePrefetch(state.index);
@@ -693,7 +827,7 @@
     const slide = state.definition.slides[state.index];
     const maxStep = getMaxStep(slide);
     if (state.currentStep < maxStep) {
-      state.currentStep += 1;
+      state.currentStep = animationSteps(slide).find(step => step > state.currentStep);
       const targets = elements.stage.parentElement.querySelectorAll(`.presentation-player-animated[data-anim-order="${state.currentStep}"]`);
       targets.forEach((el) => {
         el.classList.remove('is-anim-hidden');
@@ -732,7 +866,7 @@
         el.classList.add('is-anim-hidden');
       });
       syncQuizLayout();
-      state.currentStep -= 1;
+      state.currentStep = animationSteps(state.definition.slides[state.index]).filter(step => step < state.currentStep).at(-1) || 0;
       elements.previous.disabled = state.index === 0 && state.currentStep === 0;
       const isLast = state.index === state.definition.slides.length - 1;
       const slide = state.definition.slides[state.index];
@@ -1003,7 +1137,10 @@
 
     if (elements.presenterTitle) elements.presenterTitle.textContent = state.definition.metadata.title || 'Prezentacja';
     if (elements.presenterPos) elements.presenterPos.textContent = `${state.index + 1} / ${slides.length}`;
-    if (elements.presenterStepBadge) elements.presenterStepBadge.textContent = maxStep > 0 ? `Krok ${state.currentStep} / ${maxStep}` : 'Brak kroków';
+    if (elements.presenterStepBadge) {
+      const steps = animationSteps(slide);
+      elements.presenterStepBadge.textContent = maxStep > 0 ? `Krok ${Math.max(0, steps.indexOf(state.currentStep))} / ${steps.length - 1}` : 'Brak kroków';
+    }
 
     renderSlidePreview(elements.presenterStageCurrent, slide, state.currentStep);
 
@@ -1320,9 +1457,12 @@
         const lastId = saved?.details?.lastSlideId || saved?.lastPosition?.slideId;
         const last = state.definition.slides.findIndex((slide) => slide.slideId === lastId);
         if (last >= 0) state.index = last;
-        (saved?.details?.visitedSlides || []).forEach((id) => state.visited.add(id));
+        const visited = new Set(Array.isArray(saved?.details?.visitedSlides) ? saved.details.visitedSlides : []);
+        for (const { slideId } of state.definition.slides) if (visited.has(slideId)) state.visited.add(slideId);
       }
       elements.title.textContent = state.definition.metadata.title;
+      elements.position.hidden = state.definition.settings.showSlideNumbers === false;
+      elements.fullscreen.hidden = state.definition.settings.allowFullscreen === false;
       window.NextMedBrand ? window.NextMedBrand.setTitle(state.definition.metadata.title) : (document.title = state.definition.metadata.title + " — NextMed");
       elements.loading.hidden = true;
 
@@ -1389,7 +1529,12 @@
   elements.outlineToggle.setAttribute('aria-expanded', 'false');
   elements.outlineToggle.addEventListener('click', () => {
     const open = elements.player.classList.toggle('is-outline-open');
-    elements.outline.classList.toggle('is-open', open);
+    if (open) setHelpVisible(false);
+    document.getElementById('presentation-outline-panel').classList.toggle('is-open', open);
+    if (open) {
+      followSlide();
+      if (window.innerWidth > 780) search.focus({ preventScroll: true });
+    }
     elements.outlineToggle.setAttribute('aria-expanded', String(open)); scheduleFit();
   });
   elements.fullscreen.addEventListener('click', () => void toggleFullscreen());
@@ -1408,7 +1553,8 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || event.target.closest?.('input,textarea,select,button,a,[contenteditable="true"]')) return;
+    if (!state.definition?.slides?.length || state.loading || event.isComposing || event.defaultPrevented
+      || event.target.closest?.('input,textarea,select,button,a,[contenteditable="true"]')) return;
     if ((event.ctrlKey || event.metaKey) && (event.key === 'p' || event.key === 'P')) {
       event.preventDefault();
       exportPresentationToPdf();
@@ -1476,10 +1622,12 @@
       }
     } else if (event.key === 'End') {
       if (isSlideLocked(state.definition?.slides?.[state.index])) {
+        event.preventDefault();
         triggerLockNotice();
         return;
       }
-      const last = state.definition.slides.length - 1;
+      const last = state.isPresenterMode ? state.definition.slides.length - 1 : lastReachable;
+      if (last < 0) return;
       const lastSlide = state.definition.slides[last];
       const maxStep = getMaxStep(lastSlide);
       if (state.index !== last || state.currentStep !== maxStep) {
@@ -1517,6 +1665,8 @@
 
   window.addEventListener('pagehide', event => {
     if (event.persisted) return;
+    conversations.forEach(node => node.dispose());
+    conversations.clear();
     clearTimeout(prefetchTimer); clearInterval(timerInterval); cancelAnimationFrame(fitFrame);
     imageCache?.clear(); imageCache = null; cleanup(); state.syncChannel?.close();
   });

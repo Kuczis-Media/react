@@ -339,14 +339,6 @@ body {
   aspect-ratio: 4 / 3;
 }
 
-@keyframes slide-appear {
-  from { opacity: 0.15; transform: scale(0.992) translateY(2px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
-}
-.presentation-player-stage.is-animating .presentation-player-element {
-  animation: slide-appear 220ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
-}
-
 .presentation-player-element {
   position: absolute;
   box-sizing: border-box;
@@ -396,6 +388,7 @@ body {
   border-bottom: clamp(4px, 0.8cqi, 8px) solid transparent;
   border-left: clamp(7px, 1.4cqi, 14px) solid currentColor;
 }
+.presentation-player-formula .assessment-math.is-display { padding-block: 0; }
 .presentation-player-formula {
   display: grid;
   width: 100%;
@@ -636,14 +629,15 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .presentation-player-loading > span { animation: none; }
-  .presentation-player-stage.is-animating .presentation-player-element { animation: none; }
   .presentation-player-progress i { transition: none; }
   button, a { transition: none !important; transform: none !important; }
 }
 
-/* Step-by-step element animations */
-.presentation-player-element.presentation-player-animated {
-  transition: opacity 320ms cubic-bezier(0.16, 1, 0.3, 1), transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+/* Only animate elements for which the author explicitly configured a step. */
+@media (prefers-reduced-motion: no-preference) {
+  .presentation-player-element.presentation-player-animated {
+    transition: opacity 240ms ease-out, transform 240ms ease-out;
+  }
 }
 
 .presentation-background-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; z-index: 0; }
@@ -1426,4 +1420,60 @@ body {
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
+}
+
+@media screen {
+  .presentation-player-topbar { border-bottom-color: var(--player-line); }
+  .presentation-player .presentation-player-heading { align-items: center; margin: 2px 0 16px; }
+  .presentation-player-heading h1 { font-weight: 680; letter-spacing: -.025em; }
+  .presentation-player .presentation-heading-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .presentation-heading-actions button { border-radius: 9px; font-weight: 600; white-space: nowrap; }
+  .presentation-heading-actions button[aria-expanded="true"] { border-color: var(--player-accent); background: var(--player-accent-soft); color: var(--player-accent); }
+  #presentation-ask { background: #106b60; border-color: #106b60; color: white; }
+  .presentation-player.has-help .presentation-player-layout { grid-template-columns: minmax(0, 1fr) clamp(315px, 28vw, 398px); gap: 16px; }
+  .presentation-player.is-outline-open .presentation-player-layout { grid-template-columns: clamp(210px, 19vw, 280px) minmax(0, 1fr); gap: 16px; }
+  .presentation-player-outline { grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; gap: 6px; }
+  #presentation-slide-search { box-sizing: border-box; width: 100%; padding: 10px; font: inherit; font-size: 14px; min-width: 0; color: inherit; background: var(--player-surface-soft); border: 1px solid var(--player-line); border-radius: 8px; }
+  #presentation-search-status { color: var(--player-muted); font-size: 12px; }
+  #presentation-player-outline { display: grid; align-content: start; gap: 4px; overflow-y: auto; overscroll-behavior: contain; position: relative; }
+  #presentation-player-outline button { grid-template-columns: 28px minmax(0, 1fr); padding: 8px; }
+  #presentation-player-outline button span:first-child { width: 28px; height: 26px; }
+  #presentation-player-outline button.is-active span:first-child { background: #106b60; }
+  #presentation-player-outline button span:last-child { white-space: normal; font-size: 13px; font-weight: 550; line-height: 1.4; overflow-wrap: anywhere; }
+  .presentation-help { --chem-muted: var(--player-muted); --chem-surface: var(--player-surface-soft); --chem-line: var(--player-line); --chem-primary: var(--player-accent); position: sticky; top: 78px; min-width: 0; max-height: calc(100dvh - 106px); padding: 18px; border-radius: 14px; border: 1px solid var(--player-line); background: var(--player-surface); overflow: auto; overscroll-behavior: contain; }
+  .presentation-help header { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+  .presentation-help header small { color: var(--player-accent); font-weight: 650; }
+  .presentation-help h2 { font-size: 17px; margin: 5px 0; overflow-wrap: anywhere; }
+  .presentation-help header button { min-width: 38px; min-height: 38px; font-size: 22px; background: transparent; border: 1px solid var(--player-line); color: inherit; border-radius: 8px; cursor: pointer; }
+  .presentation-help .quiz-flashcard-ai { padding-top: 8px; margin-top: 10px; }
+  .presentation-help .quiz-flashcard-ai-conversation { max-height: 35dvh; }
+  .presentation-player-main:fullscreen .presentation-help { display: none; }
+  .presentation-player-main:fullscreen .presentation-player-stage-shell { overflow-y: auto; justify-content: safe center; }
+  .presentation-player-main:fullscreen .presentation-player-layout { display: block; }
+}
+@media screen and (max-width: 900px) {
+  .presentation-player.has-help .presentation-player-layout { grid-template-columns: minmax(0, 1fr); }
+  .presentation-help { position: static; max-height: none; overflow: visible; padding: 15px; }
+}
+@media screen and (max-width: 780px) {
+  .presentation-player.is-outline-open .presentation-player-layout { grid-template-columns: minmax(0, 1fr); }
+  .presentation-player-outline { position: static; max-height: min(320px, 42dvh); }
+  #presentation-slide-search { font-size: 16px; }
+  .presentation-player-topbar button, .presentation-player-topbar .presentation-player-edit-link { font-size: 12px; min-height: 36px; padding: 7px 10px; }
+  .presentation-player .presentation-player-heading { flex-wrap: wrap; gap: 10px; }
+  .presentation-heading-actions { max-width: 100%; }
+  .presentation-player .presentation-heading-actions button { flex: 1 1 auto; }
+}
+@media screen and (max-width: 520px) {
+  .presentation-player .presentation-heading-actions { width: 100%; }
+  .presentation-player-heading small { display: none; }
+  .presentation-player .presentation-player-heading h1 { font-size: 20px; }
+}
+@media print { .presentation-help { display: none !important; } }
+
+@media screen {
+  .presentation-player-outline { grid-template-rows: auto minmax(0, 1fr); min-width: 0; }
+  .presentation-heading-actions { flex-wrap: wrap; }
+  #presentation-player-outline .study-match { color: inherit; opacity: .9; }
+  .presentation-player-outline .study-search { margin-block: 0; }
 }

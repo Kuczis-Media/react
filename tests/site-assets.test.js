@@ -166,6 +166,66 @@ test('site asset upload validates image bytes and returns an immutable commit UR
   assert.equal(result.branchCdnUrl, 'https://cdn.jsdelivr.net/gh/Kuczis-Media/logo@main/branding/logo-test.png');
 });
 
+test('listing immediately after upload resolves the new branch commit for GitHub and Gitea', async () => {
+  for (const provider of ['github', 'gitea']) {
+    siteAssets._test.resetPublicCheck();
+    const config = provider === 'github' ? { ...env, GIT_PROVIDER: 'github' } : {
+      GIT_PROVIDER: 'gitea', GITEA_BASE_URL: 'https://git.example',
+      GITEA_SITE_ASSETS_REPOSITORY: 'school/public-assets', GITEA_SITE_ASSETS_TOKEN: 'test-only-token',
+      GITEA_SITE_ASSETS_DIRECTORY: 'branding'
+    };
+    const before = 'a'.repeat(40), after = 'b'.repeat(40), sha = 'c'.repeat(40);
+    let uploaded = false, branchReads = 0;
+    const fetchImpl = async (url, request = {}) => {
+      if (['PUT', 'POST'].includes(request.method)) {
+        uploaded = true;
+        return response({ content: { sha }, commit: { sha: after } }, 201);
+      }
+      if (String(url).includes('/branches/')) {
+        branchReads++;
+        return response({ commit: { sha: uploaded ? after : before } });
+      }
+      if (String(url).includes('/contents/')) {
+        return response(uploaded ? [{ name: 'fresh.png', type: 'file', sha, size: VALID_PNG.length }] : []);
+      }
+      return response({ private: false });
+    };
+    await siteAssets.listAssets(config, { fetchImpl });
+    const created = await siteAssets.uploadAsset({
+      filename: 'fresh.png', contentBase64: VALID_PNG.toString('base64'), mimeType: 'image/png'
+    }, config, { fetchImpl });
+    const listed = await siteAssets.listAssets(config, { fetchImpl });
+    assert.equal(branchReads, 3, `${provider}: the first post-upload list must resolve the branch again`);
+    assert.equal(listed.assets[0].cdnUrl, created.cdnUrl);
+    assert.ok(listed.assets[0].cdnUrl.includes(after));
+    assert.ok(!listed.assets[0].cdnUrl.includes(before));
+  }
+});
+
+test('a branch read started before upload cannot repopulate its old SHA after the write', async () => {
+  const before = 'a'.repeat(40), after = 'b'.repeat(40), sha = 'c'.repeat(40);
+  let release, started;
+  const waiting = new Promise(resolve => { release = resolve; });
+  const branchStarted = new Promise(resolve => { started = resolve; });
+  let branchReads = 0, uploaded = false;
+  const fetchImpl = async (url, request = {}) => {
+    if (request.method === 'PUT') { uploaded = true; return response({ content: { sha }, commit: { sha: after } }, 201); }
+    if (String(url).includes('/branches/')) {
+      if (++branchReads === 1) { started(); await waiting; return response({ commit: { sha: before } }); }
+      return response({ commit: { sha: uploaded ? after : before } });
+    }
+    if (String(url).includes('/contents/')) return response([{ name: 'fresh.png', type: 'file', sha }]);
+    return response({ private: false });
+  };
+  const olderList = siteAssets.listAssets(env, { fetchImpl });
+  await branchStarted;
+  const created = await siteAssets.uploadAsset({ filename: 'fresh.png', contentBase64: VALID_PNG.toString('base64'), mimeType: 'image/png' }, env, { fetchImpl });
+  release(); await olderList;
+  const fresh = await siteAssets.listAssets(env, { fetchImpl });
+  assert.equal(branchReads, 3);
+  assert.equal(fresh.assets[0].cdnUrl, created.cdnUrl);
+});
+
 test('site asset upload does not classify an unrelated 422 response as an existing file', async () => {
   let calls = 0;
   await assert.rejects(

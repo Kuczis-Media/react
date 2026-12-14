@@ -45,7 +45,7 @@
     if (image.ref) Promise.resolve().then(load);
     return { host, stage, overlay, img };
   }
-  function card(question, getUrl) {
+  function card(question, getUrl, options = {}) {
     const outer = node('section', 'quiz-flashcard io-card');
     outer.dataset.occlusionQuestion = question.questionId;
     outer.append(rich().text(question.prompt, getUrl));
@@ -91,14 +91,16 @@
     if (controls.children.length > 0) elementsToAppend.push(controls);
     elementsToAppend.push(reveal, answers);
     outer.append(...elementsToAppend);
-    return outer;
+    return rich().withAi ? rich().withAi(outer, question, getUrl, options) : outer;
   }
-  function player(question, getUrl) {
-    if (question.activeMaskIds) return card(question, getUrl);
+  function player(question, getUrl, options = {}) {
+    if (question.activeMaskIds) return card(question, getUrl, options);
     const cards = model.expand([question]), host = node('div', 'io-player'); let index = 0;
+    host.dispose = () => rich().disposeAi?.(host);
     function render() {
+      host.dispose();
       root.MathJax?.typesetClear?.([host]);
-      const view = card(cards[index], getUrl); host.replaceChildren(view);
+      const view = card(cards[index], getUrl, options); host.replaceChildren(view);
       if (cards.length > 1) {
         const nav = node('div', 'quiz-flashcard-navigation');
         const previous = button('← Poprzednia maska', () => { index--; render(); }); previous.disabled = index === 0;

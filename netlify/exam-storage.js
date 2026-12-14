@@ -218,7 +218,7 @@ async function updateAttempt(store, input, updater) {
     }
     const outcome = updater(attempt) || {};
     if (outcome.error) return { abort: true, result: outcome };
-    attempt.revision = Number(attempt.revision || 0) + 1;
+    if (input.incrementRevision !== false) attempt.revision = Number(attempt.revision || 0) + 1;
     attempt.lastActivityAt = new Date(input.now || Date.now()).toISOString();
     if (operationId) attempt.operationIds = [...operations, operationId].slice(-100);
     return { value: attempt, result: { attempt, ...outcome } };

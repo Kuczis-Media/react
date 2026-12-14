@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { storageConfig } = require('./progress-storage.js');
 const DEFAULT_MODEL = require('../public/assets/data/landing-default.json');
 const appearance = require('../public/assets/js/site-appearance.js');
+const landingSections = require('../public/assets/js/landing-sections.js');
 
 const STORE_NAME = 'chemdisk-landing';
 const DRAFT_KEY = 'draft.json';
@@ -12,7 +13,7 @@ const PUBLISHED_KEY = 'published.json';
 const PUBLICATION_KEY = 'publication.json';
 const MAX_RETRIES = 8;
 const MODEL_VERSION = 3;
-const SECTION_IDS = Object.freeze(['home', 'about', 'services', 'pricing', 'skills', 'contact']);
+const SECTION_IDS = landingSections.SYSTEM_IDS;
 const DEFAULT_BRANDING = Object.freeze(DEFAULT_MODEL.branding);
 let injectedStoreFactory = null;
 
@@ -42,6 +43,8 @@ function normalizeModel(raw, strict = false) {
       id,
       order: Number.isSafeInteger(value.order) && value.order >= 0 ? value.order : fallbackOrder,
       enabled: value.enabled !== false,
+      ...landingSections.normalizeSectionExtras(value, { strict, system: true }),
+      ...landingSections.normalizeSystemSectionItems({ ...value, id }, { strict }),
       title: textField(value, 'title', fallback.title, 120, legacyBlanks),
       subtitle: migratedSectionText(id, value, 'subtitle', fallback.subtitle, 180, legacy, legacyBlanks),
       body: textField(value, 'body', fallback.body, 2_000, legacyBlanks),
@@ -55,18 +58,17 @@ function normalizeModel(raw, strict = false) {
       ctaLabel: textField(value, 'ctaLabel', fallback.ctaLabel, 80, legacyBlanks),
       ctaHref: urlField(value, 'ctaHref', fallback.ctaHref, 'link', strict, legacyBlanks)
     };
-  }).sort((left, right) => left.order - right.order).map((section, order) => ({ ...section, order }));
-  if (strict) {
-    const enabledIds = new Set(sections.filter((section) => section.enabled !== false).map((section) => section.id));
-    for (const section of sections) {
-      const target = /^#([A-Za-z][A-Za-z0-9_-]{0,79})$/.exec(section.ctaHref);
-      if (section.enabled && section.ctaLabel && target && !enabledIds.has(target[1])) throw landingError('INVALID_LANDING_LINK_TARGET', 400);
-    }
+  });
+  for (const value of byId.values()) {
+    if (landingSections.isCustomSectionId(value.id)) sections.push(landingSections.normalizeCustomSection(value, { strict, fallbackOrder: sections.length }));
   }
+  sections.sort((left, right) => left.order - right.order);
+  sections.forEach((section, order) => { section.order = order; });
+  if (strict) landingSections.validateLinkTargets(sections);
   const branding = plainObject(source.branding) ? source.branding : {};
   const brandName = migratedBrandText(branding, 'brandName', DEFAULT_BRANDING.brandName, 120, legacy);
   if (strict && !brandName) throw landingError('INVALID_LANDING_BRAND_NAME', 400);
-  return {
+  const result = {
     version: MODEL_VERSION,
     revision: Number.isSafeInteger(source.revision) && source.revision >= 0 ? source.revision : 0,
     branding: {
@@ -98,6 +100,8 @@ function normalizeModel(raw, strict = false) {
     updatedBy: cleanText(source.updatedBy, 160) || null,
     publishedAt: isoOrNull(source.publishedAt)
   };
+  if (strict && Buffer.byteLength(JSON.stringify(result), 'utf8') > landingSections.MAX_MODEL_BYTES) throw landingError('LANDING_CONFIG_TOO_LARGE', 413);
+  return result;
 }
 
 function validateModelShape(source) {
@@ -109,14 +113,10 @@ function validateModelShape(source) {
   for (const [key, value] of Object.entries(source.branding)) {
     if (Object.hasOwn(DEFAULT_BRANDING, key) && typeof value !== typeof DEFAULT_BRANDING[key]) throw landingError('INVALID_LANDING_MODEL', 400);
   }
-  const ids = new Set();
+  if (Buffer.byteLength(JSON.stringify(source), 'utf8') > landingSections.MAX_MODEL_BYTES) throw landingError('LANDING_CONFIG_TOO_LARGE', 413);
+  landingSections.validateSections(source.sections);
   for (const section of source.sections) {
-    if (!plainObject(section) || !SECTION_IDS.includes(section.id) || ids.has(section.id)
-      || (Object.prototype.hasOwnProperty.call(section, 'enabled') && typeof section.enabled !== 'boolean')
-      || (Object.prototype.hasOwnProperty.call(section, 'order') && (!Number.isSafeInteger(section.order) || section.order < 0))) {
-      throw landingError('INVALID_LANDING_MODEL', 400);
-    }
-    ids.add(section.id);
+    if (landingSections.isCustomSectionId(section.id)) continue;
     if (section.id === 'home' && Object.hasOwn(section, 'heroVisual') && !['biomolecule', 'biomolecule-banner', 'image'].includes(section.heroVisual)) throw landingError('INVALID_LANDING_MODEL', 400);
     if (section.id === 'contact') {
       for (const key of ['formBackgroundColor', 'fieldBackgroundColor', 'fieldTextColor', 'fieldBorderColor', 'fieldFocusColor', 'labelTextColor']) {
@@ -127,7 +127,6 @@ function validateModelShape(source) {
       if (Object.hasOwn(DEFAULT_MODEL.sections[0], key) && typeof value !== typeof DEFAULT_MODEL.sections[0][key]) throw landingError('INVALID_LANDING_MODEL', 400);
     }
   }
-  if (ids.size !== SECTION_IDS.length) throw landingError('INVALID_LANDING_MODEL', 400);
 }
 
 async function readModel(store, key) {
@@ -136,20 +135,33 @@ async function readModel(store, key) {
 }
 
 async function readEditorState(store) {
-  const [draft, published, publication] = await Promise.all([readModel(store, DRAFT_KEY), readModel(store, PUBLISHED_KEY), readPublication(store)]);
+  const [draftResult, publicationResult] = await Promise.allSettled([readModel(store, DRAFT_KEY), readPublication(store)]);
+  if (publicationResult.status === 'rejected') throw publicationResult.reason;
+  const publication = publicationResult.value;
+  const draft = draftResult.status === 'fulfilled' ? draftResult.value : null;
+  const published = publication.mode === 'netlify-blobs' ? publication.model : null;
   return {
-    draft: draft.exists ? draft.model : published.exists ? published.model : defaultModel(),
-    draftExists: draft.exists,
-    published: published.exists ? published.model : null,
+    draft: draft?.exists ? draft.model : published || defaultModel(),
+    draftExists: draft?.exists === true,
+    ...(draftResult.status === 'rejected' ? { draftUnavailable: true } : {}),
+    published,
     publication
   };
 }
 
 // One conditional write changes the active delivery mode and its public model
-// together. Historical published.json files never silently override GitHub.
+// together. An explicit control always wins; older installations without one
+// keep their existing Blob publication without a read-triggered migration.
 async function readPublication(store) {
   const entry = await readEntry(store, PUBLICATION_KEY);
-  if (!entry) return { mode: 'static-github', version: null, model: null };
+  if (!entry) {
+    const legacy = await readEntry(store, PUBLISHED_KEY);
+    if (!legacy) return { mode: 'static-github', version: null, model: null };
+    let model;
+    try { model = normalizeModel(legacy.value, true); }
+    catch { throw landingError('LANDING_STORAGE_INVALID', 503); }
+    return { mode: 'netlify-blobs', version: null, legacy: true, model };
+  }
   const value = entry.value;
   if (!plainObject(value) || !['static-github', 'netlify-blobs'].includes(value.mode)
     || typeof value.version !== 'string' || !/^[a-f0-9-]{36}$/i.test(value.version)) throw landingError('LANDING_STORAGE_INVALID', 503);
@@ -185,7 +197,7 @@ async function saveDraft(store, raw, adminId) {
     updatedAt: now,
     updatedBy: cleanText(adminId, 160) || null,
     publishedAt: input.publishedAt
-  });
+  }, true);
   const result = await store.set(DRAFT_KEY, JSON.stringify(next), {
     ...(current ? { onlyIfMatch: current.etag } : { onlyIfNew: true }),
     metadata: { revision: String(next.revision), updatedAt: now, published: 'false' }
@@ -222,7 +234,7 @@ async function writePublishedModel(store, input, adminId) {
       updatedAt: now,
       updatedBy: cleanText(adminId, 160) || null,
       publishedAt: now
-    });
+    }, true);
     const result = await store.set(PUBLISHED_KEY, JSON.stringify(next), {
       ...(current ? { onlyIfMatch: current.etag } : { onlyIfNew: true }),
       metadata: { revision: String(next.revision), updatedAt: now, published: 'true' }
@@ -359,6 +371,7 @@ function landingError(code, status) {
 module.exports = {
   DRAFT_KEY,
   MODEL_VERSION,
+  MAX_MODEL_BYTES: landingSections.MAX_MODEL_BYTES,
   PUBLISHED_KEY,
   PUBLICATION_KEY,
   SECTION_IDS,

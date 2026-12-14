@@ -63,40 +63,55 @@
     return accessToken;
   }
 
-  async function request(method, body, query, keepalive, isRetry = false) {
-    const authorization = await token(isRetry);
+  async function request(method, body, query, keepalive) {
     const controller = new AbortController();
-    const timer = root.setTimeout(() => controller.abort(), 12_000);
-    let response, payload = null;
+    let timer;
+    const deadline = new Promise((resolve, reject) => {
+      timer = root.setTimeout(() => {
+        controller.abort();
+        reject(Object.assign(new Error('PROGRESS_TIMEOUT'), { code: 'PROGRESS_TIMEOUT' }));
+      }, 12_000);
+    });
+    const operation = async () => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const authorization = await token(attempt > 0);
+        // A late session refresh must not send a write after its UI deadline.
+        if (controller.signal.aborted) throw new Error('PROGRESS_TIMEOUT');
+        const response = await fetch(`${PROGRESS_URL}${query || ''}`, {
+          method, signal: controller.signal,
+          credentials: 'same-origin',
+          cache: 'no-store',
+          keepalive: Boolean(keepalive),
+          headers: {
+            Accept: 'application/json',
+            Authorization: `Bearer ${authorization}`,
+            ...(body ? { 'Content-Type': 'application/json' } : {})
+          },
+          ...(body ? { body: JSON.stringify(body) } : {})
+        });
+        let payload = null;
+        try { payload = await response.json(); } catch (error) { if (controller.signal.aborted) throw error; }
+        if (controller.signal.aborted) throw new Error('PROGRESS_TIMEOUT');
+        if ((response.status === 401 || response.status === 403) && attempt === 0) {
+          accessToken = '';
+          continue;
+        }
+        if (!response.ok) {
+          const error = new Error(payload?.error || `PROGRESS_HTTP_${response.status}`);
+          error.code = payload?.error || 'PROGRESS_REQUEST_FAILED';
+          error.status = response.status;
+          throw error;
+        }
+        return payload;
+      }
+    };
     try {
-      response = await fetch(`${PROGRESS_URL}${query || ''}`, {
-        method, signal: controller.signal,
-        credentials: 'same-origin',
-        cache: 'no-store',
-        keepalive: Boolean(keepalive),
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${authorization}`,
-          ...(body ? { 'Content-Type': 'application/json' } : {})
-        },
-        ...(body ? { body: JSON.stringify(body) } : {})
-      });
-      try { payload = await response.json(); } catch (error) { if (controller.signal.aborted) throw error; }
+      // Includes authentication, the one allowed auth retry, fetch and body decoding.
+      return await Promise.race([operation(), deadline]);
     } catch (error) {
       if (controller.signal.aborted) throw Object.assign(new Error('PROGRESS_TIMEOUT'), { code: 'PROGRESS_TIMEOUT' });
       throw error;
     } finally { root.clearTimeout(timer); }
-    if ((response.status === 401 || response.status === 403) && !isRetry) {
-      accessToken = '';
-      return request(method, body, query, keepalive, true);
-    }
-    if (!response.ok) {
-      const error = new Error(payload?.error || `PROGRESS_HTTP_${response.status}`);
-      error.code = payload?.error || 'PROGRESS_REQUEST_FAILED';
-      error.status = response.status;
-      throw error;
-    }
-    return payload;
   }
 
   function load(options = {}) {

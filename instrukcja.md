@@ -367,7 +367,7 @@ Ustaw `GITHUB_CONTENT_TOKEN` oraz jedną zmienną `GITHUB_CONTENT_REPOSITORIES`:
 
 ```dotenv
 GITHUB_CONTENT_TOKEN=github_pat_TUTAJ_WKLEJ_TOKEN
-GITHUB_CONTENT_REPOSITORIES=[{"id":"glowne","label":"Materiały główne","repository":"TWOJ_LOGIN/pierwsze-repo","ref":"main","root":"","default":true},{"id":"organiczna","label":"Chemia organiczna","repository":"TWOJ_LOGIN/drugie-repo","ref":"main","root":""}]
+GITHUB_CONTENT_REPOSITORIES=[{"id":"glowne","label":"Materiały główne","repository":"TWOJ_LOGIN/pierwsze-repo","ref":"main","root":"","default":true,"lessonMedia":true},{"id":"organiczna","label":"Chemia organiczna","repository":"TWOJ_LOGIN/drugie-repo","ref":"main","root":""}]
 ```
 
 Zasady:
@@ -377,6 +377,7 @@ Zasady:
 - `label` jest nazwą widoczną w selektorze;
 - `repository` ma format `właściciel/repo`;
 - `default: true` ustaw przy jednym repo;
+- `lessonMedia: true` ustaw przy jednym wybranym kontenerze obrazów lekcji; to niezależny wybór od repozytorium domyślnego. Możesz go też zaznaczyć jako **Biblioteka obrazów lekcji** w **Studio → Biblioteki materiałów** lub kreatorze `.env`;
 - maksymalnie można skonfigurować 20 repozytoriów;
 - jeden token może obejmować kilka jawnie wybranych repo tego samego właściciela.
 - ustawienie `GITHUB_CONTENT_REPOSITORIES` zastępuje konfigurację pojedynczego repo z `GITHUB_CONTENT_REPOSITORY`, `GITHUB_CONTENT_REF` i `GITHUB_CONTENT_ROOT`.
@@ -438,11 +439,32 @@ W prezentacji kliknij **Obrazy prezentacji**. W egzaminie użyj **Obrazy egzamin
 
 Obsługiwane są PNG, JPG, WebP, GIF i bezpieczny SVG do 4 MB. Po wyrażeniu zgody miniatury rastrowych zdjęć powstają automatycznie i są zapisywane w podfolderze `photos/.thumbs/`; podczas pobierania dużego obrazu widać najpierw małą wersję. Usunięcie zdjęcia ze slajdu lub pytania nie kasuje pliku. Plik usuniesz osobno w bibliotece, po potwierdzeniu — razem z powiązaną miniaturą. Obraz z miniaturą pozostaje jedną kartą w bibliotece. Starsze zdjęcia bez miniatur działają: biblioteka pokazuje podgląd oryginału i przycisk **Utwórz miniaturę**, którym możesz dodać małą wersję bez ponownego wysyłania zdjęcia.
 
-**Domyślnie lekcje i quizy mają wspólną bibliotekę obrazów w każdym repozytorium.** Otwórz kafelek **Biblioteka obrazów** w Studio albo wybierz obraz w edytorze lekcji lub quizu. Domyślnie trafisz do tej samej biblioteki; zdjęcia są zapisywane w `assets/shared/`, a ich miniatury w `assets/shared/.thumbs/`. Wklejenie obrazu do pytania z maskami również korzysta ze wspólnej biblioteki. Nie wymaga to wcześniejszego zapisania ani publikacji materiału. Dotychczasowe obrazy z lokalnego folderu `photos` zapisanej lekcji lub quizu nadal znajdziesz w zakładce **W tym materiale**.
+**Przycisk „Obrazy lekcji” w kreatorze** otwiera folder tylko tej lekcji. Ustaw nazwę pliku i wybierz repozytorium. Dla `woda.md` zdjęcia zapiszą się w `lessons/woda/photos/` już przed publikacją. Możesz wgrać kilka plików i zamknąć okno bez zmiany slajdu. Aby dodać zdjęcie do wybranego slajdu, kliknij przy nim **Wstaw na slajd** z numerem slajdu. Aby podmienić obraz, zaznacz jego klocek i użyj **Biblioteka** w panelu właściwości. Zmiana nazwy pliku lekcji wskazuje inny folder dla nowych obrazów. Nie przenosi wcześniej dodanych plików.
 
-W ustawieniach lekcji możesz zmienić **Nowe obrazy lekcji** na **Folder tej lekcji**. Biblioteka wtedy otworzy lokalny folder powiązany z nazwą pliku lekcji. Wystarczy prawidłowa nazwa `.md` i wybrane repozytorium; samo otwarcie managera ani wysłanie zdjęcia nie publikuje lekcji. Wybór jest zapamiętywany na urządzeniu. Zmiana miejsca nie przenosi istniejących zdjęć ani nie zmienia ich referencji.
+Na karcie obrazu możesz sprawdzić, ile razy występuje w bieżącym szkicu i w zapisanym materiale. **Odłącz obraz** zostawia plik w bibliotece. Usunięcie go z biblioteki obejmuje też miniaturę. Przed usunięciem sprawdź miejsca użycia, także w innych materiałach korzystających z tego samego pliku.
+
+**Główny kafelek „Obrazy lekcji” otwiera wyłącznie przypisany kontener lekcji.** W **Studio → Biblioteki materiałów** zaznacz **Biblioteka obrazów lekcji** przy jednym istniejącym repozytorium i zapisz konfigurację. To przypisanie jest niezależne od ostatniego repozytorium wybranego w edytorze i od repozytorium domyślnego. Główna biblioteka korzysta z jego `root/assets/shared/`, a miniatury z `root/assets/shared/.thumbs/`. Przy braku przypisania pokaże odnośnik do ustawień; nie wyśle pliku do przypadkowego kontenera.
+
+Przypisanie jest częścią konfiguracji `GITHUB_CONTENT_REPOSITORIES` lub `GITEA_CONTENT_REPOSITORIES` jako opcjonalne `"lessonMedia":true`. Po zmianie konfiguracji wykonaj wdrożenie. Zdjęcia dodawane później przez bibliotekę nie wymagają kolejnych wdrożeń.
+
+Biblioteki otwierane wewnątrz quizów, fiszek, prezentacji i egzaminów zachowują własne repozytoria oraz foldery. Wklejanie do pytania z maskami korzysta z biblioteki repozytorium quizu. Dotychczasowe obrazy z lokalnego folderu `photos` lekcji lub quizu nadal znajdziesz w zakładce **W tym materiale**. Zmiana przypisania głównego kafelka nie przenosi plików ani nie zmienia odwołań w materiałach. Starsze obrazy, które faktycznie zapisano razem w jednym kontenerze, nadal pozostają jego zawartością — nie są automatycznie klasyfikowane po nazwach.
+
+W ustawieniach lekcji wybierz **Nowe obrazy lekcji** albo w klocku **Obraz** użyj pola **Zapisuj nowe zdjęcia w**. Oba pola zapamiętują ten sam wybór na urządzeniu.
+
+- **Folder tej lekcji** zapisuje zdjęcia w repozytorium lekcji. Wystarczy wybrać repozytorium i podać prawidłową nazwę pliku `.md`. Zdjęcia można wysłać już przy pierwszym szkicu, przed publikacją.
+- **Wspólna biblioteka obrazów** korzysta z kontenera przypisanego do obrazów lekcji. W starszej konfiguracji bez przypisania kreator korzysta z folderu wspólnego w repozytorium lekcji. Jeżeli przypisany kontener jest niedostępny, Studio wyświetla błąd.
+
+Zmiana miejsca zapisu nie przenosi dotychczasowych plików. Wysyłka zapisuje zdjęcie w bibliotece od razu. Uczeń zobaczy zmianę po publikacji lekcji.
 
 Przy dodawaniu zdjęć do wspólnej biblioteki Studio pyta o miniatury raz dla całej dodawanej partii. Możesz zapamiętać wybór na urządzeniu — będzie wspólny dla lekcji i quizów w tym repozytorium — albo zmienić go w polu **Miniatury nowych zdjęć**. **Anuluj dodawanie** nie wysyła żadnego zdjęcia. Przy zdjęciu bez miniatury kliknij **Utwórz miniaturę**; przycisk **Uzupełnij miniatury (liczba)** zrobi to dla wszystkich brakujących miniatur w bibliotece, także poza bieżącą stroną i wynikami wyszukiwania. Operację można zatrzymać, a później ponowić tylko brakujące pliki. SVG nie wymaga miniatury. Każdy obraz pozostaje pojedynczą kartą i po potwierdzeniu usuwa się razem ze swoją miniaturą. Usunięcie wspólnego pliku wpływa na wszystkie używające go lekcje i quizy.
+
+Pliki możesz przeciągnąć na całe otwarte okno biblioteki. Wyszukiwanie obejmuje całą bibliotekę, a wyniki są podzielone na strony po 24 obrazy; podglądy pobierają się w miarę przewijania. Kliknij zdjęcie, aby powiększyć podgląd; `Esc` go zamyka i przywraca fokus. **Zmień nazwę** zmienia opis widoczny w bibliotece, zachowując odwołania w materiałach. Po błędzie sieci wpisana nazwa pozostaje do ponownego zapisania. Błędy wczytywania biblioteki lub podglądu mają przycisk ponowienia.
+
+Podczas uzupełniania wielu miniatur każda karta otrzymuje status **Miniatura gotowa** od razu po potwierdzonym zapisie danego pliku. Zamknięcie biblioteki zatrzymuje kolejne pliki, ale rozpoczęty zapis może jeszcze się zakończyć. Jeżeli w tym czasie ponownie otworzysz tę samą bibliotekę, jej statusy odświeżą się po zakończeniu zapisu.
+
+**Stan miniatury nieznany** oznacza, że Studio nie mogło odczytać folderu miniatur. Kliknij **Odśwież** w bibliotece albo **Sprawdź ponownie miniatury** przy folderze zdjęć. Poczekaj na wynik przed ponownym uzupełnianiem. Zdjęcia z nieznanym stanem są pomijane. Gdy zabraknie potwierdzenia po wysłaniu pliku, Studio ponownie sprawdzi folder. Oryginału nie trzeba wysyłać drugi raz.
+
+W repozytorium miniatura zachowuje pełną nazwę zdjęcia z dopisanym rozszerzeniem `.webp`. Na przykład `photos/.thumbs/model.webp.webp` jest jedną miniaturą obrazu `photos/model.webp`. Dzięki temu zdjęcia `model.png` i `model.webp` mają osobne podglądy.
 
 Podgląd w bibliotece, lekcje, quizy i fiszki pokazują miniaturę do czasu wczytania i przygotowania pełnego zdjęcia. Dotyczy to zarówno widoku ucznia, jak i podglądów Studio, w tym pytań z maskami. Brak miniatury nie blokuje wyświetlenia oryginału; jeśli oryginału nie uda się pobrać, dostępna miniatura pozostaje widoczna. Obrazy przesłane do prywatnego repozytorium przez bibliotekę są pobierane przez chroniony endpoint platformy. Klocek **Obraz** pozwala też podać publiczny adres HTTPS; obrazy z zewnętrznych adresów są wczytywane bez miniatur z biblioteki.
 
@@ -725,6 +747,18 @@ Ikona biblioteki lekcji i Studio są przeznaczone wyłącznie dla administratora
 
 Obecne hasło jest ponownie sprawdzane przez Netlify Identity. ChemDisk nie zapisuje żadnego z wpisanych haseł. Jeśli obecne hasło jest nieprawidłowe albo nowe pola różnią się od siebie, formularz nie wykona zmiany.
 
+### 13.2. Szukanie materiałów i powtórki
+
+**Panel kursanta.** Wpisz fragment nazwy lub opisu w górnym polu **Szukaj**. Klawisz `/` przenosi do niego kursor. W sekcji **Materiały** możesz zawęzić wyniki do jednego rodzaju, np. lekcji. Na telefonie przesuń pasek filtrów w bok. **Wyczyść filtry** przywraca pełny kurs. Przycisk **Lista** przełącza między kafelkami i zwartym widokiem. Przeglądarka zapamiętuje ten wybór. Skróty do narzędzi znajdziesz pod `Ctrl+K` lub `⌘+K`.
+
+**Lekcje i prezentacje.** W otwartym materiale użyj `/`, pola w planie lekcji albo przycisku **Szukaj slajdu**. Na telefonie w planie lekcji wybierz **Szukaj**. Podaj numer kroku lub fragment treści. Możesz pominąć polskie znaki. Kliknij wynik, żeby otworzyć krok. W lekcji pasujący akapit zostanie na chwilę wyróżniony. W polu wyszukiwania `Enter` i `Shift+Enter` przechodzą między wynikami. `Esc` czyści wyszukiwanie. Wyszukiwarka obejmuje dostępne treści i opisy ilustracji. Tekst wewnątrz samego obrazu lub filmu pozostaje poza wyszukiwaniem.
+
+**Zakładki.** Kliknij ikonę zakładki w nagłówku materiału. Filtr **Zakładki** pokaże oznaczone kroki lub slajdy. Możesz dodatkowo wpisać hasło. Zakładki opublikowanego materiału są przypisane do konta w danej przeglądarce. Wyczyszczenie danych witryny je usuwa. W podglądzie oraz gdy zapis w przeglądarce jest niedostępny, zakładki działają do opuszczenia materiału.
+
+**Czytanie i powrót do zadań.** Przycisk **Aa** powiększa tekst akapitów, list i tabel w lekcji o zwykłym układzie. Na slajdach o stałym układzie przycisk jest ukryty. Niedokończona odpowiedź w zwykłym zadaniu pozostaje w pamięci otwartej lekcji po zmianie kroku. Przycisk **Wróć do pominiętego kroku** prowadzi do pierwszego dostępnego wcześniejszego kroku wymaganego do ukończenia lekcji. Po zakończeniu wybierz **Przejrzyj lekcję**, by wrócić do treści z zachowaniem postępu. **Zacznij od nowa** po potwierdzeniu resetuje postęp i zapisane odpowiedzi.
+
+**Fiszki.** Rozwiń **Szukaj w fiszkach** w trakcie nauki. Wyniki obejmują karty z wybranej puli lub zaznaczonego zestawu. Wpisz fragment tekstu, tag lub opis obrazu. `Enter` otwiera pierwszy wynik. Rozwijanie podglądu nie zmienia ocen ani kolejki powtórek. **Wróć do nauki** lub `Esc` zamyka wyniki. W menadżerze fiszek możesz przeszukiwać osobno pytania, odpowiedzi i tagi.
+
 ## 14. Role i długość dostępu
 
 | Rola | Znaczenie |
@@ -873,10 +907,33 @@ Studio jest dostępne tylko dla konta z rolą `admin`. Zawiera:
 4. **Prompt Builder**
 5. **Exam Builder**
 6. **Presentation Studio**
-7. skrót do wspólnego **Media Managera**
-8. skrót do **AI / Modele** w chronionym panelu administratora
+7. **Obrazy lekcji** — biblioteka przypisanego kontenera lekcji
+8. **Strona i wygląd** — strona główna, marka, obrazy strony i publikacja
+9. skrót do **AI / Modele** w chronionym panelu administratora
 
 Na stronie głównej Studio działa **Eksplorator treści**. Wybierz repozytorium i rozwiń folder **Lekcje**, **Egzaminy**, **Prezentacje**, **Quizy**, **Prompty** albo **Media wspólne**. Każdy materiał jest osobnym zwijanym folderem. Każda lista wyświetla maksymalnie 12 pozycji na stronie. Przyciski **Poprzednia strona** i **Następna strona** zastępują widoczne wiersze, dzięki czemu interfejs nie rozrasta się po długim przeglądaniu. **Odśwież listę** ponawia odczyt bez przeładowania edytora. Tak samo działają biblioteki plików w Dashboard Builderze, Lesson Builderze, Prompt Builderze, Quiz Builderze, Exam Builderze, Presentation Studio oraz obrazy w Media Managerze. Wpisanie nowego wyszukiwania lub zmiana repozytorium wraca do pierwszych 12 wyników. Po otwarciu materiału zobaczysz definicję oraz folder `photos`; zdjęcia są pobierane dopiero w tej chwili. Kliknij **Otwórz**, aby wczytać plik do odpowiedniego Buildera. **Duplikuj** poprosi o nową nazwę i skopiuje definicję razem z lokalnym `photos`; media wspólne pozostaną współdzielonymi referencjami. Quiz otwiera się bezpośrednio w aktywnym Quiz Builderze.
+
+### Edytor prezentacji
+
+Najczęściej używane elementy — nagłówek, tekst, obraz i quiz — dodasz z paska nad slajdem. **Kształty** zawierają prostokąt, koło, linię i strzałkę, a **Więcej** tabelę, wzór, ikonę, przycisk, kod i osadzony materiał. W menu **Plik** znajdziesz nową prezentację, eksport PDF i tryb **Większy slajd**. Podgląd, obrazy, zapis i publikacja pozostają na górnym pasku.
+
+Formatowanie pojawia się po zaznaczeniu elementu: tekst ma czcionkę, rozmiar, styl, kolor i wyrównanie, a kształt wypełnienie i obramowanie. Menu **Format** zawiera dodatkowe style i indeksy, a **Ułóż** grupowanie, kolejność warstw, wyśrodkowanie, duplikowanie i usunięcie. `Esc` zamyka menu i przywraca fokus jego przyciskowi. Menu mieszczą się w obszarze edytora, także na telefonie.
+
+Po lewej są większe miniatury z numerami i nazwami slajdów. Zapisane prezentacje można rozwinąć nad listą; na telefonie miniatury przewijają się poziomo. Panel po prawej pokazuje podstawowe ustawienia zaznaczenia. **Pozycja, animacja i warstwy**, dodatkowa typografia oraz **Ustawienia prezentacji** są zwijane. Gdy nic nie jest zaznaczone, najpierw zobaczysz nazwę i tło slajdu. Powiększenie, pozycja w prezentacji i komunikat zapisu znajdują się pod obszarem slajdu, obok zwijanych notatek prezentera.
+
+Wpisz numer slajdu albo fragment tytułu lub treści nad miniaturami. Enter przechodzi do następnego wyniku. Na telefonie **Zwiń** ukrywa listę i daje więcej miejsca na slajd. W odtwarzaczu tę samą wyszukiwarkę znajdziesz pod przyciskiem **Lista slajdów**.
+
+#### Pytania ucznia do AI w prezentacji
+
+1. Wybierz slajd, otwórz **Pomoc AI** i zaznacz **Pozwól uczniom zadawać pytania AI**. Domyślnie pomoc jest wyłączona, także w starszych prezentacjach.
+2. Ustaw domyślny zakres. **Bieżący slajd** przekazuje jego treść. **Cała prezentacja** uwzględnia też pozostałe dostępne slajdy. **Tylko kontekst autora** korzysta wyłącznie ze wskazówek i rozmowy.
+3. Dodaj wskazówki wspólne i opcjonalnie wskazówki dla wybranego slajdu. Każde pole mieści 16 000 znaków. Oba pola to materiał dla modelu, który może pojawić się w odpowiedzi. Nie wpisuj tam poufnych danych ani klucza.
+4. Wybierz **Jak w prezentacji** lub zmień zakres na tym slajdzie. Slajdy z opcjami **Wyłącz na tym slajdzie** i **Tylko kontekst autora** są pomijane przy pytaniach o całą prezentację z innych slajdów. Wskazówki przypisane do slajdu są dołączane tylko do pytań na nim.
+5. Rozwiń **Sprawdź, co otrzyma AI**, kliknij **Zastosuj** i sprawdź **Podgląd**. Administrator może przetestować także lokalny szkic. Zapisz zmiany w bibliotece i opublikuj materiał dla uczniów.
+
+Kontekst obejmuje tekst, wzory, tabele, kod, opisy ALT ilustracji, polecenia i warianty wyboru. Model nie otrzymuje plików zdjęć, notatek prezentera, oznaczeń poprawności, kluczy ani omówień quizów. W limicie 80 000 znaków pierwszeństwo ma pełny bieżący slajd wraz ze wskazówkami. Potem dołączane są najbliższe całe slajdy. Jeśli część się nie zmieści, w podglądzie kontekstu i przy odpowiedzi zobaczysz informację o pominięciu.
+
+W odtwarzaczu kliknij **Zapytaj AI**. Podpowiedzi wstawiają tekst do edycji. Wyślij go przyciskiem lub skrótem Ctrl/Cmd + Enter. Możesz przerwać oczekiwanie i wyczyścić rozmowę. Każdy slajd ma oddzielną rozmowę. Odtwarzacz przechowuje w pamięci rozmowy z maksymalnie sześciu ostatnio otwieranych paneli pomocy, a do modelu wysyła trzy ostatnie pary pytań i odpowiedzi z bieżącego slajdu. Zmiana slajdu przerywa oczekiwanie. Rozmowa nie wpływa na wynik. Funkcja korzysta z konfiguracji i limitów modułu czatu.
 
 ### Quiz Builder
 
@@ -889,11 +946,40 @@ Na stronie głównej Studio działa **Eksplorator treści**. Wybierz repozytoriu
 
 Treść odpowiedzi wpisujesz bezpośrednio w pola przy pytaniu. Zaznaczenie obok pola oznacza poprawny wariant. Quiz obsługuje do 12 wariantów, a pytanie ćwiczeniowe w puli fiszek do 6. Podgląd zwykłego quizu pokazuje po 6 pytań; przechodzenie między stronami i odświeżanie podglądu zachowuje wpisane odpowiedzi. **Podgląd** przy pytaniu przechodzi od razu do właściwej strony. Stan **Niezapisane zmiany** pozostaje widoczny do zapisu; edycja podczas zapisu wymaga kolejnego zapisu.
 
-**Fiszki i miniatury.** Kliknij **Nowa pula fiszek**, wybierz kurs i uzupełnij przód oraz tył. Każda strona może zawierać tekst i do 8 obrazów. Zdjęcia możesz wkleić do pola, przeciągnąć na odpowiednią stronę, wybrać jako pliki lub pobrać ze wspólnej biblioteki lekcji i quizów. Przy dodawaniu plików pojawia się wybór tworzenia miniatur, z możliwością zapamiętania decyzji. Obraz bez miniatury nadal działa; brakujące miniatury utworzysz w Media Managerze. Uczeń, menadżer fiszek i podgląd pokazują miniaturę, a następnie pełne zdjęcie. Zdjęcia fiszek są ładowane blisko widoku, najwyżej trzy naraz. Przy błędzie dostępne jest ponowienie. Odkrywanie odpowiedzi ponownie zachowuje już wczytane obrazy.
+W menu **Plik** założysz nowy quiz lub pulę, zaimportujesz CSV i usuniesz materiał. **Znajdź pytanie** lub **Znajdź kartę** przenosi do wyszukiwarki. Możesz wpisać numer albo fragment treści lub odpowiedzi. Enter otwiera kolejny wynik.
 
-**Pomoc AI przy fiszce.** Zaznacz **Pozwól uczniowi pytać AI o tę fiszkę** i zapisz materiał. Domyślnie opcja jest wyłączona, również dla starszych fiszek. Uczeń rozwija **Zapytaj AI o tę fiszkę** i wpisuje pytanie bez opuszczania karty; może też dopytywać. Serwer za każdym razem sprawdza aktualną zgodę autora i dostęp do materiału. AI otrzymuje zapisany przód, tył, wyjaśnienie, tytuł, opis, tagi i ilustracje, również wskazane w Markdown. Do ilustracji używane są miniatury lub oryginały, gdy miniatur nie ma; przy niedostępnym/niewspieranym obrazie otrzymuje opis ALT i informację, że nie widzi obrazu. Żądanie ma limit 24 ilustracji i 8 MiB danych obrazów. Rozmowa korzysta z konfiguracji i limitów modułu **Czat**, uruchamia się wyłącznie po wysłaniu pytania i nie zmienia ocen ani terminów powtórek. W lokalnym podglądzie Studio widoczna jest informacja o funkcji; rozmowę przetestujesz po zapisaniu w **podglądzie ucznia**. Niezapisane zmiany blokują ten link, aby nie otwierać starszej wersji fiszki.
+W quizie licznik pokazuje liczbę udzielonych odpowiedzi. Przycisk obok prowadzi najpierw do wymaganych pytań bez odpowiedzi, potem do pozostałych i na końcu do sprawdzania. Wpisywanie pytania do AI nie zmienia licznika.
+
+W menadżerze fiszek filtr **Z pomocą AI** pokazuje karty z włączoną pomocą. Możesz sortować według terminu powtórki, tytułu i liczby prób. **Zaznacz stronę** obejmuje widoczne karty. **Wyczyść filtry** przywraca kolejność autora i zachowuje zaznaczenie. W trakcie nauki **Więcej** zawiera tasowanie, odświeżanie kolejki, test ABCD i przejście do menadżera.
+
+**Fiszki i miniatury.** Kliknij **Plik → Nowa pula fiszek**, wybierz kurs i uzupełnij przód oraz tył. Każda strona może zawierać tekst i do 8 obrazów. Zdjęcia możesz wkleić do pola, przeciągnąć na odpowiednią stronę, wybrać jako pliki lub pobrać ze wspólnej biblioteki lekcji i quizów. Przy dodawaniu plików pojawia się wybór tworzenia miniatur, z możliwością zapamiętania decyzji. Obraz bez miniatury nadal działa; brakujące miniatury utworzysz w Media Managerze. Uczeń, menadżer fiszek i podgląd pokazują miniaturę, a następnie pełne zdjęcie. Zdjęcia fiszek są ładowane blisko widoku, najwyżej trzy naraz. Przy błędzie dostępne jest ponowienie. Odkrywanie odpowiedzi ponownie zachowuje już wczytane obrazy.
+
+**Pomoc AI przy pytaniu lub fiszce.** W ustawieniach danego pytania rozwiń **Pomoc AI** i zaznacz **Pozwól uczniowi zadawać pytania AI**. Opcja jest domyślnie wyłączona. Działa dla wszystkich typów: jedna/wiele odpowiedzi, prawda/fałsz, tekst, pytanie otwarte, fiszka i obraz z maskami.
+
+- **Własny kontekst dla AI**: do 16 000 znaków objaśnień i dodatkowego materiału. To osobne pole od klucza i instrukcji oceniania.
+- **Dołącz treść bieżącego pytania / przód i tył fiszki**: zaznaczone dołącza automatyczny kontekst do własnych notatek. Odznaczone pozostawia notatki autora i rozmowę. Możesz więc użyć samej bieżącej treści, samych notatek albo obu źródeł; odznaczone dołączanie treści i puste pole własnego kontekstu dają rozmowę ogólną.
+- Zapisz materiał, aby ustawienia obowiązywały u ucznia. Pole własnego kontekstu nie jest wyświetlane jako treść pytania ani zwracane w publicznej definicji, ale otrzymuje je model AI.
+
+Uczeń rozwija **Zapytaj AI o to pytanie / tę fiszkę** i wpisuje wiadomość bez opuszczania karty; może dopytywać. Serwer przy każdym pytaniu sprawdza aktualny zapis, zgodę autora i dostęp. Fiszka dołącza pełny przód, tył, wyjaśnienie i ilustracje; zwykłe pytanie polecenie, opcje i ilustracje, bez oznaczeń poprawności i prywatnego klucza. Dla obrazu z maskami przekazywane są polecenie i ALT, bez niezasłoniętego oryginału i odpowiedzi masek. Niedostępne ilustracje są jawnie opisane; do 24 obrazów i 8 MiB. Rozmowa korzysta z konfiguracji i limitów **Czatu**, zaczyna się dopiero po wysłaniu pytania i nie zmienia ocen ani terminów powtórek. W lokalnym podglądzie Studio widoczna jest informacja o funkcji; rozmowę przetestujesz po zapisaniu w **podglądzie ucznia**. Niezapisane zmiany blokują ten link, aby nie otwierać starszej wersji.
 
 **Menadżer fiszek** pokazuje po 12 pul i 25 kart na stronie. Rozwinięcie karty pobiera jej obrazy; przeglądanie, wyszukiwanie i pytanie do AI nie zapisują samooceny. Nauka i ocenianie trudności działają w sesji otwartej przyciskiem **Ucz się**.
+
+W menadżerze wybór puli można zwinąć na telefonie. **Ustawienia sesji** zawierają limit i kolejność, a reset jest w osobnej sekcji zarządzania postępem. Zaznaczanie kart oraz zmiana limitu lub kolejności zachowują rozwiniętą kartę i wpisane pytanie AI. Wyszukiwanie rozpoznaje także zapis bez polskich znaków. W Studio przód i tył mają oddzielne pola, narzędzia zdjęć i zwijane formatowanie; dodatkowy opis oraz zgoda na pomoc AI są w osobnych sekcjach.
+
+**Algorytm powtórek.** Otwórz pulę w **Studio → Quiz**, rozwiń **Algorytm powtórek** w ustawieniach materiału i dostosuj parametry:
+
+| Parametr | Zakres | Standardowo |
+| --- | --- | --- |
+| Powtórz — odstęp po zapomnieniu | 1–60 min | 1 min |
+| Trudna — minimalny odstęp | 10–720 min | 240 min |
+| Dobra — minimalny odstęp | 1–30 dni | 1 dzień |
+| Łatwa — minimalny odstęp | 1–90 dni | 3 dni |
+| Tempo wydłużania odstępów | 0,5–2 | 1 |
+| Maksymalny odstęp | 30–3650 dni | 365 dni |
+
+Tabela pod polami pokazuje kolejne terminy dla nowej karty oraz karty z poprzednim odstępem 10 dni. Minimalne odstępy muszą rosnąć w kolejności ocen; limit dni musi pomieścić odstęp „Łatwa”. „Trudna” ma również limit 2 dni. Zapisz pulę, aby zastosować ustawienia. Nowa konfiguracja obowiązuje przy kolejnej ocenie — nie kasuje postępów ani nie zmienia od razu istniejących terminów. **Przywróć ustawienia standardowe** resetuje parametry algorytmu, zachowując postęp uczniów. Puste lub błędne pole blokuje zapis; szkic puli i karty pozostają do poprawienia. Ctrl/Cmd+S uwzględnia liczbę wpisaną bez opuszczania pola.
+
+**AI i odpowiedzi quizowe.** Pytania wyboru/ABCD i akceptowane odpowiedzi tekstowe są sprawdzane według zapisanego klucza. Ocenianie otwartego pytania w trybie AI otrzymuje zapisane pytanie, odpowiedź ucznia, klucz, kryteria, ALT obrazka i dodatkowe wyjaśnienie autora. Browser nie może podmienić klucza w żądaniu. Pomoc AI ma zakres wybrany przez autora; przy włączonym dołączaniu fiszki otrzymuje zapis obu stron i ilustracji; ten sam obraz użyty kilkukrotnie jest wysyłany raz z zachowaniem opisów. Zmiana karty anuluje oczekiwanie na odpowiedź AI, również podczas odnawiania sesji.
 
 Quiz jest zapisywany jako strukturalny JSON, bez dowolnego HTML. Przeglądarka i backend walidują typy pytań, stabilne identyfikatory, punktację oraz referencje mediów. Zapis do GitHuba jest wykonywany dopiero po kliknięciu jednej z dwóch jawnych akcji.
 
@@ -976,7 +1062,7 @@ Każdą kartę dodaje się tak samo:
 6. Obraz wybierz w Media Managerze. Możesz użyć lokalnego `photos/` albo `assets/shared/`; nie wpisuj ręcznie ścieżki GitHub.
 7. Dla obrazu możesz włączyć **Tryb Przytnij** i przeciągnąć widoczny fragment niezależnie od rozmiaru ramki. Narożniki domyślnie zachowują proporcje; przełącznik w panelu pozwala to wyłączyć.
 8. Ustaw tło jako kolor, gradient, obraz albo motyw i zdecyduj, czy zastosować je tylko do bieżącego slajdu, czy do wszystkich.
-9. Dodaj notatki prowadzącego, sprawdź podgląd i kliknij **Zapisz draft**. Gdy materiał jest gotowy dla uczniów, kliknij **Opublikuj**.
+9. Dodaj notatki prowadzącego, sprawdź podgląd i kliknij **Zapisz szkic**. Gdy materiał jest gotowy dla uczniów, kliknij **Opublikuj**.
 10. W Dashboard Builderze dodaj kartę **Prezentacja ChemDisk**, wybierz repozytorium i prezentację, a następnie opublikuj dashboard.
 
 Uczeń otwiera wspólny odtwarzacz ChemDisk. Postęp korzysta ze stabilnych `slideId`, więc sama zmiana kolejności slajdów nie kasuje odwiedzin. Draft jest dostępny tylko w podglądzie administratora; zwykły kursant widzi wyłącznie wersję opublikowaną.
@@ -1165,10 +1251,20 @@ Karta przechowuje tylko stabilne `repositoryId` i `examId`. Nie kopiuje pytań a
 
 ## 20. Lesson Builder — tworzenie lekcji
 
+**Pytania wyboru i ABCD:** po dodaniu zadania wpisuj pytanie oraz odpowiedzi bezpośrednio na jego karcie w widoku **Treść**. Litery A, B, C… służą do oznaczenia jednej poprawnej odpowiedzi. Każde pole obsługuje kilka wierszy i dopasowuje wysokość; zaznaczanie tekstu nie przeciąga slajdu. Strzałki przy odpowiedzi zmieniają jej kolejność, przenosząc wraz z nią klucz. **ABCD** ma cztery warianty, **Wybór** od dwóch do ośmiu; zmianę typu ustawisz na karcie. Przejście z ponad czterech wariantów do ABCD wymaga zgody na usunięcie nadmiaru. **Wklej gotową listę odpowiedzi** pozwala wstawić po jednym wariancie w wierszu. Puste dodane pole pozostaje w szkicu, a publikacja wymaga jego uzupełnienia. Ustawienia podpowiedzi i komunikatów są zwijane w inspektorze. Cofanie/ponawianie aktualizuje również tekst widocznych pól.
+
+Na telefonie i tablecie (do 1180 px) kreator pokazuje jeden panel naraz: **Treść**, **Dodaj element**, **Ustawienia** albo **Podgląd**. Po dodaniu elementu otwierają się jego ustawienia. Przełączanie paneli zachowuje wpisaną treść. Na komputerze nadal można korzystać z trzech paneli oraz zmieniać szerokość ustawień.
+
+Nad slajdami są skróty dodawania tekstu, obrazu, pytania wyboru i pytania otwartego. Pozostałe elementy znajdziesz w wyszukiwanej bibliotece. **Ustawienia zdjęć i nawigacji** rozwija ustawienia biblioteki zdjęć i nawigacji; import, kod, kopiowanie, pobieranie oraz usuwanie są w menu **Plik**. Szkic zapisuje się na urządzeniu, a **Opublikuj** udostępnia zmiany w repozytorium i kursie.
+
+Po dodaniu **Pytania otwartego** kreator proponuje omówienie. **Utwórz slajd z omówieniem** dodaje powiązany slajd bezpośrednio za pytaniem, z miejscem na wzorcową odpowiedź i opcjonalne kryteria AI. **Później** pozostawia samo pytanie; przycisk utworzenia omówienia jest nadal dostępny w ustawieniach. Samo utworzenie omówienia nie uruchamia AI.
+
+U ucznia niezapisany tekst jest szkicem w bieżącej karcie przeglądarki. **Zapisz odpowiedź** (także Ctrl/Cmd+Enter) zatwierdza tekst i synchronizuje go z kontem, jeśli śledzenie postępu jest włączone. Błąd daje **Ponów zapis** bez ponownego wpisywania; zmiany wpisane podczas zapisu pozostają szkicem. Stan wyraźnie odróżnia zapis lokalny od zapisu na koncie. W omówieniu **Sprawdź odpowiedź z AI** uruchamia analizę z możliwością przerwania i limitem oczekiwania 45 s. Zmiana odpowiedzi lub slajdu anuluje oczekiwanie; spóźniona analiza nie zastępuje nowej. Jeżeli nie uda się zapisać samej analizy, **Ponów zapis analizy** synchronizuje wynik bez kolejnego wywołania AI.
+
 ### 20.1. Nowa lekcja
 
 1. Otwórz **Studio treści → Lekcja**.
-2. Kliknij **Nowa lekcja**.
+2. Kliknij **Plik → Nowa lekcja**.
 3. Wpisz nazwę pliku kończącą się `.md`, np. `stechiometria-1.md`.
 4. Wpisz tytuł lekcji.
 5. Edytuj pierwszy slajd.
@@ -1177,7 +1273,7 @@ Karta przechowuje tylko stabilne `repositoryId` i `examId`. Nie kopiuje pytań a
 8. Klikaj klocki i edytuj ich ustawienia po prawej.
 9. Sprawdź podgląd po prawej i pełny podgląd w nowym oknie.
 10. Wybierz repozytorium.
-11. Kliknij **Utwórz plik w GitHubie**.
+11. Kliknij **Opublikuj**.
 
 Jeżeli w GitHubie istnieje pusty plik `.md`, builder wczyta go jako startową lekcję gotową do edycji.
 
@@ -1187,7 +1283,7 @@ Jeżeli w GitHubie istnieje pusty plik `.md`, builder wczyta go jako startową l
 2. Wyszukaj lekcję.
 3. Kliknij plik.
 4. Edytuj.
-5. Kliknij **Zapisz zmiany w GitHubie**.
+5. Kliknij **Opublikuj zmiany**.
 
 Każdy zapis tworzy commit. Builder używa wersji SHA i nie nadpisuje po cichu nowszej zmiany wykonanej przez inną osobę.
 
@@ -1266,11 +1362,15 @@ W treści można używać:
 
 ### Obraz z URL
 
-Wklej publiczny adres HTTPS i wpisz opis ALT. Plik nie jest kopiowany do repo lekcji.
+W pustym klocku **Obraz** rozwiń **Obraz z adresu HTTPS**, wklej publiczny adres i wpisz opis ALT. Plik pozostaje na zewnętrznym serwerze.
 
 ### Obraz z Media Managera
 
-Wybierz obraz lokalny lekcji albo plik wspólny. Media Manager obsługuje wybór z dysku, przeciąganie plików i wklejanie obrazu przez `Ctrl+V`/`Cmd+V`. Lokalny upload trafia do `lessons/<nazwa-lekcji>/photos/`, a lekcja zapisuje tylko stabilną referencję `photos/...`, ALT, szerokość i wyrównanie. W układzie automatycznym zaznaczony obraz ma uchwyt szerokości w prawym dolnym rogu. W układzie swobodnym cały obraz można przesuwać i skalować w obu osiach tak samo jak pozostałe klocki. Historia i lokalny autosave są aktualizowane po puszczeniu uchwytu.
+1. Kliknij **Obraz** nad slajdem. W panelu właściwości wybierz miejsce zapisu i kliknij **Wgraj zdjęcie**. Przycisk **Biblioteka** pozwala wstawić istniejący plik lub wgrać kilka zdjęć naraz.
+2. Możesz też przeciągnąć plik bezpośrednio na slajd, aby dodać nowy klocek. Aby podmienić zdjęcie w wybranym klocku, przeciągnij je na pole zdjęcia w panelu, wklej przez `Ctrl+V` lub `Cmd+V` poza polem tekstowym albo wybierz **Zastąp plikiem**.
+3. Zdecyduj, czy utworzyć miniaturę. Jeśli wcześniej zapamiętano wybór, możesz go zmienić w bibliotece. Sprawdź podgląd zdjęcia i uzupełnij **Opis alternatywny ALT**. **Odłącz obraz** odłącza obraz i zachowuje plik w bibliotece.
+
+Lokalne pliki trafiają do `lessons/<nazwa-lekcji>/photos/`. Lekcja zapamiętuje odwołanie do zdjęcia, jego repozytorium, folder źródłowy, ALT, szerokość i wyrównanie. W układzie automatycznym zaznaczony obraz ma uchwyt szerokości w prawym dolnym rogu. W układzie swobodnym cały obraz można przesuwać i skalować w obu osiach. Historia i lokalny zapis aktualizują się po puszczeniu uchwytu.
 
 ### Lista
 
@@ -1413,8 +1513,8 @@ Uczeń otwiera istniejący formularz ChemDisk. Imię i e-mail są uzupełniane z
 Ten klocek daje uczniowi estetyczny przycisk **Zapytaj AI**. Po kliknięciu:
 
 1. otwiera się istniejący moduł ChemDisk AI w nowej karcie;
-2. treść bieżącego slajdu jest jednorazowo przekazywana jako kontekst;
-3. nad czatem pojawia się informacja, że AI użyje tego kontekstu przy pierwszym pytaniu;
+2. treść bieżącego slajdu jest przekazywana do nowej karty jako kontekst;
+3. AI otrzymuje ten kontekst przy każdym pytaniu w rozpoczętej rozmowie, również po błędzie lub skróceniu historii;
 4. uczeń wpisuje własne pytanie, a w samej rozmowie widzi tylko swoją wiadomość.
 
 W prawym panelu ustaw tytuł, opis i napis przycisku. Pola repozytorium oraz promptu są opcjonalne:
@@ -1424,7 +1524,11 @@ W prawym panelu ustaw tytuł, opis i napis przycisku. Pola repozytorium oraz pro
 - plik `.json` przypisuje jedną instrukcję;
 - przy pliku `.txt` podaj również numer punktu.
 
-Klocek wymaga działającego czatu i zmiennej `GEMINI_API_KEY`. Kontekst nie trafia do pliku lekcji ani adresu URL. Przeglądarka zapisuje go lokalnie pod losowym identyfikatorem, czat odczytuje go tylko raz, a wpis starszy niż 10 minut jest odrzucany.
+Kontekst ma osobny limit **48 000 znaków** i obejmuje tekst aktywnego slajdu, akapity, wzory, ALT ilustracji, fiszki, zadanie i bieżącą próbę ucznia, zgodnie z zaznaczeniami autora. Ukryte klucze i kryteria z omówień są pomijane w zwykłej pomocy. W **Dodatkowym kontekście autora dla AI** można wpisać do **16 000 znaków**, np. treść i opis osadzonej prezentacji Google. AI otrzymuje tytuły zewnętrznych materiałów, bez odczytywania ich iframe; ilustracje lekcji są opisywane przez ALT. Osobny odtwarzacz prezentacji nie ma przycisku rozmowy AI — powyższe ustawienia dotyczą klocka AI w lekcji.
+
+W inspektorze osobno zaznacz **Dołącz widoczną treść slajdu…** oraz **Dołącz zadanie, warianty odpowiedzi i bieżącą próbę ucznia**. Własny kontekst jest niezależny od obu przełączników. Sekcja **Sprawdź kontekst przekazywany do AI** pokazuje finalny tekst i liczbę znaków; po wpisaniu próbnej odpowiedzi użyj **Odśwież podgląd kontekstu**. Dwa wyłączone zakresy i puste notatki oznaczają jawnie rozmowę ogólną.
+
+Klocek wymaga działającej konfiguracji dostawcy dla modułu Czat. Tekst kontekstu nie trafia do adresu URL — jest w nim tylko losowy identyfikator rozmowy. Wpis przekazania między kartami wygasa po 10 minutach; po poprawnym odczycie czat przechowuje kontekst w pamięci bieżącej karty do 12 godzin, również po odświeżeniu. Nowy czat ogólny go nie dziedziczy. Wskaźnik przy polu wiadomości pokazuje dołączony slajd. Nieudany zapis/odczyt nie otwiera ani nie wysyła rozmowy bez materiału: pojawia się komunikat i ponowienie; uczeń może świadomie wybrać czat ogólny. Ocenianie odpowiedzi otwartej korzysta z osobnych pól: pytania, kontekstu powiązanego slajdu (do 48 000 znaków), odpowiedzi ucznia, klucza (do 10 000 znaków) i kryteriów autora.
 
 ### Tablica interaktywna
 
@@ -1525,7 +1629,7 @@ Odtwarzacz:
 - ma domyślnie włączony przełącznik **Nauka po kolei**, który wymaga rozwiązania zadania przed przejściem dalej;
 - po wyłączeniu **Nauki po kolei** pozwala przejść do dowolnego dalszego slajdu, pominąć trudne zadanie i wrócić do niego później;
 - pamięta postęp w danej karcie przeglądarki;
-- pozwala użyć **Resetuj postęp** pod planem lekcji, potwierdzić operację i zacząć bieżącą lekcję od początku;
+- pozwala rozwinąć **Tryb nauki i postęp** i użyć **Resetuj postęp**, potwierdzić operację i zacząć bieżącą lekcję od początku;
 - umożliwia powtórzenie lekcji;
 - pokazuje bibliotekę plików wyłącznie administratorowi.
 
@@ -1535,12 +1639,14 @@ Odpowiedzi są zawarte w pliku pobieranym przez przeglądarkę. Lekcja służy d
 
 ### 24.1. Prompt JSON
 
-1. Otwórz **Studio treści → Prompt AI**.
+1. Otwórz **Studio → Instrukcje AI**. Przycisk **Nowa instrukcja** tworzy pusty plik.
 2. Wybierz format **JSON — jedna instrukcja**.
 3. Nadaj nazwę kończącą się `.json`.
 4. Wpisz instrukcję dla asystenta.
 5. Sprawdź walidację.
 6. Kliknij **Zapisz w bibliotece** (także `Ctrl+S` / `Cmd+S`) albo pobierz plik ręcznie. Edytor zachowuje wersję pliku i jego repozytorium po odświeżeniu karty. Jeśli plik zmienił ktoś inny, pokazuje konflikt zamiast nadpisywać zmianę.
+
+Nad treścią widzisz stan **Szkic na tym urządzeniu**, **Niezapisane zmiany** lub **Zapisano w bibliotece**. Licznik znaków pomaga pilnować limitu 10 000. Bibliotekę i podgląd kodu można zwinąć; stan zapisu i walidacja nadal są widoczne przy edytowanej treści. **Więcej → Kod źródłowy** pozwala wkleić gotowy JSON/TXT także do pustej instrukcji.
 
 Wynik ma postać:
 
@@ -1552,11 +1658,13 @@ Wynik ma postać:
 
 ### 24.2. Prompt TXT z kilkoma punktami
 
-1. Wybierz format **TXT — numerowane punkty**.
+1. Wybierz format **TXT — warianty instrukcji**.
 2. Nadaj nazwę kończącą się `.txt`.
 3. Dodawaj punkty.
 4. Każdy punkt może być niezależną instrukcją dla innej karty czatu.
 5. Zapisz.
+
+Możesz dodać do 100 punktów, zmieniać ich kolejność, duplikować i usuwać je przyciskami na karcie. Każdy punkt ma własny numer i licznik znaków. Zmiana TXT na JSON łączy bieżącą treść punktów w jedną instrukcję po potwierdzeniu; zmiana JSON na TXT tworzy z niej jeden punkt. Działa cofanie i ponawianie zmian. Import nie obcina punktów ani treści po przekroczeniu limitu — zgłasza błąd. Nazwę importowanego pliku zawierającą spacje lub polskie znaki zastępuje bezpieczna nazwa `nowy-prompt`, z zachowaniem formatu pliku.
 
 Plik wygląda tak:
 
@@ -1584,8 +1692,8 @@ Czat potwierdza **serwer wczytał instrukcję do odpowiedzi** dopiero po potwier
 - edycja kodu źródłowego;
 - kopiowanie;
 - pobranie;
-- utworzenie i aktualizacja pliku na GitHubie;
-- usunięcie z GitHuba.
+- utworzenie i aktualizacja pliku w wybranym repozytorium;
+- usunięcie z repozytorium.
 
 Prompt Builder nie wysyła treści do Gemini. Tylko przygotowuje i waliduje pliki.
 
@@ -1830,7 +1938,7 @@ Nie kopiuj sekretów do zwykłego dokumentu udostępnionego wielu osobom.
 
 ### Nie mogę utworzyć nowej lekcji
 
-- kliknij **Nowa lekcja**;
+- kliknij **Plik → Nowa lekcja**;
 - podaj nazwę kończącą się `.md`;
 - wybierz skonfigurowane repo;
 - upewnij się, że token ma zapis;
@@ -1988,32 +2096,40 @@ exams/
 
 1. Zaloguj się jako administrator i otwórz **Studio treści → Egzamin**.
 2. Wybierz repozytorium treści.
-3. Kliknij **Nowy**.
+3. Kliknij **Plik → Nowy egzamin**.
 4. W **Informacje** wpisz trwały identyfikator małymi literami, nazwę, opis, instrukcję, komunikaty i próg zaliczenia.
 5. Dodaj pytania w zakładce **Pytania** albo utwórz je w **Banku pytań** i dołącz do egzaminu.
 6. Przejdź kolejno przez zakładki wyświetlania, nawigacji, czasu, losowania, punktacji, prób, dostępu, bezpieczeństwa i wyników.
-7. Kliknij **Zapisz draft** i sprawdź **Podgląd ucznia**.
+7. Kliknij **Zapisz szkic** i sprawdź **Podgląd ucznia**.
 8. Gdy konfiguracja jest gotowa, kliknij **Opublikuj**.
 
-Draft jest zapisany w GitHubie, ale zwykły kursant go nie otworzy. Podgląd administratora używa izolowanej próby: nie zużywa limitu, nie trafia do raportów i nie zmienia postępu.
+Szkic jest zapisany w repozytorium treści, ale zwykły kursant go nie otworzy. Podgląd administratora używa izolowanej próby: nie zużywa limitu, nie trafia do raportów i nie zmienia postępu.
 
 ### 35.3. Pytania i bank
 
-Obsługiwane są: jedna odpowiedź, wiele odpowiedzi, prawda/fałsz, krótki tekst, liczba, dopasowywanie, kolejność i uzupełnianie luk. Każde pytanie ma stabilne `questionId`. Nie zmieniaj go po użyciu pytania, jeżeli chcesz zachować czytelną analizę historycznych prób.
+Obsługiwane są: jedna odpowiedź, wiele odpowiedzi, prawda/fałsz, krótki tekst, liczba, dopasowywanie, kolejność, uzupełnianie luk i odpowiedź otwarta. Każde pytanie ma stabilne `questionId`. Nie zmieniaj go po użyciu pytania, jeżeli chcesz zachować czytelną analizę historycznych prób.
+
+W pytaniu wyboru kliknij pole odpowiedzi i wpisz tekst; kółkiem lub polem wyboru zaznacz klucz. **Dodaj odpowiedź** albo `Ctrl/Cmd+Enter` tworzy kolejny wariant i przenosi do niego kursor. Strzałki zmieniają kolejność bez odpinania klucza i obrazów. Możesz przygotować 2–30 wariantów, a prawda/fałsz ma dwa. Zmiana rodzaju pytania pyta o zgodę, jeśli zastępuje odpowiedzi lub usuwa część klucza. Lista pytań i bank pokazują po 12 pozycji; wyszukiwarka przeszukuje także pozostałe strony.
+
+W **Studio → Egzaminy → Pytania** użyj **Pytanie ABCD**, **Wiele odpowiedzi** lub **Pytanie otwarte**, aby od razu utworzyć właściwe zadanie. Pozostałe typy są w **Inny rodzaj pytania…**. Rozwiń **Listę pytań**, aby znaleźć istniejące zadanie; po wybraniu edytor przewija się do niego. Przyciski **Poprzednie / Następne** przechodzą między zadaniami bez wracania do listy. Poprawną odpowiedź oznacza czytelne pole **Poprawna**. Przycisk **fx** dodaje wzór do wybranego pola. Obrazy oraz dodatkowe ustawienia są zwijane, a pełny **Podgląd ucznia** pozostaje na górnym pasku.
+
+Pytanie otwarte przyjmuje całą odpowiedź do 8000 znaków. Uczeń widzi licznik, a błędne lub za długie dane nie są po cichu obcinane. Wybierz ocenianie ręczne, AI albo bez punktów. Dla AI wpisz klucz i zasady punktacji cząstkowej. Sprawdzanie dostaje pełną zapisaną odpowiedź, polecenie, wprowadzenie, klucz, kryteria, wyjaśnienie i opisy ALT ilustracji. AI w tym module korzysta z opisów, nie ogląda samych plików obrazów — wpisz w ALT informacje potrzebne do oceny. Kontekst większy niż 80 000 znaków pozostaje do ręcznej oceny; nie jest oceniany skrócony fragment. AI uruchamiasz świadomie w raporcie, po oddaniu egzaminu.
 
 Bank pozwala tworzyć, edytować, duplikować, usuwać, wyszukiwać, tagować i kategoryzować pytania. Dołączenie pytania z banku zapisuje odwołanie, a nie drugą kopię. Pytanie usunięte z banku trzeba również usunąć z listy odwołań egzaminu; Builder nie opublikuje brakującej referencji.
 
 Zmiany banku również oznaczają **Niezapisane zmiany**. Studio zachowuje jego lokalny szkic po odświeżeniu strony, a zapis egzaminu zapisuje także zmodyfikowany bank. Jeśli edytujesz pytanie w trakcie zapisu, nowsze zmiany pozostają w szkicu do ponownego zapisania. Zapisz bank przed otwarciem egzaminu z innej biblioteki.
 
-Przy pytaniu rozwiń **Tekst źródłowy / Wprowadzenie CKE**. Wpisz tu opis doświadczenia, fragment tekstu albo wspólne wprowadzenie (do 20 000 znaków). Polecenie do wykonania wpisz osobno w edytorze treści pytania. Uczeń zobaczy wprowadzenie w osobnej kolumnie, a na telefonie nad pytaniem. Dodanie wprowadzenia automatycznie włącza ten układ.
+Przy pytaniu rozwiń **Tekst źródłowy / wprowadzenie do zadania**. Wpisz tu opis doświadczenia, fragment tekstu albo wspólne wprowadzenie (do 20 000 znaków). Polecenie do wykonania wpisz osobno w edytorze treści pytania. Na ekranie o szerokości co najmniej 1200 px uczeń może przełączać widoki **Jedna kolumna** i **Podziel ekran** bez utraty wpisanej odpowiedzi. Na mniejszym ekranie wprowadzenie jest nad pytaniem. Jeśli egzamin pozwala wracać do pytań, na telefonie można przewijać pasek z ich numerami w poziomie.
 
-W zakładce **Informacje** lub przy edycji pytania użyj **Obrazy egzaminu** albo **Obrazy tego egzaminu**. Studio przygotuje pierwszy szkic, jeśli folder jeszcze nie istnieje. Możesz przeciągnąć obraz, wybrać kilka plików albo wkleić obraz przez `Ctrl+V`/`Cmd+V`. Pole wyboru przy obrazach określa miejsce: treść pytania, konkretna odpowiedź, strona dopasowania albo element kolejności. Pliki trafiają do `exams/<examId>/photos/`. Obraz przesłany w samej bibliotece trzeba jeszcze wskazać przyciskiem **Wybierz**, aby przypisać go do pytania lub okładki. Wcześniejsze odwołania do `assets/shared/` pozostają obsługiwane.
+W zakładce **Informacje** lub przy edycji pytania użyj **Obrazy egzaminu** albo **Obrazy tego egzaminu**. Studio przygotuje pierwszy szkic, jeśli folder jeszcze nie istnieje. Możesz przeciągnąć obraz, wybrać kilka plików albo wkleić obraz przez `Ctrl+V`/`Cmd+V`. Pole wyboru przy obrazach określa miejsce: treść pytania, konkretna odpowiedź, strona dopasowania albo element kolejności. Pliki trafiają do `exams/<examId>/photos/`. Po wgraniu zdjęcia kliknij **Dodaj do pytania**, **Dodaj do odpowiedzi** lub **Ustaw jako okładkę**, zależnie od wybranego miejsca. Następnie kliknij **Zapisz szkic**. Wcześniejsze odwołania do `assets/shared/` pozostają obsługiwane.
 
 W **Banku pytań** dostępne są te same funkcje: wybór pliku, przeciąganie, wklejanie oraz przycisk **Obrazy banku pytań** z biblioteką miniaturek. Nie wpisuj adresu zdjęcia ręcznie. Obrazy banku trafiają do `exams/.question-bank/photos/`, a ich referencje mają postać `bank-photos/nazwa.png`. Dzięki temu pytanie zachowuje swoje ilustracje we wszystkich egzaminach, do których je dołączysz. Ta biblioteka jest osobna od obrazów lekcji i quizów. Pierwszy upload tworzy pusty bank, jeśli jeszcze nie istnieje; przygotowywane pytania pozostają w szkicu do jawnego zapisania. Po przypisaniu ilustracji kliknij **Zapisz szkic** lub **Opublikuj**, aby zapisać również zmiany banku.
 
 Przy dodawaniu obrazów rastrowych Studio pyta o tworzenie miniaturek. W bibliotece możesz zmienić tę decyzję i utworzyć brakującą miniaturkę już przesłanego obrazu. Oryginał z miniaturką stanowią jedną pozycję, usunięcie pliku z biblioteki usuwa oba, a pliki bez miniaturek nadal działają. SVG nie wymaga osobnej miniaturki.
 
-Studio pokazuje miniaturę i pole ALT. Po dodaniu tekstu lub przypisaniu obrazu kliknij **Zapisz draft**, aby utrwalić zmiany w `exam.json`, albo **Opublikuj**, aby udostępnić je uczniom. Komunikat **Niezapisane zmiany** pozostaje widoczny również po przejściu do innej zakładki. Podgląd wymaga zapisania aktualnych zmian, żeby nie pokazać starszej wersji bez nowych zdjęć. Zmiany definicji obowiązują w nowych próbach; rozpoczęta próba ucznia zachowuje wersję z chwili rozpoczęcia.
+Wariant odpowiedzi ma też własny przycisk **Dodaj obraz**. Wklejenie lub upuszczenie pliku na kartę odpowiedzi przypisuje ilustrację właśnie do tego wariantu. W trakcie wysyłania możesz dalej pisać w poleceniu; zakończenie uploadu nie odtwarza edytora ani nie kasuje wpisanego tekstu.
+
+Studio pokazuje miniaturę i pole ALT. Po dodaniu tekstu lub przypisaniu obrazu kliknij **Zapisz szkic**, aby utrwalić zmiany w `exam.json`, albo **Opublikuj**, aby udostępnić je uczniom. Komunikat **Niezapisane zmiany** pozostaje widoczny również po przejściu do innej zakładki. Podgląd wymaga zapisania aktualnych zmian, żeby nie pokazać starszej wersji bez nowych zdjęć. Zmiany definicji obowiązują w nowych próbach; rozpoczęta próba ucznia zachowuje wersję z chwili rozpoczęcia.
 
 Jeżeli podczas wysyłania obrazu usuniesz docelowe pytanie lub odpowiedź, plik pozostaje w bibliotece obrazów egzaminu — wybierz go ponownie przy właściwym zadaniu. Przy chwilowym błędzie pobierania obrazu uczeń może użyć **Ponów wczytywanie** bez odświeżania egzaminu i utraty zaznaczonej odpowiedzi.
 
@@ -2029,6 +2145,12 @@ Jednorazowo można wgrać do ośmiu obrazów pytania albo jedną okładkę. Tre�
 - **Próby**: jedna, ograniczona liczba albo bez limitu; cooldown oraz wynik najlepszy, pierwszy, ostatni lub średni.
 - **Dostęp**: zawsze, od/do daty albo zakres oraz wszyscy uprawnieni lub tylko osoby wybrane wyszukiwarką.
 - **Wyniki**: prawidłowa odpowiedź od razu po zatwierdzeniu pytania, dopiero po zakończeniu całego testu albo nigdy; dodatkowo widoczność procentu, punktów, zaliczenia, własnych odpowiedzi, wyjaśnień i czasu.
+
+W **Dostęp** wybierz tryb terminu i strefę (domyślnie `Europe/Warsaw`). Pola pokazują godzinę w tej strefie, a zapis zachowuje moment UTC. Skróty ułatwiają utworzenie okna 1 godziny, 24 godzin lub 7 dni. Koniec musi być późniejszy od początku. Godzina nieistniejąca podczas wiosennej zmiany czasu jest błędem; powtarzająca się jesienią wymaga wyboru pierwszego albo drugiego wystąpienia. Datę importowaną bez `Z` lub offsetu trzeba potwierdzić w wybranej strefie. Poprawne dotychczasowe daty ISO zachowują swój moment. Błędne terminy blokują publikację i wejście, dlatego taki stary egzamin trzeba poprawić w Studio.
+
+Okno dostępności jest otwarte od początku włącznie do końca wyłącznie. Dotyczy rozpoczęcia i wznowienia próby. Uczeń, który już rozwiązuje egzamin, może nadal zapisywać i oddać odpowiedzi zgodnie z osobnym limitem rozwiązywania. W trybie czasu na pytanie presety przy konkretnym zadaniu ustawiają wyłącznie jego limit; „Bez limitu” wyłącza zegar tego zadania. Brak indywidualnego limitu dziedziczy ustawienie zakładki **Czas**.
+
+Po upływie czasu pytania pole i zatwierdzenie blokują się także na ostatnim zadaniu. Sam koniec czasu pytania nie oddaje automatycznie całego egzaminu. Tekst, którego nie udało się zsynchronizować przed terminem, pozostaje w lokalnej kopii; nie jest ponownie wysyłany jako odpowiedź po terminie i nie blokuje przejścia lub oddania pozostałych zadań.
 
 W zakładce **Dostęp** ustaw **Tylko wybrane osoby**, wpisz co najmniej dwa znaki imienia, nazwiska, e-maila lub ID i kliknij znalezione konto. Wybrani pojawią się jako małe etykiety nad wyszukiwarką. Wyszukiwanie dociąga całą stronicowaną listę z Netlify Identity; przycisk **Wczytaj całą listę użytkowników** pozwala zrobić to od razu. Usunięcie etykiety odbiera przydział po ponownym opublikowaniu egzaminu. Pusta lista nie przejdzie walidacji. Osoba nadal potrzebuje aktywnej roli dostępu do kursu.
 
@@ -2049,11 +2171,13 @@ Lokalne minimum lekcji, np. 75%, nie zmienia globalnego progu egzaminu, np. 60%.
 
 ### 35.6. Próba ucznia
 
-Po kliknięciu **Rozpocznij** serwer zapisuje zestaw i kolejność pytań, czas startu, ewentualny termin końca i numer próby. Zaznaczenie odpowiedzi działa natychmiast i jest buforowane w `sessionStorage` bieżącej karty. Zmienione odpowiedzi trafiają na serwer jedną paczką mniej więcej co 8 sekund albo razem z przejściem, zatwierdzeniem pytania lub zakończeniem próby. Nowe pytanie pojawia się od razu, natomiast Function potwierdza nawigację w tle i nadal sprawdza jej reguły server-side. Odświeżenie strony odtwarza najnowszy stan serwerowy oraz niezapisany bufor tej karty, jeżeli konfiguracja pozwala wrócić. Bufor jest usuwany po zakończeniu próby i nie zawiera klucza odpowiedzi.
+Po kliknięciu **Rozpocznij** serwer zapisuje zestaw i kolejność pytań, czas startu, ewentualny termin końca i numer próby. Zaznaczenie odpowiedzi działa natychmiast i jest buforowane lokalnie w bieżącej karcie oraz w IndexedDB, jeśli jest dostępne. Zmienione odpowiedzi trafiają na serwer mniej więcej co 15 sekund albo razem z przejściem, zatwierdzeniem pytania, jawnym zapisem lub oddaniem egzaminu. Duży zestaw jest dzielony na mniejsze paczki UTF-8. Nowe pytanie pojawia się od razu, natomiast Function potwierdza nawigację w tle i nadal sprawdza jej reguły. Odświeżenie strony odtwarza najnowszy stan serwerowy oraz niezapisany bufor tej karty, jeżeli konfiguracja pozwala wrócić. Bufor nie zawiera klucza odpowiedzi. Jeśli wymuszone zakończenie nastąpiło przed synchronizacją, uczeń może pobrać pełną lokalną kopię niezapisanych odpowiedzi jako JSON i przekazać ją prowadzącemu; nie jest ona automatycznie dopisywana do wyniku po terminie.
 
 Jeśli administrator włączył informację natychmiastową, samo zaznaczenie lub autosave jeszcze niczego nie ujawnia. Dopiero zatwierdzenie konkretnego pytania zapisuje nieodwracalny stan tego pytania i pobiera z serwera ograniczoną informację zwrotną. Pozostałe pytania aktywnej próby nadal nie zawierają klucza.
 
-Timer i punktacja są serwerowe. Przesunięcie zegara urządzenia, edycja HTML ani wysłanie własnego procentu nie zmienia wyniku. System nie zapisuje historii każdego kliknięcia ani każdego przejścia. Rejestruje cykl próby oraz alerty: wyjście kursorem poza stronę, kopiowanie, wklejanie i otwarcie menu prawego przycisku. Administrator widzi je w zwijanej sekcji **Sygnały wymagające uwagi** raportu próby. Alerty są ograniczane częstotliwościowo i mają charakter pomocniczy — pasek przeglądarki, menu systemowe lub ograniczenia przeglądarki mogą wpływać na ich znaczenie, a zamknięcie karty nie zawsze da się dostarczyć do serwera. Event log nie jest pełnym proctoringiem.
+Timer i punktacja są serwerowe. Przesunięcie zegara urządzenia, edycja HTML ani wysłanie własnego procentu nie zmienia wyniku. System nie zapisuje historii każdego kliknięcia ani każdego przejścia. Rejestruje cykl próby, ukrycie/powrót do karty, utratę/powrót aktywności okna, pełny ekran, utratę/powrót połączenia oraz pomocnicze alerty kopiowania, wklejania, menu i opuszczenia strony kursorem. Zdarzenia mają lokalną kolejkę, stabilne identyfikatory i ponawianie; logi nie konkurują o rewizję odpowiedzi. Raport pokazuje czas zaobserwowania zdarzenia, nawet jeśli dotarło ono później. Duży bufor odpowiedzi nie blokuje małego logu opuszczenia.
+
+Zdarzenia mają charakter pomocniczy: utrata aktywności okna może wynikać z normalnego okna systemowego. Sam blur lub zmiana pełnego ekranu nie kończą próby. Zasada **Zakończ próbę po zgłoszeniu opuszczenia** dotyczy opuszczenia strony. Przeglądarka nie zawsze zgłasza nagłe zabicie procesu, a zablokowanie pamięci lokalnej ogranicza odzyskanie kolejki po zamknięciu. Event log nie jest pełnym proctoringiem.
 
 `progressPercent` oznacza część egzaminu z zapisaną odpowiedzią, a `scorePercent` wynik merytoryczny. Samo otwarcie nie kończy egzaminu. Globalne wyłączenie pasków postępu nie wyłącza zapisu odpowiedzi, timerów ani wyników egzaminu.
 
@@ -2067,7 +2191,7 @@ Przed usunięciem egzaminu Builder sprawdza Dashboard i lekcje w wybranym repozy
 
 ### 35.8. Koszt i diagnostyka
 
-Egzamin wykonuje więcej wywołań Functions niż zwykły materiał, ale odpowiedź nie jest już zapisywana osobnym żądaniem przed każdą zmianą pytania. Zmiany są grupowane co około 8 sekund, a nawigacja, zatwierdzenie i submit przenoszą oczekujące odpowiedzi w tym samym atomowym żądaniu. Przy 60 pytaniach wyświetlanych pojedynczo pełne przejście bez dodatkowych obrazów, alertów i trybu natychmiastowego to zwykle około 63 wywołania Function: definicja, otwarcie, start, 59 przejść i zakończenie. Dodatkowe autosave pojawią się tylko wtedy, gdy uczeń pozostaje na pytaniu dłużej niż interwał; alerty i indywidualne zatwierdzenia również są osobnymi wywołaniami. Raporty korzystają z indeksów zamiast skanować cały magazyn. Wyłączenie centralnego postępu zatrzymuje procent kursu, lecz nie może zatrzymać przechowywania samej próby.
+Egzamin wykonuje więcej wywołań Functions niż zwykły materiał. Zmiany odpowiedzi są grupowane co około 15 sekund, a nawigacja, zatwierdzenie i oddanie przenoszą oczekujące odpowiedzi w tym samym żądaniu. Bardzo duże pakiety wymagają kilku zapisów przed końcową operacją. Dodatkowe autosave pojawiają się przy dłuższym pozostawaniu na pytaniu; logi, ilustracje i indywidualne zatwierdzenia też wymagają wywołań. Raporty korzystają z indeksów zamiast skanować cały magazyn. Wyłączenie centralnego postępu zatrzymuje procent kursu, lecz nie może zatrzymać przechowywania samej próby.
 
 Najczęstsze problemy:
 
@@ -2164,35 +2288,48 @@ Najważniejsze komunikaty:
 - `AI_LIMIT_STORAGE_UNAVAILABLE` — brak bezpiecznej możliwości sprawdzenia limitu; request nie idzie do providera;
 - `AI_USAGE_RECORD_FAILED` — provider został wywołany, ale bezpieczne domknięcie wpisu usage nie powiodło się.
 
-### 38.4. Landing Page Builder
+### 38.4. Strona i wygląd
 
-1. Otwórz **Studio treści → Landing Page Builder**.
-2. Ustaw logo, tekst alternatywny, tytuł strony i opis SEO w panelu **Branding i SEO**.
-3. Wybierz sekcję. Zmień tytuł, podtytuł, opis, obraz, CTA i kolory.
-4. Obok pola logo lub obrazu kliknij **Wybierz / dodaj z GitHuba**, aby wyszukać plik, skopiować jego URL CDN albo wgrać nowy obraz przeciągnięciem, wklejeniem lub wyborem z dysku.
-5. Przeciągnij sekcję albo użyj strzałek. Przełącznik **Widoczna** ukrywa ją po publikacji bez kasowania treści.
-6. Sprawdź widok desktopowy i mobilny. `Ctrl+S` lub `Cmd+S` zapisuje draft.
-7. Kliknij **Zapisz draft**, aby zachować pracę bez zmiany strony publicznej.
-8. Sprawdź bezpieczny podgląd i kliknij **Opublikuj**. Na końcu otwórz stronę główną w nowej karcie.
+1. Otwórz **Studio → Strona i wygląd**. Jeden kafelek zastępuje wcześniejsze wejścia do edytora, logo/obrazów oraz publikacji strony.
+2. W zakładce **Strona główna** wybierz sekcję i zmień tekst, obraz, przyciski lub kolejność. Przełącznik **Widoczna** ukrywa sekcję bez kasowania treści. Sprawdź podgląd komputera i telefonu.
+3. W **Marka i kolory** ustaw logo, favicon, nazwę i SEO. Palety strony, panelu, Studio i konta pozostają niezależne.
+4. W **Obrazy strony** przeglądaj pliki, dodawaj je z dysku, przez przeciąganie lub wklejenie i kopiuj linki. Sam upload w tym widoku nie zmienia logo ani obrazu sekcji. Aby przypisać obraz, użyj **Wybierz / wgraj** przy właściwym polu marki lub sekcji.
+5. **Zapisz szkic** lub `Ctrl/Cmd+S` zachowuje pracę bez publikowania. Przełączanie zakładek zachowuje edycję, a podgląd strony nie pracuje w tle na innych zakładkach.
+6. W **Publikacja** wybierz miejsce publikowania, pobierz JSON lub gotowy HTML, wczytaj kopię albo zmień źródło publicznego pliku i opcjonalne przekierowanie. Ustawienia źródła mają osobny przycisk zapisu i nie publikują treści szkicu.
+7. **Opublikuj** po potwierdzeniu udostępnia bieżącą stronę. Po zmianie źródła edytor odświeża metadane publikacji bez kasowania szkicu; błąd odczytu wymaga ponowienia przed publikacją.
+
+Biblioteka strony jest publiczna i oddzielona od prywatnych obrazów lekcji. Wyniki są stronicowane po 24, a wyszukiwanie obejmuje całą listę. Dawny panel `/members/module/studio/admin/?tab=landing` prowadzi teraz do tego samego edytora, do zakładki publikacji. Stary adres `?assets=1` otwiera zakładkę obrazów; `?palette=dashboard#appearance` nadal otwiera właściwą paletę.
+
+W zakładce **Strona główna → Dodaj sekcję** wybierz **Treść**, **Obraz z opisem**, **Karty**, **Pytania i odpowiedzi** lub **Wezwanie do działania**. Nowa sekcja pojawi się po aktualnie wybranej. Możesz dodać do 24 własnych sekcji, przestawiać je strzałkami lub przeciąganiem, duplikować i usuwać po potwierdzeniu. Sześć dotychczasowych sekcji pozostaje dostępnych; odznacz **Widoczna**, aby je ukryć.
+
+W sekcjach **Platforma** i **Jak zacząć** możesz zmieniać, dodawać, usuwać i przestawiać kafelki oraz kroki. Możesz też przypisać im obraz i przycisk. Kafelki dopasowują liczbę kolumn do szerokości ekranu. W kartach i FAQ użyj przycisku **Dodaj kartę / Dodaj pytanie**. Sekcja mieści do 12 pozycji. Wpisuj tekst bezpośrednio w polach, zmieniaj kolejność strzałkami i rozwijaj **Obraz i przycisk**, aby wybrać ilustrację z publicznej biblioteki lub dodać link. FAQ pokazuje odpowiedź po kliknięciu pytania. Własne sekcje mają układ wyśrodkowany lub tekst obok obrazu.
+
+Menu wyróżnia aktualnie przeglądaną sekcję. **Zobacz więcej** prowadzi do kolejnej widocznej sekcji za banerem. Jeśli ukryjesz cennik lub główny przycisk baneru już do niego prowadzi, dodatkowy przycisk **Poznaj pakiety** znika. Sprawdzisz to również w podglądzie Studio.
+
+W **Menu i odnośnik do sekcji** zaznacz **Pokaż w menu strony** i wpisz krótką nazwę. **Kopiuj odnośnik** pozwala podpiąć przycisk do tej sekcji. Po usunięciu sekcji sprawdź prowadzące do niej przyciski; edytor pokaże odwołania i zablokuje zapis błędnego linku, zamiast kierować go gdzie indziej. Import, odzyskiwanie i eksport zachowują własne sekcje. Maksymalny rozmiar konfiguracji to 2 MiB; przekroczenie limitu jest zgłaszane bez obcinania treści.
+
+Strona publiczna najpierw ustala właściwą opublikowaną konfigurację, również tę zapisaną wcześniej w Netlify Blobs. W trakcie odczytu pokazuje neutralny komunikat, a potem docelową treść; domyślna strona nie miga przed opublikowaną. Przy problemie z odczytem użyj **Spróbuj ponownie**. **Zapisz szkic** nadal nie publikuje zmian — aby pokazać je odwiedzającym, użyj **Opublikuj**. **Oryginalny model 3D nadal uruchamia się automatycznie** po przygotowaniu treści. W sekcji **Start / Hero → Grafika na początku strony** możesz wybrać model obok tekstu albo na cały baner; można go zatrzymać lub wznowić. Nie blokuje on strony podczas pobierania. Cennik wczytuje się automatycznie po zbliżeniu do jego sekcji. Ustawienia ograniczenia animacji przeglądarki i marki nadal obowiązują.
 
 Do biblioteki assetów dodaj w Netlify:
 
 ```dotenv
 GITHUB_SITE_ASSETS_TOKEN=github_pat_TUTAJ_WKLEJ_TOKEN
+GITHUB_SITE_ASSETS_REPOSITORY=TWOJ_LOGIN/publiczne-obrazy
+GITHUB_SITE_ASSETS_REF=main
 GITHUB_SITE_ASSETS_DIRECTORY=
 ```
 
-Kod celowo używa jednego stałego repo `Kuczis-Media/logo` na gałęzi `main`, aby logo i favicon zawsze pochodziły z tego samego miejsca. Repozytorium musi pozostać **Public**. Utwórz osobny fine-grained token ograniczony wyłącznie do tego repo i nadaj mu **Repository permissions → Contents: Read and write**. Nie używaj tokenu do prywatnych materiałów, jeśli może mieć węższy zakres. Po zmianie zmiennych wykonaj deploy. Samo późniejsze dodanie obrazu z Buildera nie wymaga deployu.
+Repozytorium obrazów wybierasz w konfiguracji; `Kuczis-Media/logo` jest jedynie starszą wartością domyślną dla GitHuba. Przy Gitei użyj `GITEA_SITE_ASSETS_REPOSITORY`, `GITEA_SITE_ASSETS_BRANCH`, `GITEA_SITE_ASSETS_DIRECTORY` oraz tokena dostawcy. Repozytorium musi być publiczne. Po zmianie konfiguracji wykonaj deploy; samo późniejsze dodanie obrazu nie wymaga deployu. Repozytorium obrazów może być inne niż miejsce publikowania JSON strony.
 
-Nowy upload dostaje unikalną nazwę i zwraca adres jsDelivr przypięty do SHA commita. Dzięki temu przeglądarka pobiera logo, favicon i obrazy bezpośrednio z CDN; Function działa tylko podczas listowania lub uploadu w panelu administratora. Token GitHub nie trafia do kodu strony. Wklejony adres `github.com/.../blob/...` albo `raw.githubusercontent.com/...` jest automatycznie przeliczany na jsDelivr.
+Nowy upload dostaje unikalną nazwę i adres przypięty do SHA commita: jsDelivr dla GitHuba albo wersjonowany adres raw dla Gitei. Przeglądarka pobiera publiczne logo, favicon i obrazy bezpośrednio pod tym adresem; Function obsługuje listowanie i upload w panelu administratora. Token dostawcy nie trafia do kodu strony. Wklejony adres `github.com/.../blob/...` albo `raw.githubusercontent.com/...` jest automatycznie przeliczany na jsDelivr.
 
-Wszystkie statyczne strony mają jeden favicon: `https://cdn.jsdelivr.net/gh/Kuczis-Media/logo@main/benzene-ring.svg`. Zmiana pliku pod tą samą nazwą może być widoczna z opóźnieniem cache CDN; do wersjonowanych obrazów landing page Builder używa URL z SHA commita.
+Favicon i logo ustawiasz w **Marka i kolory**. Do wersjonowanych obrazów GitHuba edytor używa adresów z SHA commita, aby świeży upload nie trafiał do starego cache.
 
 Edytor zachowuje lokalną kopię niezapisanego draftu, ostrzega przed zamknięciem karty i pozwala przywrócić ostatnią wersję opublikowaną. Serwer wykrywa zapis oparty na starej rewizji, więc druga sesja administratora nie nadpisze po cichu nowszej pracy.
 
 Publiczny odczyt landingu ma krótki cache Netlify CDN z odświeżaniem w tle. Endpointy administratora pozostają bez cache, a obrazy nigdy nie są proxy'owane przez Function. Konfiguracja `node_bundler = "esbuild"` w `netlify.toml` zmniejsza paczki Functions i ich zimny start.
 
-Obraz musi używać HTTPS albo ścieżki lokalnej `/...`. CTA przyjmuje kotwicę `#sekcja`, ścieżkę lokalną lub HTTPS. Builder nie obsługuje wklejania HTML/JavaScript; tekst jest renderowany jako tekst, więc próba `<script>` nie jest wykonywana. Opublikowany model jest w `chemdisk-landing`, a statyczne `public/index.html` pozostaje awaryjną wersją przy braku Blobs.
+Obraz musi używać HTTPS albo ścieżki lokalnej `/...`. CTA przyjmuje kotwicę `#sekcja`, ścieżkę lokalną lub HTTPS. Edytor nie obsługuje wklejania HTML/JavaScript; tekst jest renderowany jako tekst. Szkic korzysta z `chemdisk-landing`, a publikację można skierować do Blobs lub publicznego repozytorium. Statyczne `public/index.html` pozostaje wersją awaryjną.
 
 ### 38.4.1. Generator pliku `.env`
 
@@ -2214,7 +2351,7 @@ Wpisane tokeny i klucze istnieją tylko w bieżącej karcie. Generator nie wysy�
 - `chemdisk-ai-usage` — agregaty, krótkie rezerwacje i ograniczony log szczegółowy;
 - `chemdisk-landing` — osobny draft i opublikowany model strony.
 
-Landing page nadal używa `NETLIFY_API_TOKEN` i `SITE_ID` do draftu oraz publikacji. Biblioteka publicznych logo i obrazów wymaga dodatkowo `GITHUB_SITE_ASSETS_TOKEN` i opcjonalnie `GITHUB_SITE_ASSETS_DIRECTORY`; bez tokenu ręczne URL-e obrazów nadal działają, ale listowanie i upload do GitHuba są niedostępne. Klucze providerów AI nadal konfiguruj w panelu, a ENV traktuj jako migracyjny fallback.
+Szkic serwerowy i publikacja bezpośrednio na platformie korzystają z Netlify Blobs, skonfigurowanego przez `NETLIFY_API_TOKEN` i `SITE_ID`. Publikacja do publicznego pliku Git może działać także bez Blobs; niezapisany szkic można wtedy zachować lokalnie lub wyeksportować. Biblioteka publicznych logo i obrazów wymaga publicznego repozytorium oraz tokenu wybranego dostawcy: `GITHUB_SITE_ASSETS_TOKEN` (z fallbackiem do `GITHUB_TOKEN`) albo `GITEA_SITE_ASSETS_TOKEN` (z fallbackiem do `GITEA_TOKEN`). Bez tej konfiguracji ręczne URL-e obrazów nadal działają, ale listowanie i upload są niedostępne. Klucze providerów AI nadal konfiguruj w panelu, a ENV traktuj jako migracyjny fallback.
 
 ## 39. Oficjalne źródła
 

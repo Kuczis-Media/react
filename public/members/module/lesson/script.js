@@ -29,6 +29,8 @@
     previous: document.getElementById('previous-button'),
     next: document.getElementById('next-button'),
     restart: document.getElementById('restart-button'),
+    review: document.getElementById('lesson-review'),
+    returnStep: document.getElementById('lesson-return-step'),
     themeToggle: document.getElementById('theme-toggle'),
     topbarToggle: document.getElementById('topbar-toggle'),
     outlineToggle: document.getElementById('outline-toggle'),
@@ -59,9 +61,16 @@
     solved: new Set(),
     completedStepIds: new Set(),
     completed: false,
+    reviewing: false,
+    beforeReview: null,
+    taskDrafts: new Map(),
     sequential: true,
     attempts: new Map(),
     studentAnswers: new Map(),
+    answerDrafts: new Map(),
+    answerSaves: new Map(),
+    answerReviews: new Map(),
+    localProgressSaved: false,
     answerPersistence: new Map(),
     answerQuestions: new Map(),
     libraryAssets: [],
@@ -74,6 +83,7 @@
     isAdmin: false,
     topbarCollapsed: false,
     outlineCollapsed: false,
+    largeType: false,
     loadRequestId: 0,
     examProgressRefreshAt: 0,
     examProgressPromise: null
@@ -102,6 +112,7 @@
       if (!saved || typeof saved !== 'object') return;
       state.topbarCollapsed = saved.topbarCollapsed === true;
       state.outlineCollapsed = saved.outlineCollapsed === true;
+      state.largeType = saved.largeType === true;
     } catch {}
   }
 
@@ -109,12 +120,15 @@
     try {
       localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({
         topbarCollapsed: state.topbarCollapsed,
-        outlineCollapsed: state.outlineCollapsed
+        outlineCollapsed: state.outlineCollapsed,
+        largeType: state.largeType
       }));
     } catch {}
   }
 
   function applyUiState() {
+    elements.app.classList.toggle('is-large-type', state.largeType);
+    readingSize.setAttribute('aria-pressed', String(state.largeType));
     elements.app.classList.toggle('is-topbar-collapsed', state.topbarCollapsed);
     elements.app.classList.toggle('is-outline-collapsed', state.outlineCollapsed);
 
@@ -127,6 +141,13 @@
     elements.outlineToggle.setAttribute('aria-expanded', String(!state.outlineCollapsed));
     elements.outlineToggle.setAttribute('aria-label', outlineLabel);
     elements.outlineToggle.title = outlineLabel;
+    updateTopbarHeight();
+    if (!state.outlineCollapsed) revealOutlineStep();
+  }
+
+  function updateTopbarHeight() {
+    const height = document.querySelector('.topbar')?.getBoundingClientRect().height;
+    if (height) elements.app.style.setProperty('--lesson-topbar-height', `${Math.ceil(height)}px`);
   }
 
   function toggleTopbar() {
@@ -137,6 +158,7 @@
 
   function toggleOutline() {
     state.outlineCollapsed = !state.outlineCollapsed;
+    if (state.outlineCollapsed) setPlanSearch(false);
     applyUiState();
     saveUiPreferences();
   }
@@ -196,6 +218,8 @@
 
   const LESSON_ANSWER_LIMIT = 6_000;
   const LESSON_AI_RESPONSE_LIMIT = 8_000;
+  const LESSON_REVIEW_TIMEOUT_MS = 45_000;
+  let answerDraftTimer = null;
   const QUESTION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 
   function booleanData(element, names, fallback = false) {
@@ -325,6 +349,13 @@
         state.completed = Boolean(saved.completed);
         state.sequential = saved.sequential !== false;
         mergeStudentAnswers(saved.lessonAnswers);
+        Object.entries(saved.answerDrafts || {}).slice(0, 500).forEach(([questionId, draft]) => {
+          if (!validQuestionId(questionId) || !draft || typeof draft.answer !== 'string') return;
+          state.answerDrafts.set(questionId, {
+            answer: draft.answer.slice(0, LESSON_ANSWER_LIMIT),
+            baseVersion: Math.max(0, Math.floor(Number(draft.baseVersion) || 0))
+          });
+        });
       }
     } catch {}
     applyNavigationPolicy();
@@ -377,8 +408,11 @@
     return state.lesson.slides.filter((slide) => slide.includeInLesson !== 'OFF');
   }
 
-  function saveProgress(immediate = false, throwOnError = false) {
-    if (!state.lesson) return Promise.resolve(null);
+  function saveLocalProgress() {
+    window.clearTimeout(answerDraftTimer);
+    answerDraftTimer = null;
+    if (!state.lesson || state.reviewing) return false;
+    state.localProgressSaved = false;
     try {
       sessionStorage.setItem(progressKey(), JSON.stringify({
         index: state.index,
@@ -388,9 +422,17 @@
         completed: state.completed,
         sequential: state.sequential,
         lessonAnswers: serializedStudentAnswers(),
+        answerDrafts: Object.fromEntries(state.answerDrafts),
         signature: state.lesson.signature
       }));
+      state.localProgressSaved = true;
     } catch {}
+    return state.localProgressSaved;
+  }
+
+  function saveProgress(immediate = false, throwOnError = false) {
+    if (!state.lesson || state.reviewing) return Promise.resolve(null);
+    saveLocalProgress();
     if (progressApi && lessonMaterialId()) {
       const slide = state.lesson.slides[state.index];
       const tracked = trackedSlides();
@@ -458,6 +500,16 @@
   }
 
   async function loadLesson() {
+    saveLocalProgress();
+    cancelAnswerReviews('navigation');
+    state.reviewing = false;
+    state.beforeReview = null;
+    state.lesson = null;
+    state.taskDrafts.clear();
+    window.cancelAnimationFrame?.(hitFrame);
+    window.clearTimeout(hitTimer);
+    elements.outlineList.replaceChildren();
+    stepFinder.load([], '', '', true);
     const requestId = ++state.loadRequestId;
     state.navigationPending = false;
     elements.navigation.removeAttribute('aria-busy');
@@ -506,6 +558,8 @@
       state.sequential = true;
       state.attempts = new Map();
       state.studentAnswers = new Map();
+      state.answerDrafts = new Map();
+      state.answerSaves = new Map();
       collectOpenAnswerMetadata();
       const progressLoaded = await loadProgress(requestId, progressReady);
       if (!progressLoaded || !isCurrentLessonLoad(requestId)) return;
@@ -685,6 +739,91 @@
     loadLesson();
   }
 
+  function searchableContent(slide) {
+    // Use inert markup so indexing never fetches images or initializes interactive blocks.
+    const template = document.createElement('template');
+    template.innerHTML = slide.html || '';
+    const fragment = template.content;
+    fragment.querySelectorAll([
+      'script', 'style', 'iframe', 'input', 'textarea', 'select', 'button:not(.lesson-flashcard)',
+      '.lesson-answer-review', '.lesson-answer-key', '.lesson-ai-help', '.flashcard-back',
+      '.lesson-managed-image-placeholder', '.lesson-student-answer-actions', '[hidden]', '[aria-hidden=true]'
+    ].join(',')).forEach(node => node.remove());
+    fragment.querySelectorAll('[data-lesson-media-alt], img[alt], [data-lesson-ai-formula]').forEach(node =>
+      node.replaceWith(' ' + (node.dataset.lessonMediaAlt || node.dataset.lessonAiFormula || node.alt || '') + ' '));
+    fragment.querySelectorAll('h1,h2,h3,h4,p,summary,li,td,th,div,section,br,blockquote,figcaption,strong')
+      .forEach(node => node.after(' '));
+    const heading = fragment.querySelector('h1,h2,h3');
+    if (heading?.textContent.trim() === slide.title) heading.remove();
+    const task = slide.task;
+    return [fragment.textContent, task?.label, task?.text?.replace(/\{\{[^{}]*\}\}/g, '…'),
+      ...(task?.options || [])].join(' ');
+  }
+
+  let hitTimer, hitFrame;
+  function revealSearchHit(query) {
+    const { fold } = window.ChemStudySearch;
+    const phrase = fold(query);
+    clearTimeout(hitTimer);
+    window.cancelAnimationFrame?.(hitFrame);
+    elements.slideCard.querySelector('.lesson-search-hit')?.classList.remove('lesson-search-hit');
+    if (!phrase || /^#?\d+$/.test(phrase)) return;
+    const slide = state.lesson.slides[state.index];
+    hitFrame = window.requestAnimationFrame?.(() => {
+      if (state.lesson?.slides[state.index] !== slide || elements.slideCard.hidden) return;
+      const candidates = elements.slideCard.querySelectorAll([
+        '#slide-content :is(h1,h2,h3,h4,p,li,blockquote,summary,td,th,pre,figcaption,.flashcard-front)',
+        '[data-lesson-media-alt]', '[data-lesson-ai-formula]', '#slide-content img[alt]',
+        '#task-host :is(legend,label,.gap-exercise-line)'
+      ].join(','));
+      const hit = Array.from(candidates).find(node => {
+        if (node.closest('.lesson-answer-review,.lesson-answer-key,.lesson-ai-help,.flashcard-back,[hidden],[aria-hidden=true]')) return false;
+        return fold(node.dataset.lessonMediaAlt || node.dataset.lessonAiFormula || node.alt || node.textContent).includes(phrase);
+      });
+      if (!hit) return;
+      hit.classList.add('lesson-search-hit');
+      hitTimer = setTimeout(() => hit.classList.remove('lesson-search-hit'), 3500);
+      if (!hit.getClientRects().length) return;
+      const rect = hit.getBoundingClientRect();
+      if (rect.top < document.querySelector('.topbar').getBoundingClientRect().bottom ||
+          rect.bottom > elements.navigation.getBoundingClientRect().top) {
+        hit.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+    });
+  }
+
+  const searchToggle = document.getElementById('lesson-search-toggle');
+  const readingSize = document.getElementById('lesson-reading-size');
+  function setPlanSearch(open) {
+    if (open && state.outlineCollapsed) toggleOutline();
+    searchToggle.closest('.lesson-outline').classList.toggle('is-search-open', open);
+    searchToggle.setAttribute('aria-expanded', String(open));
+    searchToggle.textContent = open ? 'Zamknij' : 'Szukaj';
+    if (!open) {
+      stepFinder.clear();
+      revealOutlineStep();
+    }
+  }
+
+  const stepFinder = window.ChemStudySearch.bindOutline({
+    kind: 'lesson', list: elements.outlineList, input: document.getElementById('lesson-step-search'),
+    getText: searchableContent, available: () => !elements.slideCard.hidden && !elements.libraryDialog.open,
+    open: () => setPlanSearch(true),
+    onEscape() {
+      setPlanSearch(false);
+      (searchToggle.offsetWidth ? searchToggle : elements.outlineToggle).focus();
+    }
+  });
+  searchToggle.addEventListener('click', () => {
+    if (searchToggle.getAttribute('aria-expanded') === 'true') setPlanSearch(false);
+    else stepFinder.focus();
+  });
+  readingSize.addEventListener('click', () => {
+    state.largeType = !state.largeType;
+    applyUiState();
+    saveUiPreferences();
+  });
+
   function buildOutline() {
     elements.outlineList.replaceChildren();
     state.lesson.slides.forEach((slide, index) => {
@@ -693,46 +832,92 @@
       const marker = document.createElement('span');
       const label = document.createElement('span');
       marker.className = 'outline-marker';
+      marker.setAttribute('aria-hidden', 'true');
       marker.textContent = String(index + 1);
       label.className = 'outline-label';
       label.textContent = slide.title;
       button.type = 'button';
       button.dataset.slideIndex = String(index);
+      button.title = `Krok ${index + 1} · ${slide.title}`;
       button.append(marker, label);
       button.addEventListener('click', () => {
-        if (stepAccess(index) === 'deny' || (stepAccess(index) !== 'allow' && state.sequential && index > state.maxReached) || state.completed) return;
-        if (state.navigationPending || index === state.index) return;
-        const answerCommit = commitCurrentStudentAnswers({ focusInvalid: index > state.index });
-        if (index > state.index && !answerCommit.valid && state.sequential && stepAccess(index) !== 'allow') {
-          const current = state.lesson.slides[state.index];
-          updateNavigationAccess(current, state.solved.has(state.index));
-          return;
+        if (!canVisitStep(index)) return;
+        if (state.navigationPending) return;
+        const query = document.getElementById('lesson-step-search').value;
+        const moving = index !== state.index;
+        if (moving && !state.reviewing) {
+          const answerCommit = commitCurrentStudentAnswers({ focusInvalid: index > state.index });
+          if (index > state.index && !answerCommit.valid && state.sequential && stepAccess(index) !== 'allow') {
+            const current = state.lesson.slides[state.index];
+            updateNavigationAccess(current, state.solved.has(state.index));
+            return;
+          }
+          const completed = completeCurrentStepForNavigation();
+          if (!completed && index > state.index && state.sequential && stepAccess(index) !== 'allow' && !maySkipCurrent()) return;
+          state.maxReached = Math.max(state.maxReached, index);
         }
-        const completed = completeCurrentStepForNavigation();
-        if (!completed && index > state.index && state.sequential && stepAccess(index) !== 'allow' && !maySkipCurrent()) return;
-        state.index = index;
-        state.maxReached = Math.max(state.maxReached, index);
-        renderSlide();
+        if (searchToggle.offsetWidth) setPlanSearch(false);
+        if (moving) {
+          state.index = index;
+          renderSlide();
+        }
+        revealSearchHit(query);
       });
       item.appendChild(button);
       elements.outlineList.appendChild(item);
     });
+    stepFinder.load(state.lesson.slides, state.repositoryId, state.filename, new URLSearchParams(location.search).has('preview'));
+  }
+
+  // Scroll only the plan. Scrolling the whole page here would move the student's answer.
+  function revealOutlineStep() {
+    window.requestAnimationFrame?.(() => {
+      const list = elements.outlineList;
+      const button = list.querySelector('[aria-current="step"]');
+      if (!button || button.closest('[hidden]') || !list.clientWidth) return;
+      const item = button.getBoundingClientRect(), view = list.getBoundingClientRect();
+      if (item.left < view.left || item.right > view.right) list.scrollLeft += item.left - view.left - (view.width - item.width) / 2;
+      if (item.top < view.top || item.bottom > view.bottom) list.scrollTop += item.top - view.top - (view.height - item.height) / 2;
+    });
+  }
+
+  function canVisitStep(index, reviewing = state.reviewing) {
+    const access = stepAccess(index);
+    return access !== 'deny' && (!state.completed || reviewing)
+      && (access === 'allow' || !state.sequential || index <= state.maxReached
+        || (reviewing && state.completedStepIds.has(state.lesson.slides[index].id)));
   }
 
   function updateOutline() {
+    let accessChanged = false, firstMissing = -1;
     elements.outlineList.querySelectorAll('button').forEach((button, index) => {
       const slide = state.lesson.slides[index];
-      const accessible = stepAccess(index) !== 'deny' && (stepAccess(index) === 'allow' || !state.sequential || index <= state.maxReached) && !state.completed;
-      const current = index === state.index && !state.completed;
+      const accessible = canVisitStep(index);
+      const current = index === state.index && (!state.completed || state.reviewing);
+      if (firstMissing < 0 && accessible && index < state.index && !state.completedStepIds.has(slide.id)
+          && (slide.includeInLesson !== 'OFF' || slide.requiredToAdvance !== false)) firstMissing = index;
       const complete = state.completedStepIds.has(slide.id) || state.solved.has(index);
-      button.disabled = !accessible;
+      if (current && !button.hasAttribute('aria-current')) revealOutlineStep();
+      const disabled = !accessible;
+      if (button.disabled !== disabled) {
+        accessChanged = true;
+        button.disabled = disabled;
+      }
+      button.setAttribute('aria-label', button.title + (complete ? ', ukończony' : !accessible ? ', zablokowany' : ''));
       button.classList.toggle('is-current', current);
       button.classList.toggle('is-complete', complete);
       if (current) button.setAttribute('aria-current', 'step');
       else button.removeAttribute('aria-current');
       const marker = button.querySelector('.outline-marker');
-      if (marker) marker.textContent = complete ? '✓' : String(index + 1);
+      const markerText = complete ? '✓' : String(index + 1);
+      if (marker && marker.textContent !== markerText) marker.textContent = markerText;
     });
+    elements.returnStep.hidden = state.completed || firstMissing < 0;
+    if (!elements.returnStep.hidden) {
+      elements.returnStep.dataset.index = String(firstMissing);
+      elements.returnStep.textContent = 'Wróć do pominiętego kroku ' + (firstMissing + 1);
+    }
+    stepFinder.sync(state.index, accessChanged);
   }
 
   function updateSequenceControl() {
@@ -748,6 +933,15 @@
 
   function updateNavigationAccess(slide, isSolved) {
     if (state.navigationPending) { elements.next.disabled = true; elements.previous.disabled = true; return; }
+    if (state.reviewing) {
+      elements.previous.disabled = adjacentReviewStep(-1) < 0;
+      elements.next.disabled = false;
+      elements.next.querySelector('span').textContent = adjacentReviewStep(1) < 0 ? 'Podsumowanie' : 'Dalej';
+      elements.navigationHint.textContent = 'Powtórka bez zmiany postępu';
+      elements.slideStatus.textContent = 'Powtórka';
+      updateOutline();
+      return;
+    }
     const examGate = currentExamGate();
     const answerGate = studentAnswerGate();
     const taskBlocked = Boolean(slide.task && !isSolved);
@@ -807,6 +1001,7 @@
   }
 
   function renderSlide() {
+    cancelAnswerReviews('navigation');
     const slide = state.lesson.slides[state.index];
     const isSolved = state.solved.has(state.index);
     const tracked = trackedSlides();
@@ -814,7 +1009,7 @@
     const progress = tracked.length ? (completedTracked / tracked.length) * 100 : 0;
     try {
       const progressPercent = Math.max(0, Math.min(100, Math.round(tracked.length ? (completedTracked / tracked.length) * 100 : ((state.index + 1) / (state.lesson.slides.length || 1)) * 100)));
-      localStorage.setItem('chem.last-studied', JSON.stringify({
+      if (!state.reviewing) localStorage.setItem('chem.last-studied', JSON.stringify({
         title: state.lesson.title,
         type: 'Lekcja',
         url: window.location.pathname + window.location.search,
@@ -841,6 +1036,7 @@
     elements.slideCard.style.setProperty('--lesson-slide-color', slide.backgroundColor || '#f8fafc');
     clearTypesetMath(elements.slideContent);
     state.mediaObjectUrls.splice(0).forEach((url) => URL.revokeObjectURL(url));
+    readingSize.hidden = slide.layout === 'canvas';
     elements.slideContent.classList.toggle('is-canvas-layout', slide.layout === 'canvas');
     elements.slideContent.innerHTML = slide.html;
     decorateLessonModuleLinks(elements.slideContent);
@@ -854,6 +1050,11 @@
     elements.slideStatus.dataset.state = isSolved ? 'complete' : (slide.task ? 'task' : 'content');
 
     renderTask(slide.task, isSolved);
+    if (state.reviewing) {
+      elements.slideContent.querySelectorAll('[data-student-answer-input]').forEach(field => { field.readOnly = true; });
+      elements.slideContent.querySelectorAll('[data-student-answer-save], [data-answer-review-ai]').forEach(button => { button.disabled = true; });
+      elements.taskHost.querySelectorAll('input, select, button').forEach(field => { field.disabled = true; });
+    }
     playSlideTransition(slide.transition);
     elements.previous.disabled = state.index === 0;
     elements.next.querySelector('span').textContent =
@@ -1034,7 +1235,17 @@
         includeTask: card?.dataset.aiIncludeTask !== 'false'
       });
     }
-    return String(root?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 6000);
+    throw new Error('Nie można przygotować kontekstu slajdu.');
+  }
+
+  function setAiHelpStatus(card, message, error = false) {
+    let status = card.querySelector('[data-lesson-ai-status]');
+    if (!status) {
+      status = document.createElement('small'); status.className = 'lesson-study-hint'; status.dataset.lessonAiStatus = '';
+      status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+      (card.querySelector('.lesson-support-copy') || card).append(status);
+    }
+    status.hidden = !message; status.textContent = message; status.dataset.state = error ? 'error' : '';
   }
 
   function openSlideAiHelp(button, root) {
@@ -1054,25 +1265,37 @@
     const returnUrl = lessonReturnUrl();
     if (returnUrl) url.searchParams.set('lesson_return', returnUrl);
 
+    let contextKey = '';
     try {
       const contextId = typeof window.crypto?.randomUUID === 'function'
         ? window.crypto.randomUUID()
         : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
       const context = slideAiContext(root, card);
+      const contextRequired = card.dataset.aiIncludeSlide !== 'false' || card.dataset.aiIncludeTask !== 'false' || Boolean(aiAuthorContext(card).trim());
+      if (!context && contextRequired) throw new Error('Brak treści kontekstu.');
       if (context) {
         const slideTitle = root.querySelector('h1, h2, h3')?.textContent?.trim()
           || state.lesson?.title
           || state.filename
           || 'Lekcja';
-        localStorage.setItem(`chem.lesson-ai-context.${contextId}`, JSON.stringify({
+        const serialized = JSON.stringify({
           context,
           title: slideTitle.slice(0, 180),
+          userId: String(window.ChemAuth?.getUser?.()?.id || ''),
           createdAt: Date.now()
-        }));
+        });
+        contextKey = `chem.lesson-ai-context.${contextId}`;
+        localStorage.setItem(contextKey, serialized);
+        if (localStorage.getItem(contextKey) !== serialized) throw new Error('Nie potwierdzono kontekstu.');
         url.searchParams.set('lesson_context', contextId);
+        setAiHelpStatus(card, 'Do rozmowy dołączono kontekst bieżącego slajdu.');
+      } else {
+        setAiHelpStatus(card, 'Otwierasz rozmowę bez kontekstu slajdu, zadania i dodatkowych informacji autora.');
       }
     } catch (_) {
-      // Czat nadal może zostać otwarty bez automatycznego kontekstu.
+      if (contextKey) { try { localStorage.removeItem(contextKey); } catch {} }
+      setAiHelpStatus(card, 'Nie udało się przekazać kontekstu do AI. Czat nie został otwarty. Kliknij ponownie, aby spróbować jeszcze raz. Jeśli problem wraca, odśwież lekcję i sprawdź ustawienia pamięci przeglądarki.', true);
+      return;
     }
 
     window.open(url.toString(), '_blank', 'noopener');
@@ -1182,8 +1405,8 @@
       button.hidden = !aiEnabled;
       button.disabled = !hasAnswer || card.dataset.aiState === 'loading';
       button.textContent = record?.aiUsed && record.aiCheckedAnswerVersion === record.version
-        ? '✨ Zapytaj AI ponownie'
-        : '✨ Zapytaj AI';
+        ? 'Sprawdź ponownie z AI'
+        : 'Sprawdź odpowiedź z AI';
     }
     if (!aiEnabled || card.dataset.aiState === 'loading') return;
 
@@ -1247,6 +1470,7 @@
 
     const previous = state.studentAnswers.get(questionId) || null;
     const persistent = state.answerPersistence.get(questionId) !== false;
+    state.answerDrafts.delete(questionId);
     if (!previous && !answer) {
       setStudentAnswerStatus(card, '', '');
       return { valid: true, changed: false, persistent, record: null };
@@ -1322,7 +1546,11 @@
       }
 
       const record = state.studentAnswers.get(questionId) || null;
-      field.value = record?.answer || '';
+      const draft = state.answerDrafts.get(questionId);
+      const restoredDraft = draft && draft.answer !== (record?.answer || '')
+        && booleanData(card, ['allowEdit'], true);
+      if (draft && !restoredDraft) state.answerDrafts.delete(questionId);
+      field.value = restoredDraft ? draft.answer : (record?.answer || '');
       const editable = booleanData(card, ['allowEdit'], true);
       const saveButton = card.querySelector('[data-student-answer-save]');
       if (record?.answer?.trim() && !editable) {
@@ -1341,46 +1569,95 @@
       } else {
         setStudentAnswerStatus(card, '', '');
       }
+      if (restoredDraft) {
+        card.dataset.answerState = 'dirty';
+        setStudentAnswerStatus(card, 'dirty', draft.baseVersion < (record?.version || 0)
+          ? 'Przywrócono niezapisany szkic. Na koncie jest nowsza odpowiedź — sprawdź tekst przed zapisaniem.'
+          : 'Przywrócono niezapisany szkic. Zapisz odpowiedź, gdy będzie gotowa.');
+      }
+      let hasAnswer = Boolean(field.value.trim());
       updateStudentAnswerCount(card);
 
       field.addEventListener('input', () => {
         const stored = state.studentAnswers.get(questionId)?.answer || '';
         const changed = field.value !== stored;
+        if (changed) state.answerDrafts.set(questionId, {
+          answer: field.value.slice(0, LESSON_ANSWER_LIMIT),
+          baseVersion: state.studentAnswers.get(questionId)?.version || 0
+        });
+        else state.answerDrafts.delete(questionId);
+        window.clearTimeout(answerDraftTimer);
+        answerDraftTimer = window.setTimeout(saveLocalProgress, 300);
+        if (changed) cancelAnswerReviews('answer-changed', questionId);
         field.removeAttribute('aria-invalid');
         card.dataset.answerState = changed ? 'dirty' : (stored ? 'saved' : 'empty');
         setStudentAnswerStatus(card, changed ? 'dirty' : 'saved', changed ? 'Niezapisane zmiany.' : 'Odpowiedź jest zapisana.');
         updateStudentAnswerCount(card);
         markAnswerReviewDraftStale(questionId, changed);
         const slide = state.lesson?.slides?.[state.index];
-        if (slide) updateNavigationAccess(slide, state.solved.has(state.index));
+        const nextHasAnswer = Boolean(field.value.trim());
+        if (slide && hasAnswer !== nextHasAnswer) updateNavigationAccess(slide, state.solved.has(state.index));
+        hasAnswer = nextHasAnswer;
       });
 
-      if (!booleanData(card, ['multiline'], true)) {
-        field.addEventListener('keydown', (event) => {
-          if (event.key !== 'Enter' || event.shiftKey) return;
-          event.preventDefault();
-          saveButton?.click();
-        });
-      }
+      field.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || event.isComposing || event.shiftKey) return;
+        if (booleanData(card, ['multiline'], true) && !event.ctrlKey && !event.metaKey) return;
+        event.preventDefault();
+        saveButton?.click();
+      });
 
       saveButton?.addEventListener('click', async () => {
+        if (state.answerSaves.has(questionId)) {
+          setStudentAnswerStatus(card, 'saving', 'Trwa zapis odpowiedzi. Poczekaj chwilę.');
+          return;
+        }
         const result = commitStudentAnswerCard(card, { focusInvalid: true });
         const slide = state.lesson?.slides?.[state.index];
         if (slide) updateNavigationAccess(slide, state.solved.has(state.index));
-        if (!result.valid || !result.changed) return;
+        if (!result.valid || !result.record) return;
         if (!result.persistent) {
           saveProgress();
           return;
         }
+        const request = { lesson: state.lesson, loadRequestId: state.loadRequestId, version: result.record.version };
+        state.answerSaves.set(questionId, request);
+        const current = () => state.lesson === request.lesson && state.loadRequestId === request.loadRequestId
+          && card.isConnected && state.answerSaves.get(questionId) === request;
+        if (!saveButton.dataset.saveLabel) saveButton.dataset.saveLabel = saveButton.textContent;
+        const savedLabel = saveButton.dataset.saveLabel;
         saveButton.disabled = true;
+        saveButton.textContent = 'Zapisuję…';
+        card.setAttribute('aria-busy', 'true');
         setStudentAnswerStatus(card, 'saving', 'Zapisywanie odpowiedzi…');
         try {
-          await saveProgress(true, true);
-          setStudentAnswerStatus(card, 'saved', 'Odpowiedź zapisana w postępie lekcji.');
+          const payload = await saveProgress(true, true);
+          if (!current()) return;
+          const synced = answerSyncConfirmed(payload, questionId, result.record);
+          if (field.value === result.record.answer) {
+            setStudentAnswerStatus(card, synced ? 'saved' : '', synced
+              ? 'Odpowiedź zapisana w postępie lekcji.'
+              : state.localProgressSaved
+                ? 'Odpowiedź zachowana na tym urządzeniu. Zapisywanie postępu na koncie jest wyłączone.'
+                : 'Odpowiedź jest w tej karcie. Trwały zapis nie jest teraz dostępny.');
+          } else {
+            setStudentAnswerStatus(card, 'dirty', 'Poprzednia wersja jest zapisana. Zapisz wprowadzone zmiany.');
+          }
         } catch (_) {
-          setStudentAnswerStatus(card, 'error', 'Odpowiedź jest zapisana na tym urządzeniu. Synchronizacja zostanie ponowiona.');
+          if (!current()) return;
+          saveButton.dataset.retry = 'true';
+          setStudentAnswerStatus(card, 'error', state.localProgressSaved
+            ? 'Odpowiedź jest zachowana na tym urządzeniu. Ponów zapis, aby zsynchronizować ją z kontem.'
+            : 'Nie udało się trwale zapisać odpowiedzi. Zostaw tę kartę otwartą i ponów zapis.');
         } finally {
-          if (booleanData(card, ['allowEdit'], true)) saveButton.disabled = false;
+          if (current()) {
+            card.removeAttribute('aria-busy');
+            const retry = saveButton.dataset.retry === 'true';
+            saveButton.textContent = retry ? 'Ponów zapis' : savedLabel;
+            saveButton.disabled = !retry && !booleanData(card, ['allowEdit'], true);
+            delete saveButton.dataset.retry;
+          }
+          if (state.answerSaves.get(questionId) === request) state.answerSaves.delete(questionId);
         }
       });
     });
@@ -1396,11 +1673,52 @@
         currentResponse: '',
         authorContext: '',
         includeSlide: true,
-        includeTask: false
+        includeTask: false,
+        includeAnswerKey: true,
+        maxChars: 10_000
       });
       if (context) return String(context).slice(0, 10_000);
     }
     return String(key.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 10_000);
+  }
+
+  function answerSyncConfirmed(payload, questionId, record, analysis = false) {
+    if (!payload || payload.effective?.tracking === false) return false;
+    if (payload.saved !== false) return true;
+    const saved = payload.record?.details?.lessonAnswers?.[questionId];
+    if (saved?.answer === record.answer && saved.version >= record.version
+      && (!analysis || saved.aiResponse === record.aiResponse)) return true;
+    throw new Error('LESSON_ANSWER_NOT_SAVED');
+  }
+
+  function offerReviewSyncRetry(card, questionId, record) {
+    card.querySelector('[data-answer-review-sync]')?.remove();
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'lesson-answer-review-cancel';
+    retry.dataset.answerReviewSync = '';
+    retry.textContent = 'Ponów zapis analizy';
+    const lesson = state.lesson, loadRequestId = state.loadRequestId;
+    const current = () => card.isConnected && lesson === state.lesson && loadRequestId === state.loadRequestId
+      && state.studentAnswers.get(questionId)?.aiResponse === record.aiResponse
+      && state.studentAnswers.get(questionId)?.version === record.version;
+    retry.addEventListener('click', async () => {
+      if (!current() || retry.disabled) return;
+      retry.disabled = true;
+      setReviewStatus(card, 'loading', 'Zapisuję analizę…');
+      try {
+        const payload = await saveProgress(true, true);
+        if (!current()) return;
+        const synced = answerSyncConfirmed(payload, questionId, record, true);
+        setReviewStatus(card, synced ? 'success' : '', synced
+          ? 'Analiza jest zapisana w postępie lekcji.'
+          : 'Analiza jest widoczna tutaj. Zapisywanie postępu na koncie jest wyłączone.');
+        retry.remove();
+      } catch (_) {
+        if (current()) setReviewStatus(card, 'error', 'Nie udało się zapisać analizy na koncie. Możesz ponowić sam zapis.');
+      } finally { retry.disabled = false; }
+    });
+    card.querySelector('[data-answer-review-ai]')?.insertAdjacentElement('afterend', retry);
   }
 
   function friendlyAnswerReviewAiError(status, code) {
@@ -1437,7 +1755,26 @@
     return messages[code] || `Nie udało się przeprowadzić analizy AI${status ? ` (błąd ${status})` : ''}.`;
   }
 
-  async function requestAnswerReviewAi(card, record) {
+  function cancelAnswerReviews(reason = 'cancelled', questionId = '') {
+    state.answerReviews.forEach((request, id) => {
+      if (questionId && id !== questionId) return;
+      state.answerReviews.delete(id);
+      request.reason = reason;
+      request.controller.abort();
+      request.card.dataset.aiState = '';
+      request.card.removeAttribute('aria-busy');
+      request.card.querySelector('[data-answer-review-cancel]')?.remove();
+      if (request.button) request.button.disabled = false;
+      if (reason === 'answer-changed') {
+        clearReviewAiResult(request.card);
+        setReviewStatus(request.card, 'stale', 'Odpowiedź zmieniła się. Zapisz ją przed ponowną analizą.');
+      } else if (reason === 'cancelled') {
+        setReviewStatus(request.card, '', 'Analiza została przerwana. Możesz uruchomić ją ponownie.');
+      }
+    });
+  }
+
+  async function requestAnswerReviewAi(card, record, signal) {
     const auth = window.ChemAuth;
     if (!auth || typeof auth.getAccessToken !== 'function') {
       throw new Error('Sesja wygasła. Zaloguj się ponownie.');
@@ -1448,6 +1785,7 @@
     } catch (_) {
       throw new Error('Nie udało się odświeżyć sesji. Zaloguj się ponownie.');
     }
+    if (signal?.aborted) throw new DOMException('Przerwano analizę.', 'AbortError');
     const questionId = validQuestionId(card.dataset.questionId);
     const source = window.ChemLessonAnswerAI.context({ slides: state.lesson?.slides, questionId,
       fallbackQuestion: card.dataset.question || state.answerQuestions.get(questionId) || '',
@@ -1460,6 +1798,7 @@
       lessonAnswerReview: {
         questionId,
         question: String(source.question).slice(0, 8_000),
+        slideContext: String(source.slideContext || '').slice(0, 48_000),
         studentAnswer: record.answer.slice(0, LESSON_ANSWER_LIMIT),
         answerKey: answerKeyAiText(card),
         aiInstruction: String(card.dataset.aiInstruction || '').slice(0, 2_000)
@@ -1474,7 +1813,8 @@
         Accept: 'application/json',
         Authorization: `Bearer ${token}`
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal
     });
     let body = null;
     try { body = await response.json(); } catch (_) {}
@@ -1493,7 +1833,9 @@
   async function analyzeAnswerReview(card) {
     if (card.dataset.aiState === 'loading' || !booleanData(card, ['aiEnabled'], false)) return;
     commitCurrentStudentAnswers();
+    saveProgress();
     const questionId = validQuestionId(card.dataset.questionId);
+    if (state.answerReviews.has(questionId)) return;
     const record = state.studentAnswers.get(questionId);
     if (!questionId || !record?.answer.trim()) {
       updateAnswerReviewBlock(card);
@@ -1501,12 +1843,38 @@
     }
     const button = card.querySelector('[data-answer-review-ai]');
     const version = record.version;
+    const request = {
+      card, button, controller: new AbortController(), lesson: state.lesson,
+      loadRequestId: state.loadRequestId, reason: ''
+    };
+    state.answerReviews.set(questionId, request);
+    const current = () => state.answerReviews.get(questionId) === request && card.isConnected
+      && state.lesson === request.lesson && state.loadRequestId === request.loadRequestId;
     card.dataset.aiState = 'loading';
+    card.querySelector('[data-answer-review-sync]')?.remove();
+    card.setAttribute('aria-busy', 'true');
     if (button) button.disabled = true;
-    clearReviewAiResult(card);
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'lesson-answer-review-cancel';
+    cancel.dataset.answerReviewCancel = '';
+    cancel.textContent = 'Przerwij';
+    cancel.addEventListener('click', () => cancelAnswerReviews('cancelled', questionId));
+    button?.insertAdjacentElement('afterend', cancel);
     setReviewStatus(card, 'loading', 'AI analizuje Twoją odpowiedź…');
+    let abort;
+    const aborted = new Promise((resolve, reject) => {
+      abort = () => reject(new DOMException('Przerwano analizę.', 'AbortError'));
+      request.controller.signal.addEventListener('abort', abort, { once: true });
+    });
+    const deadline = window.setTimeout(() => {
+      request.reason = 'timeout';
+      request.controller.abort();
+    }, LESSON_REVIEW_TIMEOUT_MS);
     try {
-      const response = await requestAnswerReviewAi(card, record);
+      // The deadline also covers a stalled token refresh or response body, not only fetch().
+      const response = await Promise.race([requestAnswerReviewAi(card, record, request.controller.signal), aborted]);
+      if (!current()) return;
       const latest = state.studentAnswers.get(questionId);
       if (!latest || latest.version !== version || latest.answer !== record.answer) {
         setReviewStatus(card, 'stale', 'Odpowiedź zmieniła się podczas analizy. Wynik nie został zapisany.');
@@ -1523,21 +1891,35 @@
       renderReviewAiResult(card, response);
       setReviewStatus(card, 'success', 'Analiza dotyczy najnowszej zapisanej odpowiedzi.');
       try {
-        await saveProgress(true, true);
+        const payload = await saveProgress(true, true);
+        if (!current()) return;
+        if (!answerSyncConfirmed(payload, questionId, updated, true)) {
+          setReviewStatus(card, '', 'Analiza jest widoczna tutaj. Zapisywanie postępu na koncie jest wyłączone.');
+        }
       } catch (_) {
+        if (!current()) return;
         setReviewStatus(card, 'error', 'Analiza jest widoczna, ale nie udało się zsynchronizować jej z postępem.');
+        offerReviewSyncRetry(card, questionId, updated);
       }
     } catch (error) {
-      clearReviewAiResult(card);
-      setReviewStatus(card, 'error', error?.message || 'Nie udało się przeprowadzić analizy AI.');
+      if (!current()) return;
+      setReviewStatus(card, 'error', request.reason === 'timeout'
+        ? 'Analiza trwała zbyt długo. Twoja odpowiedź jest zachowana. Spróbuj ponownie.'
+        : (error?.message || 'Nie udało się przeprowadzić analizy AI.'));
     } finally {
+      window.clearTimeout(deadline);
+      request.controller.signal.removeEventListener('abort', abort);
+      if (!current()) return;
+      state.answerReviews.delete(questionId);
       card.dataset.aiState = '';
+      card.removeAttribute('aria-busy');
+      cancel.remove();
       if (button) {
         const latest = state.studentAnswers.get(questionId);
         button.disabled = !(latest?.answer || '').trim();
         button.textContent = latest?.aiUsed && latest.aiCheckedAnswerVersion === latest.version
-          ? '✨ Zapytaj AI ponownie'
-          : '✨ Zapytaj AI';
+          ? 'Sprawdź ponownie z AI'
+          : 'Sprawdź odpowiedź z AI';
       }
     }
   }
@@ -1818,6 +2200,7 @@
     submit.hidden = perGapMode;
 
     const completeTask = () => {
+      state.taskDrafts.set(task, readValue());
       state.solved.add(state.index);
       state.completedStepIds.add(state.lesson.slides[state.index].id);
       feedback.dataset.state = 'success';
@@ -1896,14 +2279,23 @@
       return { correctCount: correct ? 1 : 0, total: 1, firstWrong: correct ? null : field };
     };
 
-    form.querySelectorAll('input, select').forEach((field) => {
-      field.addEventListener('input', () => clearAnswerFieldState(field));
+    // Keep the learner's own input in this open lesson, separate from grades.
+    const draft = state.taskDrafts.get(task);
+    form.querySelectorAll('input, select').forEach((field, index) => {
+      if (draft) {
+        if (field.type === 'radio') field.checked = field.value === draft;
+        else field.value = Array.isArray(draft) ? draft[index] || '' : draft;
+      }
+      field.addEventListener('input', () => {
+        clearAnswerFieldState(field);
+        state.taskDrafts.set(task, readValue());
+      });
     });
 
     if (perGapMode) {
       form.querySelectorAll('.gap-check-one').forEach((button) => {
         button.addEventListener('click', () => {
-          if (state.solved.has(state.index)) return;
+          if (state.reviewing || state.solved.has(state.index)) return;
           const gapIndex = Number(button.dataset.gapIndex);
           const input = gapFields[gapIndex];
           const attempts = (state.attempts.get(state.index) || 0) + 1;
@@ -1927,7 +2319,7 @@
 
     form.addEventListener('submit', (event) => {
       event.preventDefault();
-      if (state.solved.has(state.index) || perGapMode) return;
+      if (state.reviewing || state.solved.has(state.index) || perGapMode) return;
       const answer = readValue();
       const attempts = (state.attempts.get(state.index) || 0) + 1;
       state.attempts.set(state.index, attempts);
@@ -1943,6 +2335,27 @@
       }
     });
     elements.taskHost.appendChild(form);
+  }
+
+  function adjacentReviewStep(direction) {
+    for (let i = state.index + direction; i >= 0 && i < state.lesson.slides.length; i += direction) {
+      if (canVisitStep(i)) return i;
+    }
+    return -1;
+  }
+
+  function moveStep(direction) {
+    if (state.navigationPending || elements.navigation.hidden) return;
+    if (!state.reviewing) {
+      if (direction === 1) void goNext();
+      else goPrevious();
+      return;
+    }
+    const index = adjacentReviewStep(direction);
+    if (index >= 0) {
+      state.index = index;
+      renderSlide();
+    } else if (direction > 0) showCompletion(false);
   }
 
   async function goNext() {
@@ -2058,6 +2471,10 @@
   }
 
   function showCompletion(persist = true) {
+    cancelAnswerReviews('navigation');
+    if (state.reviewing && state.beforeReview != null) state.index = state.beforeReview;
+    state.beforeReview = null;
+    state.reviewing = false;
     state.completed = true;
     const unresolvedTasks = state.lesson.slides.filter(
       (slide, index) => slide.task && !state.solved.has(index)
@@ -2066,6 +2483,7 @@
     elements.navigation.hidden = true;
     elements.error.hidden = true;
     elements.completion.hidden = false;
+    setPlanSearch(false);
     elements.progressBar.style.width = '100%';
     elements.lessonPosition.textContent = 'Lekcja ukończona';
     elements.completionMessage.textContent = unresolvedTasks
@@ -2081,10 +2499,13 @@
       }));
     } catch (_) {}
     if (persist) saveProgress(true);
-    elements.restart.focus();
+    elements.review.hidden = !state.lesson.slides.some((_, i) => canVisitStep(i, true));
+    (elements.review.hidden ? elements.restart : elements.review).focus();
   }
 
   async function restartLesson() {
+    cancelAnswerReviews('navigation');
+    window.clearTimeout(answerDraftTimer);
     if (state.navigationPending || !state.lesson) return;
     const requestId = state.loadRequestId;
     state.navigationPending = true;
@@ -2093,11 +2514,16 @@
     state.index = 0;
     state.maxReached = 0;
     state.solved = new Set();
+    state.taskDrafts.clear();
+    state.beforeReview = null;
+    state.reviewing = false;
     state.completedStepIds = new Set();
     state.completed = false;
     applyNavigationPolicy();
     state.attempts = new Map();
     state.studentAnswers = new Map();
+    state.answerDrafts = new Map();
+    state.answerSaves = new Map();
     elements.restart.disabled = true;
     elements.resetProgress.disabled = true;
     let resetFailed = false;
@@ -2144,6 +2570,8 @@
     if (event.target === elements.libraryDialog) closeLessonLibrary();
   });
   window.addEventListener('pagehide', event => {
+    saveLocalProgress();
+    cancelAnswerReviews('navigation');
     if (event.persisted) return;
     window.ChemProgressiveImage.cancelVisible(elements.slideContent);
     state.mediaObjectUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
@@ -2158,23 +2586,45 @@
   });
   window.addEventListener('focus', () => { void refreshExamProgress(true); });
   elements.retry.addEventListener('click', loadLesson);
-  elements.previous.addEventListener('click', goPrevious);
-  elements.next.addEventListener('click', goNext);
+  elements.previous.addEventListener('click', () => moveStep(-1));
+  elements.next.addEventListener('click', () => moveStep(1));
   elements.sequenceToggle.addEventListener('change', toggleSequentialLearning);
   elements.resetProgress.addEventListener('click', confirmResetProgress);
-  elements.restart.addEventListener('click', () => { void restartLesson(); });
+  elements.restart.addEventListener('click', confirmResetProgress);
+  elements.returnStep.addEventListener('click', () => {
+    if (state.navigationPending || elements.returnStep.hidden) return;
+    stepFinder.clear();
+    elements.outlineList.children[Number(elements.returnStep.dataset.index)]?.querySelector('button').click();
+  });
+  elements.review.addEventListener('click', () => {
+    if (state.navigationPending || !state.completed) return;
+    state.reviewing = true;
+    state.beforeReview = state.index;
+    const first = state.lesson.slides.findIndex((_, i) => canVisitStep(i));
+    if (first < 0) { state.reviewing = false; return; }
+    state.index = first;
+    stepFinder.clear();
+    renderSlide();
+  });
   document.addEventListener('chemdisk-mathjax-ready', () => typesetMath(elements.slideContent));
   document.addEventListener('keydown', (event) => {
-    if (elements.navigation.hidden || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (elements.navigation.hidden || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
+      || event.shiftKey || document.querySelector('dialog[open]')) return;
     const target = event.target;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
-    if (event.key === 'ArrowLeft') goPrevious();
-    if (event.key === 'ArrowRight' && !elements.next.disabled) goNext();
+    if (target?.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return;
+    if (event.key === 'ArrowLeft' && !elements.previous.disabled) moveStep(-1);
+    if (event.key === 'ArrowRight' && !elements.next.disabled) moveStep(1);
   });
 
   initializePermissions();
   initializeTheme();
   loadUiPreferences();
   applyUiState();
+  if (typeof ResizeObserver === 'function') {
+    const topbarObserver = new ResizeObserver(updateTopbarHeight);
+    topbarObserver.observe(document.querySelector('.topbar'));
+    const outlineObserver = new ResizeObserver(revealOutlineStep);
+    outlineObserver.observe(elements.outlineList);
+  } else window.addEventListener('resize', updateTopbarHeight);
   await loadLesson();
 })();

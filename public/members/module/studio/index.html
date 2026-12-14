@@ -23,6 +23,11 @@
   <link rel="stylesheet" href="/assets/css/media-manager.css">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="presentation-editor.css">
+  <link rel="stylesheet" href="lesson-editor.css">
+  <link rel="stylesheet" href="flashcard-editor.css">
+  <link rel="stylesheet" href="exam-editor.css">
+  <link rel="stylesheet" href="prompt-editor.css">
   <script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>
   <script src="/assets/js/auth.js"></script>
   <script src="/assets/js/content-library.js"></script>
@@ -45,6 +50,7 @@
   <script src="assessment-editor.js"></script>
   <script src="presentation-model.js"></script>
   <script src="/assets/js/quiz-practice.js"></script>
+  <script src="/assets/js/study-scheduler.js"></script>
   <script src="/assets/js/quiz-occlusion-model.js"></script>
   <script src="quiz-csv.js"></script>
   <script src="quiz-model.js"></script>
@@ -98,8 +104,7 @@
         </optgroup>
         <optgroup label="Wygląd platformy">
           <option value="dashboard">Edytor panelu kursanta</option>
-          <option value="landing">Edytor strony głównej</option>
-          <option value="assets">Logo i obrazy</option>
+          <option value="landing">Strona i wygląd</option>
         </optgroup>
         <optgroup label="Zarządzanie">
           <option value="progress">Postępy i raporty</option>
@@ -110,7 +115,6 @@
           <option value="forms">Formularze i wiadomości</option>
           <option value="content-settings">Biblioteki materiałów</option>
           <option value="dashboard-settings">Ustawienia panelu kursanta</option>
-          <option value="landing-settings">Publikacja strony głównej</option>
           <option value="env">Generator .env</option>
         </optgroup>
       </select>
@@ -241,24 +245,12 @@
               <svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><rect x="5" y="7" width="30" height="26" rx="4"></rect><circle cx="14" cy="16" r="3"></circle><path d="m9 29 8-8 5 5 4-4 5 7"></path></svg>
             </span>
             <span class="project-copy">
-              <small>Lekcje i quizy</small>
-              <strong>Biblioteka obrazów</strong>
-              <span>Wspólne obrazy do lekcji i quizów. Dodawaj zdjęcia, twórz miniatury i korzystaj z nich wielokrotnie.</span>
+              <small>Biblioteka lekcji</small>
+              <strong>Obrazy lekcji</strong>
+              <span>Dodawaj zdjęcia i miniatury do przypisanego kontenera lekcji. Korzystaj z obrazów w wielu lekcjach.</span>
             </span>
             <span class="project-arrow" aria-hidden="true">→</span>
           </button>
-
-          <a class="project-card project-card-media" href="/members/module/studio/landing/?assets=1" data-tool-group="appearance">
-            <span class="project-icon" aria-hidden="true">
-              <svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><path d="M20 4C10 4 4 11 4 20s7 16 15 16h3a4 4 0 0 0 0-8h-1a3 3 0 0 1 0-6h7c6 0 8-3 8-7 0-6-8-11-16-11Z"></path><circle cx="12" cy="14" r="2"></circle><circle cx="20" cy="10" r="2"></circle><circle cx="28" cy="14" r="2"></circle><circle cx="10" cy="23" r="2"></circle></svg>
-            </span>
-            <span class="project-copy">
-              <small>Gotowe linki do udostępniania</small>
-              <strong>Logo i obrazy strony</strong>
-              <span>Wgraj logo lub obraz i skopiuj link. Pliki w tej bibliotece są publiczne.</span>
-            </span>
-            <span class="project-arrow" aria-hidden="true">→</span>
-          </a>
 
           <a class="project-card project-card-dashboard" href="/members/module/studio/landing/" data-tool-group="appearance">
             <span class="project-icon" aria-hidden="true">
@@ -266,8 +258,8 @@
             </span>
             <span class="project-copy">
               <small>Szkic, podgląd i publikacja</small>
-              <strong>Edytor strony głównej</strong>
-              <span>Układaj sekcje strony głównej, zmieniaj teksty, obrazy i kolory.</span>
+              <strong>Strona i wygląd</strong>
+              <span>Edytuj stronę główną, logo, kolory i obrazy. Zarządzaj publikacją w jednym miejscu.</span>
             </span>
             <span class="project-arrow" aria-hidden="true">→</span>
           </a>
@@ -349,11 +341,6 @@
           <a class="project-card project-card-dashboard" href="/members/module/studio/admin/?tab=dashboard" data-tool-group="management">
             <span class="project-icon" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><rect x="4" y="6" width="32" height="28" rx="4"></rect><path d="M4 14h32M12 21h16M12 28h16"></path><circle cx="17" cy="21" r="2"></circle><circle cx="24" cy="28" r="2"></circle></svg></span>
             <span class="project-copy"><small>Ustawienia i źródło panelu</small><strong>Ustawienia panelu kursanta</strong><span>Włączaj kafelki skrótów, edytuj źródło panelu i przywracaj jego domyślną wersję.</span></span>
-            <span class="project-arrow" aria-hidden="true">→</span>
-          </a>
-          <a class="project-card project-card-dashboard" href="/members/module/studio/admin/?tab=landing" data-tool-group="management">
-            <span class="project-icon" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><rect x="4" y="6" width="32" height="28" rx="4"></rect><path d="M4 14h32M13 23h14M20 18v12"></path></svg></span>
-            <span class="project-copy"><small>Dostępność strony głównej</small><strong>Publikacja strony głównej</strong><span>Wybierz źródło strony i miejsce publikacji jej ustawień.</span></span>
             <span class="project-arrow" aria-hidden="true">→</span>
           </a>
         </div>
@@ -583,25 +570,27 @@
         </div>
       </section>
 
-      <section class="workspace-view" id="lesson-workspace" data-workspace="lesson" hidden>
+      <section class="workspace-view" id="lesson-workspace" data-workspace="lesson" data-lesson-view="canvas" hidden>
         <div class="workspace-toolbar">
           <div>
-            <span class="eyebrow">Edytor lekcji</span>
-            <h1>Interaktywna lekcja</h1>
+            <span class="eyebrow">Studio / Lekcje</span>
+            <h1>Kreator lekcji</h1>
           </div>
           <div class="toolbar-actions">
-            <details class="toolbar-overflow"><summary>Więcej <span aria-hidden="true">⌄</span></summary><div class="toolbar-overflow-menu">
-<button class="button button-soft" id="lesson-import-button" type="button">Importuj .md</button>
-<button class="button button-soft" id="lesson-source-button" type="button">Edytuj kod</button>
-<button class="button button-soft" id="lesson-copy-button" type="button">Kopiuj</button>
-<button class="button button-soft" id="lesson-download-button" type="button">
-              <span aria-hidden="true">↓</span> Pobierz .md
-            </button>
-<button class="button button-danger" id="lesson-repository-delete-button" type="button" disabled>Usuń</button>
+            <details class="toolbar-overflow"><summary>Plik <span aria-hidden="true">⌄</span></summary><div class="toolbar-overflow-menu">
+                <button class="button button-soft button-new-lesson" id="lesson-new-button" type="button">＋ Nowa lekcja</button>
+                <button class="button button-soft" id="lesson-import-button" type="button">Importuj .md</button>
+                <button class="button button-soft" id="lesson-source-button" type="button">Edytuj kod</button>
+                <button class="button button-soft" id="lesson-copy-button" type="button">Kopiuj</button>
+                <button class="button button-soft" id="lesson-download-button" type="button">
+                  <span aria-hidden="true">↓</span> Pobierz .md
+                </button>
+                <button class="button button-danger" id="lesson-repository-delete-button" type="button" aria-label="Usuń lekcję" disabled>Usuń</button>
             </div></details>
             <input id="lesson-file-input" type="file" accept=".md,text/markdown,text/plain" hidden>
-            <button class="button button-soft button-new-lesson" id="lesson-new-button" type="button">
-              <span aria-hidden="true">＋</span> Nowa lekcja
+            <button class="button button-soft" id="lesson-images-button" type="button" aria-haspopup="dialog">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>
+              Obrazy lekcji
             </button>
             <button class="button button-soft" id="lesson-preview-shortcut" type="button">Podgląd ucznia</button>
             <button class="button button-primary" id="lesson-repository-save-button" type="button">Opublikuj</button>
@@ -611,10 +600,16 @@
           </div>
         </div>
 
+        <nav class="lesson-view-switch" aria-label="Widok kreatora lekcji">
+          <button type="button" data-lesson-view="canvas" aria-pressed="true" aria-controls="lesson-canvas-panel">Treść</button>
+          <button type="button" data-lesson-view="palette" aria-pressed="false" aria-controls="lesson-palette-panel">Dodaj element</button>
+          <button type="button" data-lesson-view="inspector" aria-pressed="false" aria-controls="lesson-inspector-panel">Ustawienia</button>
+          <button type="button" data-lesson-view="preview" aria-pressed="false" aria-controls="lesson-inspector-panel">Podgląd</button>
+        </nav>
         <div class="builder-layout">
-          <aside class="palette-panel" aria-label="Klocki lekcji">
+          <aside class="palette-panel" id="lesson-palette-panel" aria-label="Elementy lekcji">
             <div class="panel-heading">
-              <div><small>Biblioteka</small><strong>Treść slajdu</strong></div>
+              <div><small>Elementy</small><strong>Dodaj do slajdu</strong></div>
               <div class="panel-heading-actions">
                 <span class="count-badge" id="lesson-slide-count">1</span>
                 <button class="panel-collapse-button" type="button" data-studio-toggle="palette" aria-label="Zwiń bibliotekę" aria-expanded="true" title="Zwiń bibliotekę">
@@ -624,7 +619,7 @@
             </div>
             <label class="palette-search">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
-              <input id="lesson-palette-search" type="search" placeholder="Szukaj klocka…" autocomplete="off">
+              <input id="lesson-palette-search" type="search" placeholder="Szukaj elementu…" aria-label="Szukaj elementu lekcji" autocomplete="off">
             </label>
 
             <details class="repository-library lesson-repository-library">
@@ -663,7 +658,7 @@
                     <span class="palette-symbol is-blue">T</span><span><strong>Tekst</strong><small>Styl, kolor, tło i wyrównanie</small></span>
                   </button>
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="image" data-search="obraz zdjęcie url link">
-                    <span class="palette-symbol is-violet">▧</span><span><strong>Obraz</strong><small>Biblioteka lub adres URL</small></span>
+                    <span class="palette-symbol is-violet">▧</span><span><strong>Obraz</strong><small>Wklej, wgraj lub wybierz z biblioteki</small></span>
                   </button>
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="list" data-search="lista punkty numerowana">
                     <span class="palette-symbol is-blue">☷</span><span><strong>Lista</strong><small>Punktowana lub numerowana</small></span>
@@ -675,7 +670,7 @@
                     <span class="palette-symbol is-violet">❞</span><span><strong>Cytat</strong><small>Wyróżniony fragment</small></span>
                   </button>
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="callout" data-search="uwaga wskazówka komunikat">
-                    <span class="palette-symbol is-amber">!</span><span><strong>Callout</strong><small>Wskazówka lub uwaga</small></span>
+                    <span class="palette-symbol is-amber">!</span><span><strong>Wyróżnienie</strong><small>Wskazówka lub uwaga</small></span>
                   </button>
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="code" data-search="kod wzór blok">
                     <span class="palette-symbol is-navy">&lt;/&gt;</span><span><strong>Blok kodu</strong><small>Monospace</small></span>
@@ -760,7 +755,7 @@
                     <span class="palette-symbol is-teal">∑</span><span><strong>Kreator równań</strong><small>Chemia, matematyka, strzałki i temperatura</small></span>
                   </button>
                   <button class="palette-item palette-item-featured" type="button" draggable="true" data-lesson-add="ai" data-search="ai sztuczna inteligencja pytanie pomoc asystent slajd">
-                    <span class="palette-symbol is-violet">✦</span><span><strong>Zapytaj AI</strong><small>Pytania do slajdu</small></span>
+                    <span class="palette-symbol is-violet">?</span><span><strong>Zapytaj AI</strong><small>Pytania do slajdu</small></span>
                   </button>
                   <button class="palette-item palette-item-featured" type="button" draggable="true" data-lesson-add="board" data-search="tablica interaktywna whiteboard bitpaper rysowanie">
                     <span class="palette-symbol is-blue">✎</span><span><strong>Tablica</strong><small>Whiteboard lub BitPaper</small></span>
@@ -770,35 +765,45 @@
             </div>
           </aside>
 
-          <section class="canvas-panel" aria-label="Układ lekcji">
+          <section class="canvas-panel" id="lesson-canvas-panel" aria-label="Układ lekcji">
             <div class="document-settings lesson-document-settings">
               <label>
                 <span>Nazwa pliku</span>
                 <div class="filename-field">
                   <input id="lesson-filename-input" type="text" maxlength="80" value="nowa-lekcja.md" spellcheck="false">
-                  <small>Opublikuj lekcję, aby udostępnić zmiany w kursie. Możesz też pobrać kopię pliku.</small>
+                  <small>Nazwa pliku określa folder zdjęć tej lekcji.</small>
                 </div>
               </label>
               <label>
                 <span>Tytuł lekcji</span>
                 <input id="lesson-title-input" type="text" maxlength="120" placeholder="Nowa lekcja">
               </label>
+              <details class="lesson-document-options">
+                <summary>Ustawienia zdjęć i nawigacji</summary>
               <label class="lesson-media-setting">
                 <span>Nowe obrazy lekcji</span>
                 <select id="lesson-media-scope" aria-describedby="lesson-media-scope-help">
-                  <option value="shared">Wspólna biblioteka lekcji i quizów</option>
+                  <option value="shared">Wspólna biblioteka obrazów</option>
                   <option value="local">Folder tej lekcji</option>
                 </select>
-                <small id="lesson-media-scope-help">Wybierz domyślną bibliotekę dodawania zdjęć. Istniejące obrazy zachowują swoje miejsce.</small>
+                <small id="lesson-media-scope-help">Dotyczy nowych plików dodawanych na slajdzie. „Obrazy lekcji” zawsze otwiera folder tej lekcji.</small>
               </label>
               <label class="lesson-navigation-setting">
                 <span><input id="lesson-allow-skip" type="checkbox" role="switch" aria-describedby="lesson-allow-skip-help"> Pozwól uczestnikom pomijać kroki</span>
                 <small id="lesson-allow-skip-help">Wyłączone: uczestnik przechodzi lekcję po kolei. Wyjątki ustawisz w Studio → Postępy. Zmiana zadziała po publikacji.</small>
               </label>
+              </details>
             </div>
             <div class="canvas-topline">
               <div><small>Scenariusz</small><strong>Slajdy lekcji</strong></div>
               <button class="mini-button" type="button" data-lesson-add="slide">＋ Dodaj slajd</button>
+            </div>
+            <div class="lesson-quick-insert" role="group" aria-label="Szybkie dodawanie treści">
+              <button type="button" data-lesson-add="style">Tekst</button>
+              <button type="button" data-lesson-add="image">Obraz</button>
+              <button type="button" data-lesson-add="task-choice">Pytanie wyboru</button>
+              <button type="button" data-lesson-add="student-answer">Pytanie otwarte</button>
+              <span></span>
             </div>
             <div class="builder-canvas lesson-canvas" id="lesson-canvas" data-drop-root="lesson"></div>
           </section>
@@ -834,10 +839,11 @@
             <h1>Instrukcje asystenta</h1>
           </div>
           <div class="toolbar-actions">
+            <button class="button button-soft" id="prompt-new-button" type="button">Nowa instrukcja</button>
             <details class="toolbar-overflow"><summary>Więcej <span aria-hidden="true">⌄</span></summary><div class="toolbar-overflow-menu">
 <button class="button button-soft" id="prompt-import-button" type="button">Importuj plik</button>
 <button class="button button-soft" id="prompt-source-button" type="button">Kod źródłowy</button>
-<button class="button button-soft" id="prompt-copy-button" type="button">Kopiuj</button>
+<button class="button button-soft" id="prompt-copy-button" type="button">Kopiuj plik</button>
 <button class="button button-soft" id="prompt-download-button" type="button">↓ Pobierz plik</button>
 <button class="button button-danger" id="prompt-repository-delete-button" type="button" disabled>Usuń</button>
             </div></details>
@@ -850,11 +856,10 @@
         </div>
 
         <div class="builder-layout prompt-builder-layout">
-          <aside class="palette-panel" aria-label="Biblioteka promptów">
+          <aside class="palette-panel" aria-label="Biblioteka instrukcji AI">
             <div class="panel-heading">
-              <div><small>Twoja biblioteka</small><strong>Gotowe prompty</strong></div>
+              <div><small>Zapisane pliki</small><strong>Biblioteka instrukcji</strong></div>
               <div class="panel-heading-actions">
-                <span class="count-badge" id="prompt-point-count">1</span>
                 <button class="panel-collapse-button" type="button" data-studio-toggle="palette" aria-label="Zwiń bibliotekę" aria-expanded="true" title="Zwiń bibliotekę">
                   <span aria-hidden="true">‹</span>
                 </button>
@@ -863,7 +868,7 @@
             <div class="palette-scroll prompt-palette-scroll">
               <label class="palette-search">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4 4"></path></svg>
-                <input id="prompt-asset-search" type="search" placeholder="Szukaj promptu…" autocomplete="off">
+                <input id="prompt-asset-search" type="search" placeholder="Szukaj instrukcji…" aria-label="Szukaj instrukcji w bibliotece" autocomplete="off">
               </label>
               <label class="repository-picker repository-picker-prompt">
                 <span>Biblioteka</span>
@@ -872,11 +877,12 @@
               <button class="button button-soft" id="prompt-library-refresh" type="button">↻ Odśwież listę</button>
                 <p class="prompt-repository-status" id="prompt-asset-status" role="status" aria-live="polite">Wczytywanie biblioteki…</p>
               <div class="repository-asset-list prompt-repository-list" id="prompt-asset-list"></div>
-              <div class="prompt-help-card">
-                <strong>JSON czy TXT?</strong>
-                <p>JSON zawiera jedną instrukcję. TXT może mieć wiele instrukcji wybieranych w linku parametrem <code>punkt</code>.</p>
-                <p>Zapisz instrukcję, aby wykorzystać ją w kursie. Możesz też pobrać kopię lub wczytać plik z urządzenia.</p>
-              </div>
+              <details class="prompt-help-card">
+                <summary>Jak wybrać format?</summary>
+                <p><strong>JSON</strong> — jedna instrukcja dla asystenta. Wpisujesz samą treść; plik tworzy się automatycznie.</p>
+                <p><strong>TXT</strong> — kilka wariantów instrukcji. Numer punktu wybiera wariant w linku do czatu przez parametr <code>punkt</code>.</p>
+                <p>Zapisz plik w bibliotece, aby użyć go w kursie. Zmiany w edytorze są też zachowywane jako szkic na tym urządzeniu.</p>
+              </details>
             </div>
           </aside>
 
@@ -884,26 +890,29 @@
             <div class="document-settings prompt-document-settings">
               <label>
                 <span>Nazwa pliku</span>
-                <input id="prompt-filename-input" type="text" maxlength="84" value="nowy-prompt.json" spellcheck="false">
+                <input id="prompt-filename-input" type="text" maxlength="84" value="nowy-prompt.json" spellcheck="false" aria-describedby="prompt-filename-help">
+                <small id="prompt-filename-help">Bez spacji i polskich znaków, np. asystent-chemii.json</small>
               </label>
               <label>
                 <span>Format</span>
                 <select id="prompt-format-select">
                   <option value="json">JSON — jedna instrukcja</option>
-                  <option value="txt">TXT — numerowane punkty</option>
+                  <option value="txt">TXT — warianty instrukcji</option>
                 </select>
               </label>
             </div>
+            <div class="prompt-editor-status"><span id="prompt-save-status"></span><span class="prompt-validation-status" id="prompt-validation-status" role="status" aria-live="polite"></span></div>
 
             <section class="prompt-json-editor" id="prompt-json-editor">
-              <label for="prompt-instruction-input">Instrukcja systemowa dla asystenta</label>
-              <textarea id="prompt-instruction-input" maxlength="10000" rows="18" placeholder="Opisz rolę asystenta, sposób prowadzenia ucznia, ograniczenia i oczekiwany format odpowiedzi."></textarea>
-              <small>Napisz, jak asystent ma odpowiadać i w czym pomagać. Maksymalnie 10 000 znaków.</small>
+              <label for="prompt-instruction-input">Jak ma odpowiadać asystent?</label>
+              <p class="prompt-editor-hint" id="prompt-instruction-help">Opisz jego rolę, sposób pomagania uczniowi i zasady odpowiedzi.</p>
+              <textarea id="prompt-instruction-input" maxlength="10000" rows="18" aria-describedby="prompt-instruction-help prompt-character-count" placeholder="Jesteś nauczycielem chemii. Pomagaj uczniowi krok po kroku. Zanim podasz rozwiązanie, poproś o jego propozycję…"></textarea>
+              <div class="prompt-editor-footnote"><small>Wpisz instrukcję zwykłym tekstem.</small><span id="prompt-character-count">0 / 10 000</span></div>
             </section>
 
             <section class="prompt-points-editor" id="prompt-points-editor" hidden>
               <div class="canvas-topline">
-                <div><small>Zestaw instrukcji</small><strong>Punkty wybierane przez moduł czatu</strong></div>
+                <div><strong>Warianty instrukcji <span class="count-badge" id="prompt-point-count">1</span></strong><small>Każdy punkt to osobna instrukcja dla czatu.</small></div>
                 <button class="mini-button" id="prompt-add-point-button" type="button">＋ Dodaj punkt</button>
               </div>
               <div class="prompt-points-list" id="prompt-points-list"></div>
@@ -912,12 +921,11 @@
 
           <aside class="inspector-panel prompt-preview-panel" aria-label="Podgląd promptu">
             <div class="panel-heading">
-              <div><small>Walidacja na żywo</small><strong>Podgląd pliku</strong></div>
+              <div><small>Tworzony automatycznie</small><strong>Podgląd pliku</strong></div>
               <button class="panel-collapse-button" type="button" data-studio-toggle="inspector" aria-label="Zwiń podgląd" aria-expanded="true" title="Zwiń podgląd">
                 <span aria-hidden="true">›</span>
               </button>
             </div>
-            <div class="prompt-validation-status" id="prompt-validation-status" role="status" aria-live="polite"></div>
             <pre class="prompt-source-preview" id="prompt-source-preview"></pre>
           </aside>
         </div>
@@ -930,10 +938,16 @@
             <h1>Quizy i pule fiszek</h1>
           </div>
           <div class="toolbar-actions">
-            <button class="button button-soft" id="quiz-new-button" type="button">＋ Nowy</button>
-            <button class="button button-soft" id="quiz-new-deck-button" type="button">＋ Nowa pula fiszek</button>
-            <button class="button button-soft" id="quiz-import-csv-button" type="button">Importuj CSV</button>
-            <button class="button button-danger" id="quiz-delete-button" type="button" disabled>Usuń</button>
+            <details class="toolbar-overflow">
+              <summary>Plik <span aria-hidden="true">⌄</span></summary>
+              <div class="toolbar-overflow-menu">
+                <button class="button button-soft" id="quiz-new-button" type="button">＋ Nowy quiz</button>
+                <button class="button button-soft" id="quiz-new-deck-button" type="button">＋ Nowa pula fiszek</button>
+                <button class="button button-soft" id="quiz-import-csv-button" type="button">Importuj CSV</button>
+                <button class="button button-danger" id="quiz-delete-button" type="button" disabled>Usuń</button>
+              </div>
+            </details>
+            <button class="button button-soft" id="quiz-jump-button" type="button">Znajdź pytanie</button>
             <button class="button button-soft" id="quiz-save-draft-button" type="button">Zapisz szkic</button>
             <button class="button button-primary" id="quiz-publish-button" type="button">Opublikuj</button>
           </div>
@@ -1001,6 +1015,11 @@
               <div><small>Scenariusz</small><h2>Pytania</h2></div>
               <span id="quiz-question-count">0 pytań</span>
             </div>
+            <div class="quiz-question-search">
+              <input type="search" id="quiz-question-search" placeholder="Numer, treść lub odpowiedź…" aria-label="Wyszukaj pytanie lub fiszkę">
+              <button type="button" id="quiz-question-find" class="button button-soft">Znajdź następne</button>
+              <small id="quiz-question-found" aria-live="polite"></small>
+            </div>
             <div class="quiz-question-list" id="quiz-question-list"></div>
             <p class="quiz-builder-status" id="quiz-builder-status" role="status" aria-live="polite">Gotowe.</p>
             <details class="quiz-report-disclosure" id="quiz-report-disclosure">
@@ -1031,19 +1050,50 @@
             <input id="presentation-title" type="text" maxlength="180" value="Nowa prezentacja" aria-label="Tytuł prezentacji">
           </div>
           <div class="presentation-toolbar-tools" aria-label="Narzędzia prezentacji">
-            <button type="button" data-presentation-action="new">＋ Nowa</button>
-            <button type="button" data-presentation-action="undo" title="Cofnij">↶</button>
-            <button type="button" data-presentation-action="redo" title="Ponów">↷</button>
-            <button type="button" data-presentation-action="focus" aria-pressed="false">Większy slajd</button>
-            <button type="button" data-presentation-action="preview">▶ Podgląd</button>
-            <button type="button" data-presentation-action="images" title="Obrazy zapisane tylko w tej prezentacji">▧ Obrazy prezentacji</button>
+            <details class="presentation-tool-menu"><summary>Plik <span aria-hidden="true">⌄</span></summary><div class="presentation-menu-items">
+              <button type="button" data-presentation-action="new">Nowa prezentacja</button>
+              <button type="button" data-presentation-action="export-pdf" id="presentation-btn-export-pdf">Eksportuj do PDF</button>
+              <button type="button" data-presentation-action="focus" aria-pressed="false">Większy slajd</button>
+            </div></details>
+            <button type="button" id="presentation-ai-button" aria-haspopup="dialog" aria-controls="presentation-ai-settings">Pomoc AI</button>
+            <button type="button" data-presentation-action="images" title="Biblioteka obrazów tej prezentacji">Obrazy</button>
+            <button type="button" data-presentation-action="preview">Podgląd <span aria-hidden="true">↗</span></button>
             <button type="button" class="is-primary" data-presentation-action="save">Zapisz szkic</button>
             <button type="button" class="is-publish" data-presentation-action="publish">Opublikuj</button>
           </div>
         </div>
+        <dialog id="presentation-ai-settings" class="presentation-ai-settings" aria-labelledby="presentation-ai-title">
+          <form id="presentation-ai-form">
+            <header><div><span class="eyebrow">Ustawienia prezentacji</span><h2 id="presentation-ai-title">Pomoc AI</h2></div>
+              <button type="button" class="button button-soft" data-ai-dismiss aria-label="Zamknij bez zmian">×</button>
+            </header>
+            <div class="presentation-ai-fields">
+              <label class="presentation-ai-toggle"><input type="checkbox" name="enabled"> Pozwól uczniom zadawać pytania AI</label>
+              <p>Wskazówki autora są dołączane w każdym włączonym trybie. Ze slajdów AI odczyta tekst, tabele, wzory i opisy ALT. Notatki prezentera, klucze i omówienia quizów pozostają poza rozmową.</p>
+              <fieldset>
+                <legend>Cała prezentacja</legend>
+                <label>Domyślny zakres
+                  <select name="scope"><option value="slide">Bieżący slajd</option><option value="presentation">Cała prezentacja</option><option value="author">Tylko kontekst autora</option></select>
+                </label>
+                <label>Kontekst autora <textarea name="context" rows="3" maxlength="16000" placeholder="Np. Uczniowie znają już pojęcie mola. W obliczeniach przyjmujemy objętość 22,4 dm³."></textarea></label>
+              </fieldset>
+              <fieldset>
+                <legend id="presentation-ai-slide-label">Bieżący slajd</legend>
+                <label>Zakres na tym slajdzie
+                  <select name="slideScope"><option value="inherit">Jak w prezentacji</option><option value="slide">Ten slajd</option><option value="presentation">Cała prezentacja</option><option value="author">Tylko kontekst autora</option><option value="off">Wyłącz na tym slajdzie</option></select>
+                </label>
+                <label>Dodatkowy kontekst tego slajdu <textarea name="slideContext" rows="3" maxlength="16000" placeholder="Dodaj definicję, dane do zadania lub opisz, co przedstawia ilustracja."></textarea></label>
+              </fieldset>
+              <p>Wskazówki mogą pojawić się w odpowiedzi. Nie wpisuj poufnych danych. Dołączane są tylko wskazówki bieżącego slajdu i wspólne dla prezentacji.</p>
+              <details id="presentation-ai-preview"><summary>Sprawdź, co otrzyma AI</summary><pre></pre></details>
+              <p id="presentation-ai-status" role="status"></p>
+            </div>
+            <footer><button type="button" class="button button-soft" data-ai-dismiss>Anuluj</button><button type="submit" class="button button-primary">Zastosuj</button></footer>
+          </form>
+        </dialog>
         <div class="presentation-builder-shell">
           <aside class="presentation-slides-panel">
-            <details class="repository-library studio-builder-repository-library presentation-repository-library" open>
+            <details class="repository-library studio-builder-repository-library presentation-repository-library">
               <summary>
                 <span><strong>Zapisane prezentacje</strong><small>Otwórz do edycji</small></span>
                 <span aria-hidden="true">⌄</span>
@@ -1059,35 +1109,43 @@
                 <div id="presentation-library" class="repository-asset-list presentation-library" aria-label="Zapisane prezentacje"></div>
               </div>
             </details>
-            <header><div><small>Scenariusz</small><strong>Slajdy</strong></div><button type="button" data-presentation-action="add-slide">＋</button></header>
+            <header><div><small>Prezentacja</small><strong>Slajdy <span id="presentation-slide-count"></span></strong></div><button type="button" id="presentation-slides-toggle" aria-controls="presentation-slide-list presentation-slide-search" aria-expanded="true">Zwiń</button><button type="button" data-presentation-action="add-slide" aria-label="Dodaj slajd" title="Dodaj slajd">＋</button></header>
+            <div class="presentation-slide-search" id="presentation-slide-search">
+              <input id="presentation-slide-find" type="search" aria-label="Znajdź slajd po numerze, tytule lub treści" placeholder="Znajdź slajd…">
+              <button type="button" id="presentation-slide-find-next" aria-label="Następny pasujący slajd" title="Następny wynik (Enter)">↵</button>
+              <small id="presentation-slide-result" role="status"></small>
+            </div>
             <div class="presentation-slide-list" id="presentation-slide-list"></div>
           </aside>
           <main class="presentation-stage-panel">
-            <div class="presentation-insert-toolbar">
-              <button type="button" data-presentation-action="undo" title="Cofnij (Ctrl+Z)" disabled>↶ Cofnij</button>
-              <button type="button" data-presentation-action="redo" title="Ponów (Ctrl+Y)" disabled>↷ Ponów</button>
-              <div class="presentation-toolbar-separator"></div>
-              <button type="button" data-presentation-add="heading"><b>H</b> Nagłówek</button>
-              <button type="button" data-presentation-add="text"><b>T</b> Tekst</button>
-              <button type="button" data-presentation-add="image"><b>▧</b> Obraz</button>
-              <button type="button" data-presentation-add="shape"><b>▭</b> Kształt</button>
-              <button type="button" data-presentation-add="circle"><b>○</b> Koło</button>
-              <button type="button" data-presentation-add="line"><b>―</b> Linia</button>
-              <button type="button" data-presentation-add="arrow"><b>→</b> Strzałka</button>
-              <button type="button" data-presentation-add="table"><b>▦</b> Tabela</button>
-              <button type="button" data-presentation-add="formula"><b>∑</b> Wzór</button>
-              <button type="button" data-presentation-add="icon"><b>⚗</b> Ikona</button>
-              <button type="button" data-presentation-add="button"><b>↗</b> Przycisk</button>
-              <button type="button" data-presentation-add="code"><b>&lt;/&gt;</b> Kod</button>
-              <button type="button" data-presentation-add="embed"><b>▣</b> Embed</button>
-              <button type="button" data-presentation-add="quiz"><b>?</b> Quiz</button>
-              <span></span>
-              <label>Układ <select id="presentation-layout"><option value="blank">Pusty</option><option value="title">Tytułowy</option><option value="title-content">Tytuł i treść</option><option value="title-image">Tytuł + obraz</option><option value="text-image">Tekst + obraz</option><option value="two-columns">Dwie kolumny</option><option value="image-full">Obraz pełny</option><option value="quote">Cytat</option><option value="table">Tabela</option><option value="quiz">Quiz interaktywny</option><option value="open-question">Pytanie otwarte</option><option value="question">Dyskusja w grupie</option><option value="section">Dział</option></select></label>
-              <label>Zoom <select id="presentation-zoom"><option value="fit" selected>Dopasuj slajd</option><option value="0.6">60%</option><option value="0.75">75%</option><option value="0.9">90%</option><option value="1">100%</option></select></label>
-              <div class="presentation-toolbar-separator"></div>
-              <button type="button" data-presentation-action="export-pdf" id="presentation-btn-export-pdf" title="Eksportuj slajdy do formatu PDF (Drukuj)">📄 PDF</button>
+            <div class="presentation-insert-toolbar" aria-label="Dodawanie treści do slajdu">
+              <div class="presentation-history-controls" role="group" aria-label="Historia zmian">
+                <button type="button" data-presentation-action="undo" title="Cofnij (Ctrl+Z)" aria-label="Cofnij" disabled>↶</button>
+                <button type="button" data-presentation-action="redo" title="Ponów (Ctrl+Y)" aria-label="Ponów" disabled>↷</button>
+              </div>
+              <button type="button" data-presentation-add="heading"><b aria-hidden="true">H</b> Nagłówek</button>
+              <button type="button" data-presentation-add="text"><b aria-hidden="true">T</b> Tekst</button>
+              <button type="button" data-presentation-add="image"><b aria-hidden="true">▧</b> Obraz</button>
+              <button type="button" data-presentation-add="quiz"><b aria-hidden="true">?</b> Quiz</button>
+              <details class="presentation-tool-menu"><summary>Kształty <span aria-hidden="true">⌄</span></summary><div class="presentation-menu-items">
+                <button type="button" data-presentation-add="shape">Prostokąt</button>
+                <button type="button" data-presentation-add="circle">Koło</button>
+                <button type="button" data-presentation-add="line">Linia</button>
+                <button type="button" data-presentation-add="arrow">Strzałka</button>
+              </div></details>
+              <details class="presentation-tool-menu"><summary>Więcej <span aria-hidden="true">⌄</span></summary><div class="presentation-menu-items">
+                <button type="button" data-presentation-add="table">Tabela</button>
+                <button type="button" data-presentation-add="formula">Wzór matematyczny</button>
+                <button type="button" data-presentation-add="icon">Ikona</button>
+                <button type="button" data-presentation-add="button">Przycisk z linkiem</button>
+                <button type="button" data-presentation-add="code">Blok kodu</button>
+                <button type="button" data-presentation-add="embed">Osadzony materiał</button>
+              </div></details>
+              <label class="presentation-layout-control"><span>Układ</span> <select id="presentation-layout"><option value="blank">Pusty</option><option value="title">Tytułowy</option><option value="title-content">Tytuł i treść</option><option value="title-image">Tytuł + obraz</option><option value="text-image">Tekst + obraz</option><option value="two-columns">Dwie kolumny</option><option value="image-full">Obraz pełny</option><option value="quote">Cytat</option><option value="table">Tabela</option><option value="quiz">Quiz interaktywny</option><option value="open-question">Pytanie otwarte</option><option value="question">Dyskusja w grupie</option><option value="section">Dział</option></select></label>
             </div>
-            <div class="presentation-format-toolbar" id="presentation-format-toolbar" aria-label="Formatowanie Google Slides">
+            <div class="presentation-format-toolbar" id="presentation-format-toolbar" aria-label="Formatowanie elementu">
+              <span class="presentation-selection-label" id="presentation-selection-label">Zaznacz element, aby go sformatować</span>
+              <div class="presentation-format-group" data-presentation-format="text" hidden>
               <select id="presentation-font-family" data-presentation-field="fontFamily" title="Krój czcionki"></select>
               <button type="button" data-presentation-property-action="font-size-minus" title="Zmniejsz czcionkę">－</button>
               <input id="presentation-font-size" type="number" data-presentation-field="fontSize" min="8" max="160" title="Rozmiar czcionki" style="width: 44px; text-align: center;">
@@ -1096,33 +1154,36 @@
               <button type="button" class="presentation-btn-format" data-presentation-property-action="toggle-bold" id="presentation-btn-bold" title="Pogrubienie (Ctrl+B)"><b>B</b></button>
               <button type="button" class="presentation-btn-format" data-presentation-property-action="toggle-italic" id="presentation-btn-italic" title="Kursywa (Ctrl+I)"><i>I</i></button>
               <button type="button" class="presentation-btn-format" data-presentation-property-action="toggle-underline" id="presentation-btn-underline" title="Podkreślenie (Ctrl+U)"><u>U</u></button>
-              <button type="button" class="presentation-btn-format" data-presentation-property-action="toggle-strikethrough" id="presentation-btn-strikethrough" title="Przekreślenie"><s>S</s></button>
               <label class="presentation-color-btn" title="Kolor tekstu"><span class="presentation-color-icon">A<span class="presentation-color-bar" id="presentation-text-color-bar"></span></span><input type="color" data-presentation-field="color" id="presentation-color-picker"></label>
-              <div class="presentation-toolbar-separator"></div>
-              <button type="button" class="presentation-btn-format" data-presentation-property-action="text-align-left" id="presentation-btn-align-left" title="Wyrównaj do lewej">⫷</button>
-              <button type="button" class="presentation-btn-format" data-presentation-property-action="text-align-center" id="presentation-btn-align-center" title="Wyśrodkuj tekst">≡</button>
-              <button type="button" class="presentation-btn-format" data-presentation-property-action="text-align-right" id="presentation-btn-align-right" title="Wyrównaj do prawej">⫸</button>
-              <button type="button" class="presentation-btn-format" data-presentation-property-action="text-align-justify" id="presentation-btn-align-justify" title="Wyjustuj tekst">≣</button>
-              <div class="presentation-toolbar-separator"></div>
-              <button type="button" class="presentation-btn-format presentation-btn-chem" data-presentation-property-action="subscript" id="presentation-btn-sub" title="Indeks dolny chemiczny (H₂O, CO₂)">X<sub>2</sub></button>
-              <button type="button" class="presentation-btn-format presentation-btn-chem" data-presentation-property-action="superscript" id="presentation-btn-sup" title="Indeks górny jonowy (Ca²⁺, SO₄²⁻)">X<sup>2</sup></button>
-              <button type="button" class="presentation-btn-format presentation-btn-chem-auto" data-presentation-property-action="chemical-formula-auto" title="Automatyczne indeksy chemiczne w tekście">🧪 H₂O</button>
-              <div class="presentation-toolbar-separator"></div>
+              <button type="button" class="presentation-btn-format" data-presentation-property-action="text-align-left" id="presentation-btn-align-left" title="Wyrównaj do lewej"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16M4 10h10M4 15h16M4 20h10"></path></svg></button>
+              <button type="button" class="presentation-btn-format" data-presentation-property-action="text-align-center" id="presentation-btn-align-center" title="Wyśrodkuj tekst"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16M7 10h10M4 15h16M7 20h10"></path></svg></button>
+              <button type="button" class="presentation-btn-format" data-presentation-property-action="text-align-right" id="presentation-btn-align-right" title="Wyrównaj do prawej"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16M10 10h10M4 15h16M10 20h10"></path></svg></button>
+                <details class="presentation-tool-menu"><summary>Format <span aria-hidden="true">⌄</span></summary><div class="presentation-menu-items presentation-text-menu">
+              <button type="button" class="presentation-btn-format" data-presentation-property-action="text-align-justify" id="presentation-btn-align-justify" title="Wyjustuj tekst">Wyjustuj tekst</button>
+              <button type="button" class="presentation-btn-format" data-presentation-property-action="toggle-strikethrough" id="presentation-btn-strikethrough" title="Przekreślenie">Przekreślenie</button>
+              <button type="button" class="presentation-btn-format presentation-btn-chem" data-presentation-property-action="subscript" id="presentation-btn-sub" title="Indeks dolny chemiczny (H₂O, CO₂)">Indeks dolny (x₂)</button>
+              <button type="button" class="presentation-btn-format presentation-btn-chem" data-presentation-property-action="superscript" id="presentation-btn-sup" title="Indeks górny jonowy (Ca²⁺, SO₄²⁻)">Indeks górny (x²)</button>
+              <button type="button" class="presentation-btn-format presentation-btn-chem-auto" data-presentation-property-action="chemical-formula-auto" title="Automatyczne indeksy chemiczne w tekście">H₂O · indeksy automatyczne</button>
+                </div></details>
+              </div>
+              <div class="presentation-format-group" data-presentation-format="shape" hidden>
               <label class="presentation-color-btn" title="Wypełnienie kształtu"><span class="presentation-color-icon">▨<span class="presentation-color-bar" id="presentation-fill-color-bar"></span></span><input type="color" data-presentation-field="fill" id="presentation-fill-picker"></label>
               <label class="presentation-color-btn" title="Kolor linii / obramowania"><span class="presentation-color-icon">✏<span class="presentation-color-bar" id="presentation-border-color-bar"></span></span><input type="color" data-presentation-field="border" id="presentation-border-picker"></label>
               <select data-presentation-field="borderWidth" id="presentation-border-width" title="Grubość linii / obramowania"><option value="1">1px</option><option value="2">2px</option><option value="3">3px</option><option value="4">4px</option><option value="6">6px</option></select>
-              <div class="presentation-toolbar-separator"></div>
+              </div>
+              <details class="presentation-tool-menu presentation-arrange-menu" data-presentation-format="selection" hidden><summary>Ułóż <span aria-hidden="true">⌄</span></summary><div class="presentation-menu-items">
               <button type="button" class="presentation-btn-format" data-presentation-property-action="group-elements" id="presentation-btn-group" title="Grupuj zaznaczone (Ctrl+G)">⧉ Grupuj</button>
               <button type="button" class="presentation-btn-format" data-presentation-property-action="ungroup-elements" id="presentation-btn-ungroup" title="Rozgrupuj (Ctrl+Shift+G)">⧈ Rozgrupuj</button>
-              <div class="presentation-toolbar-separator"></div>
-              <button type="button" data-presentation-property-action="layer-front" title="Na sam wierzch (Ctrl+Shift+])">⤒</button>
-              <button type="button" data-presentation-property-action="layer-up" title="Przesuń wyżej (Ctrl+])">↑</button>
-              <button type="button" data-presentation-property-action="layer-down" title="Przesuń niżej (Ctrl+[)">↓</button>
-              <button type="button" data-presentation-property-action="layer-back" title="Na sam spód (Ctrl+Shift+[)">⤓</button>
-              <button type="button" data-presentation-property-action="align-slide-center" title="Wyśrodkuj na slajdzie w poziomie">↔</button>
-              <button type="button" data-presentation-property-action="align-slide-middle" title="Wyśrodkuj na slajdzie w pionie">↕</button>
-              <button type="button" data-presentation-property-action="duplicate-element" title="Duplikuj element (Ctrl+D)">❐</button>
-              <button type="button" class="is-danger" data-presentation-property-action="delete-element" title="Usuń element (Del)">🗑</button>
+              <hr>
+              <button type="button" data-presentation-property-action="layer-front" title="Na sam wierzch (Ctrl+Shift+])">Na sam wierzch</button>
+              <button type="button" data-presentation-property-action="layer-up" title="Przesuń wyżej (Ctrl+])">Warstwa wyżej</button>
+              <button type="button" data-presentation-property-action="layer-down" title="Przesuń niżej (Ctrl+[)">Warstwa niżej</button>
+              <button type="button" data-presentation-property-action="layer-back" title="Na sam spód (Ctrl+Shift+[)">Na sam spód</button>
+              <button type="button" data-presentation-property-action="align-slide-center" title="Wyśrodkuj na slajdzie w poziomie">Wyśrodkuj w poziomie</button>
+              <button type="button" data-presentation-property-action="align-slide-middle" title="Wyśrodkuj na slajdzie w pionie">Wyśrodkuj w pionie</button>
+              <button type="button" data-presentation-property-action="duplicate-element" title="Duplikuj element (Ctrl+D)">Duplikuj element</button>
+              <button type="button" class="is-danger" data-presentation-property-action="delete-element" title="Usuń element (Del)">Usuń element</button>
+              </div></details>
             </div>
             <div class="presentation-stage-scroll">
               <div class="presentation-stage-wrap" id="presentation-stage-wrap">
@@ -1132,9 +1193,13 @@
             <details class="presentation-notes">
               <summary>Notatki prezentera</summary>
               <label class="sr-only" for="presentation-notes">Notatki prezentera</label>
-              <textarea id="presentation-notes" rows="3" placeholder="Widoczne tylko dla prezentera…"></textarea>
+              <textarea id="presentation-notes" maxlength="5000" rows="3" placeholder="Widoczne tylko dla prezentera…"></textarea>
             </details>
-            <p class="presentation-status" id="presentation-status" role="status" aria-live="polite">Gotowe.</p>
+            <footer class="presentation-stage-footer">
+              <span id="presentation-slide-position" class="presentation-slide-position"></span>
+              <p class="presentation-status" id="presentation-status" role="status" aria-live="polite">Gotowe.</p>
+              <label class="presentation-zoom-control"><span>Powiększenie</span> <select id="presentation-zoom"><option value="fit" selected>Dopasuj slajd</option><option value="0.6">60%</option><option value="0.75">75%</option><option value="0.9">90%</option><option value="1">100%</option></select></label>
+            </footer>
           </main>
           <aside class="presentation-properties-panel">
             <header><small>Właściwości</small><strong id="presentation-properties-title">Prezentacja</strong></header>
@@ -1146,15 +1211,23 @@
       <section class="workspace-view exam-workspace" id="exam-workspace" data-workspace="exam" hidden>
         <div class="workspace-toolbar">
           <div>
-            <span class="eyebrow">Edytor egzaminów</span>
+            <span class="eyebrow">Studio / Egzaminy</span>
             <h1>Egzaminy i bank pytań</h1>
           </div>
           <div class="toolbar-actions">
-            <button class="button button-soft" id="exam-new-button" type="button">＋ Nowy</button>
             <button class="button button-soft" id="exam-preview-button" type="button">Podgląd ucznia</button>
-            <button class="button button-danger" id="exam-delete-button" type="button" disabled>Usuń</button>
+            <details class="toolbar-overflow">
+              <summary>Plik <span aria-hidden="true">⌄</span></summary>
+              <div class="toolbar-overflow-menu">
+                <button class="button button-soft" id="exam-new-button" type="button">＋ Nowy egzamin</button>
+                <button class="button button-danger" id="exam-delete-button" type="button" aria-label="Usuń egzamin" disabled>Usuń</button>
+              </div>
+            </details>
             <button class="button button-soft" id="exam-save-draft-button" type="button">Zapisz szkic</button>
-            <button class="button button-soft" id="exam-images-button" type="button">▧ Obrazy egzaminu</button>
+            <button class="button button-soft" id="exam-images-button" type="button" aria-haspopup="dialog">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>
+              <span>Obrazy egzaminu</span>
+            </button>
             <button class="button button-primary" id="exam-publish-button" type="button">Opublikuj</button>
           </div>
         </div>

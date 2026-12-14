@@ -16,7 +16,9 @@ const MAX_HISTORY_MESSAGES = 24;
 const MAX_HISTORY_CHARS = 36_000;
 const LESSON_CONTEXT_PREFIX = 'chem.lesson-ai-context.';
 const LESSON_CONTEXT_MAX_AGE = 10 * 60 * 1000;
-const LESSON_CONTEXT_MAX_CHARS = 12_000;
+const LESSON_CONTEXT_MAX_CHARS = 48_000;
+const LESSON_CHAT_CONTEXT_PREFIX = 'chem.lesson-ai-chat.';
+const LESSON_CHAT_CONTEXT_MAX_AGE = 12 * 60 * 60 * 1000;
 
 (() => {
   'use strict';
@@ -43,6 +45,10 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
     suggestions: $('.suggestions'),
     promptStatus: $('#prompt-status'),
     lessonContextStatus: $('#lesson-context-status'),
+    lessonContextActive: $('#lesson-context-active'),
+    lessonContextActions: $('#lesson-context-actions'),
+    lessonContextRetry: $('#lesson-context-retry'),
+    lessonContextGeneral: $('#lesson-context-general'),
     ownUsage: $('#ai-own-usage'),
     ownUsageTimezone: $('#ai-own-usage-timezone'),
     ownUsagePeriods: $('#ai-own-usage-periods'),
@@ -74,6 +80,8 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
     attachment: null,
     attachmentPreviewUrl: '',
     lessonContext: null,
+    lessonContextError: false,
+    lessonContextOwner: '',
   };
 
   // ---------- Init ----------
@@ -109,6 +117,8 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
     updateMaturaButton();
     initMaturaPrompt();
     initLessonContext();
+    on(els.lessonContextRetry, 'click', initLessonContext);
+    on(els.lessonContextGeneral, 'click', continueWithoutLessonContext);
     loadOwnAiUsage();
 
     on(els.suggestions, 'click', (e) => {
@@ -235,60 +245,138 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
     els.promptStatus.textContent = message;
   }
 
+  function lessonContextOwner(){
+    return String(window.ChemAuth?.getUser?.()?.id || '');
+  }
+
+  function lessonContextError(message){
+    state.lessonContext = null;
+    state.lessonContextError = true;
+    if (els.lessonContextActive) els.lessonContextActive.hidden = true;
+    if (els.lessonContextStatus) {
+      els.lessonContextStatus.hidden = false;
+      els.lessonContextStatus.dataset.state = 'error';
+      els.lessonContextStatus.textContent = message;
+    }
+    if (els.lessonContextActions) els.lessonContextActions.hidden = false;
+    if (els.sendBtn) els.sendBtn.disabled = true;
+  }
+
+  function normalizeLessonContext(value, maxAge){
+    if (typeof value?.context !== 'string' || typeof value?.title !== 'string') return null;
+    const context = value.context.replace(/\0/g, '').replace(/\r\n?/g, '\n')
+      .split('\n').map(line => line.replace(/[\t\f\v ]+/g, ' ').trim())
+      .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    const title = value.title.replace(/\s+/g, ' ').trim();
+    const createdAt = Number(value.createdAt);
+    if (!context || context.length > LESSON_CONTEXT_MAX_CHARS || title.length > 180
+      || !Number.isFinite(createdAt) || createdAt > Date.now() + 60_000 || Date.now() - createdAt > maxAge) return null;
+    return { context, title: title || 'bieżący slajd' };
+  }
+
+  function verifyLessonContextOwner(){
+    if (state.lessonContextError) return false;
+    if (state.lessonContext && state.lessonContextOwner !== lessonContextOwner()) {
+      lessonContextError('Konto się zmieniło. Otwórz pomoc AI ponownie z lekcji na bieżącym koncie.');
+      return false;
+    }
+    return true;
+  }
+
   function initLessonContext(){
     let url;
-    try {
-      url = new URL(window.location.href);
-    } catch {
-      return;
-    }
-
+    try { url = new URL(window.location.href); } catch { return; }
     const tokens = url.searchParams.getAll('lesson_context');
-    url.searchParams.delete('lesson_context');
-    try {
-      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-    } catch {}
-
-    if (tokens.length !== 1 || !/^[a-z0-9-]{8,80}$/i.test(tokens[0])) return;
-
-    let raw = '';
-    try {
-      const key = `${LESSON_CONTEXT_PREFIX}${tokens[0]}`;
-      raw = localStorage.getItem(key) || '';
-      localStorage.removeItem(key);
-    } catch {
+    if (!tokens.length) return;
+    if (tokens.length !== 1 || !/^[a-z0-9-]{8,80}$/i.test(tokens[0])) {
+      lessonContextError('Nieprawidłowy odnośnik do kontekstu lekcji. Wróć do slajdu i ponownie otwórz pomoc AI.');
       return;
     }
-    if (!raw) return;
-
+    const token = tokens[0];
+    const key = `${LESSON_CONTEXT_PREFIX}${token}`;
+    const sessionKey = `${LESSON_CHAT_CONTEXT_PREFIX}${token}`;
+    url.searchParams.delete('lesson_context');
+    const path = `${url.pathname}${url.search}${url.hash}`;
+    let context = null, saved = false;
+    // The random token identifies this conversation, without putting its
+    // material in the URL. A plain chat URL never inherits a slide context.
     try {
-      const value = JSON.parse(raw);
-      const context = String(value?.context || '')
-        .replace(/\r\n?/g, '\n')
-        .split('\n')
-        .map((line) => line.replace(/[\t\f\v ]+/g, ' ').trim())
-        .join('\n')
-        .replace(/\n{3,}/g, '\n\n')
-        .trim();
-      const title = String(value?.title || 'bieżący slajd').replace(/\s+/g, ' ').trim().slice(0, 180);
-      const createdAt = Number(value?.createdAt);
-      if (
-        !context
-        || context.length > LESSON_CONTEXT_MAX_CHARS
-        || !Number.isFinite(createdAt)
-        || createdAt > Date.now() + 60_000
-        || Date.now() - createdAt > LESSON_CONTEXT_MAX_AGE
-      ) return;
-
-      state.lessonContext = { context, title };
-      if (els.lessonContextStatus) {
-        els.lessonContextStatus.hidden = false;
-        els.lessonContextStatus.textContent =
-          `AI otrzyma przygotowany kontekst lekcji „${title}” przy pierwszym pytaniu.`;
+      const stored = JSON.parse(sessionStorage.getItem(sessionKey) || 'null');
+      if (stored?.userId === lessonContextOwner() && stored?.path === path) {
+        context = normalizeLessonContext(stored, LESSON_CHAT_CONTEXT_MAX_AGE);
+        saved = Boolean(context);
       }
-    } catch {
-      // Uszkodzony albo nieaktualny kontekst jest pomijany.
+    } catch {}
+    if (!context && tokens.length) {
+      try {
+        const value = JSON.parse(localStorage.getItem(key) || 'null');
+        // Keep older handoffs compatible; new records carry their authoring
+        // account even if sessionStorage is unavailable and they stay local.
+        if (value?.userId === undefined || value.userId === lessonContextOwner()) {
+          context = normalizeLessonContext(value, LESSON_CONTEXT_MAX_AGE);
+        }
+      } catch {}
     }
+    if (!context) {
+      lessonContextError('Nie udało się odczytać kontekstu lekcji. Wróć do slajdu i ponownie kliknij „Zapytaj AI” albo ponów odczyt.');
+      return;
+    }
+    if (!saved) {
+      try {
+        const copy = JSON.stringify({ ...context, createdAt: Date.now(), userId: lessonContextOwner(), path });
+        sessionStorage.setItem(sessionKey, copy);
+        saved = sessionStorage.getItem(sessionKey) === copy;
+      } catch {}
+    }
+    state.lessonContext = context;
+    state.lessonContextOwner = lessonContextOwner();
+    state.lessonContextError = false;
+    if (els.lessonContextActive) {
+      els.lessonContextActive.textContent = `Dołączony slajd: ${context.title}`;
+      els.lessonContextActive.title = `AI otrzymuje kontekst „${context.title}” przy każdym pytaniu.`;
+      els.lessonContextActive.hidden = false;
+    }
+    if (els.sendBtn) els.sendBtn.disabled = state.busy;
+    if (els.lessonContextActions) els.lessonContextActions.hidden = true;
+    if (els.lessonContextStatus) {
+      els.lessonContextStatus.hidden = false;
+      els.lessonContextStatus.dataset.state = 'active';
+      els.lessonContextStatus.textContent = `Kontekst: „${context.title}”. AI otrzymuje go przy każdym pytaniu w tej rozmowie.`
+        + (saved ? '' : ' Przeglądarka nie pozwala zachować go po odświeżeniu; wróć wtedy do slajdu.');
+    }
+    if (saved) {
+      try {
+        // The token stays in the URL so reload can locate its tab-scoped copy.
+        // Only the handoff is removed, never the active context.
+        localStorage.removeItem(key);
+      } catch {}
+    }
+  }
+
+  function continueWithoutLessonContext(){
+    if (state.busy || !state.lessonContextError) return;
+    state.lessonContext = null;
+    state.lessonContextError = false;
+    state.lessonContextOwner = '';
+    if (els.lessonContextActive) els.lessonContextActive.hidden = true;
+    try {
+      const url = new URL(window.location.href), tokens = url.searchParams.getAll('lesson_context');
+      const token = tokens[0] || window.history.state?.nextmedLessonContext;
+      if (typeof token === 'string' && /^[a-z0-9-]{8,80}$/i.test(token)) {
+        try { sessionStorage.removeItem(`${LESSON_CHAT_CONTEXT_PREFIX}${token}`); } catch {}
+        try { localStorage.removeItem(`${LESSON_CONTEXT_PREFIX}${token}`); } catch {}
+      }
+      url.searchParams.delete('lesson_context');
+      const entry = { ...window.history.state }; delete entry.nextmedLessonContext;
+      window.history.replaceState(entry, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {}
+    if (els.lessonContextStatus) {
+      els.lessonContextStatus.dataset.state = 'inactive';
+      els.lessonContextStatus.textContent = 'Czat ogólny — kontekst lekcji nie jest dołączony.';
+    }
+    if (els.lessonContextActions) els.lessonContextActions.hidden = true;
+    if (els.sendBtn) els.sendBtn.disabled = false;
+    els.promptInput?.focus();
   }
 
   // ---------- Messages UI ----------
@@ -370,28 +458,13 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
 
   // ---------- Submit ----------
   async function handlePromptSubmit(e){
-    e.preventDefault(); if(state.busy) return;
+    e.preventDefault(); if(state.busy || !verifyLessonContextOwner()) return;
     const text = (els.promptInput.value||'').trim(); if(!text && !state.attachment) return;
     const displayText = text || (state.attachment ? '[Załącznik]' : '');
-    const firstMessageContext = state.messages.length === 0 ? state.lessonContext : null;
-    const messageContent = firstMessageContext
-      ? [
-          `Kontekst slajdu „${firstMessageContext.title}”:`,
-          firstMessageContext.context,
-          '',
-          'Pytanie ucznia:',
-          displayText
-        ].join('\n')
-      : displayText;
-
     addUserMessage(displayText);
     els.promptInput.value='';
     resizePromptInput();
-    state.messages.push({ role:'user', content:messageContent });
-    if (firstMessageContext) {
-      state.lessonContext = null;
-      if (els.lessonContextStatus) els.lessonContextStatus.hidden = true;
-    }
+    state.messages.push({ role:'user', content:displayText });
     trimConversation();
 
     setBusy(true);
@@ -452,7 +525,7 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
   function setBusy(b){
     state.busy = b;
     if (els.stopBtn) els.stopBtn.disabled = !b;
-    if (els.sendBtn) els.sendBtn.disabled = b;
+    if (els.sendBtn) els.sendBtn.disabled = b || state.lessonContextError;
     els.promptInput.disabled = b;
     document.body.classList.toggle('is-generating', b);
     updateMaturaButton();
@@ -475,16 +548,19 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
   }
 
   async function chatViaStream({ messages, promptConfig, attachment, assistantEl }){
+    if (!verifyLessonContextOwner()) throw new Error('Nie można wysłać wiadomości bez właściwego kontekstu lekcji.');
     let attachmentInline = null;
     if (attachment && attachment.type?.startsWith('image/')) {
       attachmentInline = { mimeType: attachment.type, data: await fileToBase64(attachment) };
     }
-    const payload = { messages, promptConfig, attachmentInline, options: { temperature: API.TEMPERATURE } };
+    // Kontekst slajdu ma własny limit i nie znika po skróceniu historii.
+    const payload = { messages, promptConfig, lessonContext: state.lessonContext, attachmentInline, options: { temperature: API.TEMPERATURE } };
     const auth = window.ChemAuth;
     if (!auth || typeof auth.getAccessToken !== 'function') throw new Error('Sesja wygasła. Zaloguj się ponownie.');
     let token = '';
     try { token = await auth.getAccessToken({ forceRefresh: true }); }
     catch { throw new Error('Nie udało się odświeżyć sesji. Zaloguj się ponownie.'); }
+    if (!verifyLessonContextOwner()) throw new Error('Konto się zmieniło. Otwórz pomoc ponownie z lekcji.');
 
     const ac = new AbortController(); setAborter(ac);
     let res;
@@ -594,6 +670,7 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
   }
 
   async function chatViaProxy({ messages, promptConfig, attachment }){
+    if (!verifyLessonContextOwner()) throw new Error('Nie można wysłać wiadomości bez właściwego kontekstu lekcji.');
     // Zamieniamy ewentualny obrazek na Base64 i wysyłamy JSON-em
     let attachmentInline = null;
     if (attachment && attachment.type?.startsWith('image/')) {
@@ -603,6 +680,7 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
     const payload = {
       messages,
       promptConfig,
+      lessonContext: state.lessonContext,
       attachmentInline,
       options: { temperature: API.TEMPERATURE }
     };
@@ -620,6 +698,7 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
     } catch {
       throw new Error('Nie udało się odświeżyć sesji. Zaloguj się ponownie.');
     }
+    if (!verifyLessonContextOwner()) throw new Error('Konto się zmieniło. Otwórz pomoc ponownie z lekcji.');
 
     const ac=new AbortController(); setAborter(ac);
     let res;
@@ -676,6 +755,7 @@ const LESSON_CONTEXT_MAX_CHARS = 12_000;
         SESSION_CHECK_UNAVAILABLE: 'Nie udało się potwierdzić bieżącej sesji. Spróbuj ponownie za chwilę.',
         CLIENT_SYSTEM_NOT_ALLOWED: 'Konfiguracja rozmowy została odrzucona.',
         INVALID_PROMPT_CONFIG: 'Link zawiera nieprawidłową konfigurację instrukcji.',
+        INVALID_LESSON_CONTEXT: 'Nie udało się odczytać kontekstu slajdu. Otwórz pytanie AI ponownie z lekcji.',
         PROMPT_FILE_INVALID: 'Plik instrukcji ma nieprawidłowy format.',
         PROMPT_FILE_TOO_LARGE: 'Plik instrukcji jest zbyt duży.',
         PROMPT_NOT_FOUND: 'Nie znaleziono instrukcji przypisanej do tego linku.',

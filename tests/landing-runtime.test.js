@@ -540,7 +540,7 @@ test('published landing runtime applies a fresh v3 cache without any network req
   assert.equal(fetchCalls, 0);
 });
 
-test('landing runtime uses a solid navbar over a light hero without an image', () => {
+test('landing runtime uses a solid navbar over a light hero without an image', async () => {
   const dom = landingDom();
   const model = {
     revision: 1,
@@ -563,6 +563,7 @@ test('landing runtime uses a solid navbar over a light hero without an image', (
   context.window.setTimeout = () => 1;
   context.window.clearTimeout = () => {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/assets/js/landing-runtime.js'), 'utf8'), context);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(dom.navbar.classList.contains('landing-solid'), true);
 });
 
@@ -613,6 +614,8 @@ test('an error from an obsolete logo request cannot replace the newer logo', asy
   context.window.setTimeout = () => 1;
   context.window.clearTimeout = () => {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/assets/js/landing-runtime.js'), 'utf8'), context);
+  // Simulate an existing rendered model while its replacement is loading.
+  assert.equal(context.NextMedLanding.applyModel(cached), true);
   const obsoleteImage = dom.brand.children[0];
   await new Promise((resolve) => setImmediate(resolve));
   const currentImage = dom.brand.children[0];
@@ -622,7 +625,7 @@ test('an error from an obsolete logo request cannot replace the newer logo', asy
   assert.equal(dom.brand.classList.contains('has-brand-image'), true);
 });
 
-test('an inactive server model clears a previously applied cache and restores static HTML once', async () => {
+test('an inactive server model clears an expired cache before revealing static HTML without a reload', async () => {
   const dom = landingDom();
   const model = {
     revision: 1,
@@ -653,7 +656,8 @@ test('an inactive server model clears a previously applied cache and restores st
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/assets/js/landing-runtime.js'), 'utf8'), context);
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(storage.has('chem.landing.public.v2'), false);
-  assert.equal(reloads, 1);
+  assert.equal(reloads, 0);
+  assert.equal(dom.document.documentElement.dataset.landingView, 'ready');
 });
 
 test('a blocked landing cache cannot cause an endless reload loop', async () => {

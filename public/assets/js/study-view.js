@@ -4,7 +4,7 @@
   const button = (text, fn) => { const n = el('button', text, 'quiz-player-button mini-button'); n.type = 'button'; n.addEventListener('click', fn); return n; };
   function study({ questions, getUrl, review: client, onComplete, mode: initialMode, order: initialOrder, cards: initialCards, askAi }) {
     const scheduler = root.ChemStudyScheduler, all = scheduler.cards(questions), host = el('section', null, 'quiz-deck-study study-session');
-    host.dispose = () => host.querySelector('.quiz-flashcard')?.dispose?.();
+    const disposeCurrentCard = () => root.ChemQuizFlashcards.disposeAi?.(host);
     const now = () => client.now?.() ?? Date.now();
     let mode = Object.hasOwn(scheduler.MODES, initialMode) ? initialMode : Object.keys(client.records).length ? 'due' : 'new', queue = [], current, checked, answer, correct, reviewed = 0, completionSaved = false, resetting = false, testing = false;
     let orderMode = initialOrder || 'sequential';
@@ -61,29 +61,33 @@
     modeSelect.value = mode;
     modeSelect.addEventListener('change', () => { mode = modeSelect.value; queue = selectQueue(); reviewed = 0; completionSaved = false; render(); });
 
-    const orderBtn = button(orderMode === 'shuffle' ? '🔀 Losowo' : '🔢 Po kolei', () => {
+    const orderBtn = button(orderMode === 'shuffle' ? 'Losowo' : 'Po kolei', () => {
       orderMode = orderMode === 'shuffle' ? 'sequential' : 'shuffle';
-      orderBtn.textContent = orderMode === 'shuffle' ? '🔀 Losowo' : '🔢 Po kolei';
+      orderBtn.setAttribute('aria-pressed', String(orderMode === 'shuffle'));
+      orderBtn.textContent = orderMode === 'shuffle' ? 'Losowo' : 'Po kolei';
       queue = selectQueue();
       render();
-      status.textContent = orderMode === 'shuffle' ? '🎲 Włączono losową kolejność fiszek.' : '🔢 Włączono kolejność po kolei.';
+      status.textContent = orderMode === 'shuffle' ? 'Włączono losową kolejność fiszek.' : 'Włączono kolejność po kolei.';
     });
+    orderBtn.setAttribute('aria-pressed', String(orderMode === 'shuffle'));
+    orderBtn.setAttribute('aria-label', 'Losowa kolejność kart');
     orderBtn.title = 'Przełącz kolejność kart: po kolei / losowo';
     orderBtn.className = 'study-order-toggle-btn mini-button';
 
-    const shuffleBtn = button('🔀 Przetasuj', () => {
+    const shuffleBtn = button('Przetasuj', () => {
       queue = shuffleArray(queue);
       render();
-      status.textContent = '🎲 Przetasowano kolejność kart!';
+      status.textContent = 'Przetasowano kolejność kart!';
     });
     shuffleBtn.title = 'Przetasuj aktualną kolejkę kart';
     shuffleBtn.className = 'study-shuffle-btn mini-button';
 
     const reload = button('Odśwież kolejkę', () => { queue = selectQueue(); render(); });
-    const abcdBtn = button('🎯 Test ABCD z fiszek', () => {
-      host.dispose();
+    const abcdBtn = button('Test ABCD z fiszek', () => {
+      disposeCurrentCard();
       if (!root.ChemQuizFlashcards?.generateAbcd) return;
       const abcdQuestions = root.ChemQuizFlashcards.generateAbcd([...new Map(eligible.map((q) => [q.questionId, q])).values()], { limit: Number.isFinite(sessionLimit) ? sessionLimit : 20 });
+      finder.open = false; finder.hidden = true;
       testing = true; root.MathJax?.typesetClear?.([stage]); stage.replaceChildren();
       if (!abcdQuestions.length) {
         const explanation = el('section', null, 'study-abcd-test');
@@ -93,7 +97,7 @@
       const abcdContainer = el('div', null, 'study-abcd-test');
       const abcdHeader = el('div', null, 'study-abcd-head');
       abcdHeader.append(
-        el('h3', '🎯 Test sprawdzający ABCD z wybranej talii'),
+        el('h3', 'Test sprawdzający ABCD z wybranej talii'),
         el('p', `Odpowiedz na poniższe ${abcdQuestions.length} pytań, aby sprawdzić swoje opanowanie materiału przed powtórkami SRS.`)
       );
       abcdContainer.append(abcdHeader);
@@ -155,7 +159,7 @@
         const pct = Math.round((correctCount / abcdQuestions.length) * 100);
         const resultP = el('div', null, 'study-abcd-result');
         const scoreBadge = el('span', `${pct}%`, `study-abcd-score-pill ${pct >= 70 ? 'is-good' : 'is-warn'}`);
-        const resultMsg = el('p', `Twój wynik: ${correctCount} z ${abcdQuestions.length} poprawnych odpowiedzi (${pct}%). ${pct === 100 ? '🎉 Bezbłędnie!' : pct >= 70 ? '👍 Bardzo dobry wynik!' : '💡 Warto powtórzyć trudniejsze karty w trybie fiszek.'}`);
+        const resultMsg = el('p', `Twój wynik: ${correctCount} z ${abcdQuestions.length} poprawnych odpowiedzi (${pct}%). ${pct === 100 ? 'Bezbłędnie!' : pct >= 70 ? 'Bardzo dobry wynik!' : 'Warto powtórzyć trudniejsze karty w trybie fiszek.'}`);
         resultP.append(scoreBadge, resultMsg);
 
         checkAbcd.replaceWith(resultP);
@@ -178,24 +182,47 @@
       } catch (_) { status.textContent = 'Przed otwarciem menadżera zapisz oczekujące zmiany.'; }
       finally { listBtn.disabled = false; }
     });
-    controls.append(modeSelect, orderBtn, shuffleBtn, reload, abcdBtn, listBtn); host.append(stats, controls, stage, status, save);
+    const actions = el('div', null, 'study-extras');
+    const more = button('Więcej', () => setExpanded(actions.hidden));
+    more.className = 'study-more';
+    function setExpanded(expanded) {
+      more.setAttribute('aria-expanded', String(expanded));
+      actions.hidden = !expanded;
+    }
+    setExpanded(false);
+    actions.append(shuffleBtn, reload, abcdBtn, listBtn);
+    actions.addEventListener('click', event => {
+      if (!event.target.closest('button')) return;
+      setExpanded(false);
+      more.focus({ preventScroll: true });
+    });
+    controls.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !actions.hidden) {
+        setExpanded(false);
+        more.focus();
+      }
+    });
+    controls.append(modeSelect, orderBtn, more, actions);
+    const finder = root.ChemQuizFlashcards.cardFinder(eligible, getUrl);
+    host.append(stats, controls, finder, stage, status, save);
     const unsubscribe = client.onStatus((s) => {
       status.textContent = s.error || (!s.enabled ? 'Administrator wyłączył zapis postępu. Nauka działa tylko w tej sesji.' : s.pending ? `Oczekuje na zapis: ${s.pending} ocen.` : 'Postęp zapisany na Twoim koncie.');
       save.textContent = s.error ? 'Ponów zapis' : 'Zapisz teraz'; save.disabled = !s.pending;
     });
-    host.dispose = () => unsubscribe?.();
+    host.dispose = () => { finder.dispose(); disposeCurrentCard(); unsubscribe?.(); };
     function updateStats() {
       const s = scheduler.stats(all, client.records, now());
       stats.textContent = `${Number.isFinite(sessionLimit) ? `Limit sesji: ${sessionLimit} kart · ` : ''}${s.due} do powtórzenia · ${s.new} nowych · ${s.hard} trudnych · ${s.failed} błędnych. Poprawne: ${s.correct}/${s.attempts}.`;
     }
     function render() {
-      host.dispose();
+      disposeCurrentCard();
+      finder.hidden = false;
       testing = false;
       root.MathJax?.typesetClear?.([stage]); stage.replaceChildren(); updateStats();
       current = queue[0]; checked = false; answer = null; correct = null;
       if (!current) {
         const dueAgain = eligible.filter((q) => sessionKeys.has(q.studyKey)).filter((q) => client.records[q.studyKey]?.lastGrade === 1).map((q) => Date.parse(client.records[q.studyKey].dueAt)).filter((v) => v > now()).sort((a,b) => a-b)[0];
-        const celebration = reviewed ? el('div', '🎉 Gratulacje! Dzisiejsza partia kart została ukończona!', 'study-celebration') : null;
+        const celebration = reviewed ? el('div', 'Gratulacje! Dzisiejsza partia kart została ukończona!', 'study-celebration') : null;
         stage.append(
           el('h3', reviewed ? 'Sesja zakończona' : 'Brak kart w tym trybie'),
           ...(celebration ? [celebration] : []),
@@ -206,11 +233,11 @@
       }
       const ratings = el('div', null, 'quiz-flashcard-ratings'); ratings.hidden = true;
       const flash = ['flashcard', 'image_occlusion'].includes(current.type);
-      const card = current.type === 'image_occlusion' ? root.ChemQuizOcclusion.card(current, getUrl)
+      const card = current.type === 'image_occlusion' ? root.ChemQuizOcclusion.card(current, getUrl, { askAi })
         : flash ? root.ChemQuizFlashcards.card(current, getUrl, { askAi })
-          : root.ChemQuizFlashcards.practiceCard(current, getUrl, { onAnswer: (v) => { answer = v; }, onCheck: (v, result) => { answer = v; correct = result.correct; checked = true; ratings.hidden = false; } });
+          : root.ChemQuizFlashcards.practiceCard(current, getUrl, { askAi, onAnswer: (v) => { answer = v; }, onCheck: (v, result) => { answer = v; correct = result.correct; checked = true; ratings.hidden = false; } });
       card.addEventListener('flashcard-reveal', (e) => { checked = e.detail; ratings.hidden = !checked; });
-      const predictions = scheduler.predictIntervals ? scheduler.predictIntervals(client.records[current.studyKey], now()) : null;
+      const predictions = scheduler.predictIntervals ? scheduler.predictIntervals(client.records[current.studyKey], now(), { schedule: client.schedule }) : null;
       ['Powtórz', 'Trudna', 'Dobra', 'Łatwa'].forEach((label, i) => {
         const grade = i + 1;
         const timeBadge = predictions?.[grade]?.timeLabel ? ` (${predictions[grade].timeLabel})` : '';
@@ -250,10 +277,10 @@
     }
     function onKeydown(event) {
       if (!host.isConnected) return;
-      if (testing || event.repeat || event.target?.closest('input, textarea, select, .quiz-flashcard-ai, [contenteditable="true"]')) return;
+      if (testing || event.repeat || event.target?.closest('input, textarea, select, .study-card-finder, .quiz-flashcard-ai, [contenteditable="true"]')) return;
       if (event.altKey || event.ctrlKey || event.metaKey) return;
-      const revealBtn = host.querySelector('[data-flashcard-reveal]');
-      if ((event.code === 'Space' || event.key === ' ') && revealBtn && !checked) {
+      const revealBtn = stage.querySelector('[data-flashcard-reveal]');
+      if ((event.code === 'Space' || event.key === ' ') && !event.target?.closest('button, summary, a') && revealBtn && !checked) {
         event.preventDefault();
         revealBtn.click();
         return;

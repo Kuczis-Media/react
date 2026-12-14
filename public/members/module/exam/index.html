@@ -33,8 +33,8 @@
       <strong><span data-brand-name>NextMed</span> · Egzamin</strong>
     </a>
     <div class="exam-topbar-state">
-      <button id="exam-splitscreen-btn" class="exam-tool-btn" type="button" aria-label="Podziel ekran" aria-pressed="false" title="Podziel ekran"><span aria-hidden="true">◫</span><span class="exam-tool-label">Podziel ekran</span></button>
-      <span id="exam-save-state">Gotowe</span>
+      <button id="exam-splitscreen-btn" hidden class="exam-tool-btn" type="button" aria-label="Podziel ekran" aria-pressed="false" title="Podziel ekran"><span aria-hidden="true">◫</span><span class="exam-tool-label">Podziel ekran</span></button>
+      <span id="exam-save-state" role="status">Gotowe</span>
       <strong id="exam-timer" hidden>--:--</strong>
       <button id="exam-theme" type="button" aria-label="Zmień motyw">◐</button>
     </div>
@@ -68,11 +68,11 @@
     <section class="exam-attempt" id="exam-attempt" hidden>
       <aside class="exam-navigator" id="exam-navigator">
         <div class="exam-navigator-heading">
-          <small>Nawigator</small>
+          <small>Udzielone odpowiedzi</small>
           <strong id="exam-progress-copy">0/0</strong>
         </div>
         <div class="exam-progress-track" aria-hidden="true"><span id="exam-progress-bar"></span></div>
-        <div class="exam-navigator-grid" id="exam-navigator-grid"></div>
+        <div class="exam-navigator-grid" id="exam-navigator-grid" role="group" aria-label="Przejdź do pytania"></div>
         <div class="exam-legend">
           <span><i class="is-current"></i> bieżące</span>
           <span><i class="is-answered"></i> odpowiedź</span>
@@ -91,7 +91,7 @@
           <button class="exam-button is-soft" id="exam-previous-button" type="button">← Poprzednie</button>
           <button class="exam-button is-soft" id="exam-save-button" type="button">Zapisz odpowiedź</button>
           <button class="exam-button is-primary" id="exam-next-button" type="button">Dalej →</button>
-          <button class="exam-button is-submit" id="exam-submit-button" type="button">Zakończ i oceń</button>
+          <button class="exam-button is-submit" id="exam-submit-button" type="button">Oddaj egzamin</button>
         </footer>
       </section>
     </section>

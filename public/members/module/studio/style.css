@@ -7249,6 +7249,7 @@ html[data-theme="dark"] .exam-validation.is-error { color: #ffb6bd; background: 
 }
 @media (max-width: 760px) {
   .tool-switch { position: fixed; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); right: 12px; left: 12px; width: auto; min-width: 0; z-index: 101; padding: 8px 14px; background: var(--chem-surface); box-shadow: var(--chem-shadow-lg); }
+  .toast-region { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
   .tool-search { width: 100%; }
   .home-view .project-card { padding: 20px; gap: 14px; min-height: 150px; }
 }

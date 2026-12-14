@@ -19,9 +19,10 @@ function fixture(t) {
 test('answer context includes the linked task, surrounding text, image and ALT after reopening, without review criteria leaking into the question', (t) => {
   const f = fixture(t);
   const result = helper.context({ slides: f.slides, questionId: 'q_test', fallbackQuestion: 'Stara treść', keyRoot: f.key.querySelector('.lesson-answer-key'), document: f.window.document, parser });
-  assert.match(result.question, /\$H_2O\$/); assert.match(result.question, /Dane zadania: dwa aminokwasy/);
+  assert.match(result.question, /\$H_2O\$/); assert.match(result.slideContext, /Dane zadania: dwa aminokwasy/);
   assert.match(result.question, /Obraz 1 — ALT: Schemat wiązania peptydowego/);
   assert.doesNotMatch(result.question, /Ukryte kryterium|Stara treść|Wydziela się/);
+  assert.doesNotMatch(result.slideContext, /Ukryte kryterium|Wydziela się/);
   assert.equal(result.images.length, 1); assert.equal(result.images[0].reference, 'photos/task.png');
   assert.doesNotMatch(f.key.textContent, /Ukryte kryterium/);
   assert.equal(f.key.querySelector('.lesson-answer-review').dataset.aiInstruction, f.review.aiInstruction);
@@ -32,6 +33,58 @@ test('answer context retains image-only key descriptions and deduplicates hydrat
   const result = helper.context({ slides: f.slides, questionId: 'q_test', keyRoot: f.key, document: f.window.document, parser });
   assert.equal(result.images.length, 2); assert.equal(result.images[1].src, 'https://course.example/key.png');
   assert.match(result.question, /Obraz 2 — ALT: Rozwiązanie rysunkowe/);
+});
+test('answer grading retains a long linked slide, all its question content and the task without student controls or hidden answers', (t) => {
+  const f = fixture(t), document = f.window.document;
+  const otherQuestion = model.createBlock('student-answer', { questionId: 'q_other', question: 'Porównaj oba aminokwasy.' });
+  const otherHtml = parser.renderMarkdown(model.serializeBlock(otherQuestion)).replace('</textarea>', 'ODPOWIEDŹ_DO_INNEGO_PYTANIA</textarea>');
+  const slide = f.slides[0];
+  slide.title = 'Mechanizm kondensacji';
+  slide.html = `<p>${'Materiał do analizy. '.repeat(900)} WAŻNA INFORMACJA NA KOŃCU</p>${slide.html}${otherHtml}${f.slides[1].html}`;
+  slide.task = { type: 'choice', label: 'Wybierz produkt uboczny.', options: ['Woda', 'Tlen'], answers: ['TAJNY_KLUCZ_ZADANIA'], hint: 'TAJNA_PODPOWIEDŹ' };
+  const result = helper.context({ slides: f.slides, questionId: 'q_test', keyRoot: f.key.querySelector('.lesson-answer-key'), document, parser });
+  assert.match(result.slideContext, /Tytuł slajdu: Mechanizm kondensacji/);
+  assert.match(result.slideContext, /WAŻNA INFORMACJA NA KOŃCU/);
+  assert.match(result.slideContext, /Dane zadania: dwa aminokwasy/);
+  assert.match(result.slideContext, /Porównaj oba aminokwasy/);
+  assert.match(result.slideContext, /Wybierz produkt uboczny/);
+  assert.match(result.slideContext, /A\. Woda/);
+  assert.doesNotMatch(result.slideContext, /TAJNY_KLUCZ|TAJNA_PODPOWIEDŹ|Ukryte kryterium|Wydziela się|Zapisz odpowiedź|0 znaków|Nie zapisano|ODPOWIEDŹ_DO_INNEGO_PYTANIA/);
+  assert.ok(result.slideContext.length > 16_000);
+  assert.ok(result.slideContext.length <= helper.MAX_SLIDE_CONTEXT_CHARS);
+  assert.ok(result.question.length < 1_000, 'The question has a separate budget from the long slide');
+});
+test('grading context remains bounded and has a visible-text fallback if the parser is unavailable', (t) => {
+  const f = fixture(t), document = f.window.document;
+  f.slides[0].html = `<p>${'a'.repeat(60_000)}</p>${f.slides[0].html}`;
+  const result = helper.context({ slides: f.slides, questionId: 'q_test', keyRoot: f.key.querySelector('.lesson-answer-key'), document });
+  assert.equal(result.slideContext.length, helper.MAX_SLIDE_CONTEXT_CHARS);
+  assert.ok(result.slideContext.startsWith('a'.repeat(500)));
+  assert.match(result.question, /H_2O/);
+});
+test('locating a grading question in a large lesson only parses candidate slides', (t) => {
+  const f = fixture(t), document = f.window.document;
+  const slides = Array.from({ length: 1_000 }, (_, i) => ({ html: `<p>Slajd ${i}</p>` })).concat(f.slides);
+  let createdRoots = 0;
+  const measuredDocument = { createElement: (...args) => { createdRoots += 1; return document.createElement(...args); } };
+  const result = helper.context({ slides, questionId: 'q_test', keyRoot: f.key.querySelector('.lesson-answer-key'), document: measuredDocument, parser });
+  assert.match(result.slideContext, /Dane zadania: dwa aminokwasy/);
+  assert.equal(createdRoots, 1);
+});
+test('a long rich answer key retains its final criterion and image descriptions within the separate key budget', (t) => {
+  const f = fixture(t), { window } = f;
+  window.ChemLesson = parser;
+  const card = f.key.querySelector('.lesson-answer-review');
+  card.querySelector('.lesson-answer-key-content').innerHTML = `<p>${'Kryterium. '.repeat(750)} OSTATNIE KRYTERIUM KLUCZA</p><img alt="Schemat klucza" src="https://course.example/key.png">`;
+  const script = fs.readFileSync(path.join(__dirname, '../public/members/module/lesson/script.js'), 'utf8');
+  const from = script.indexOf('  function answerKeyAiText('), to = script.indexOf('  function friendlyAnswerReviewAiError(', from);
+  const answerKeyAiText = new Function('window', `${script.slice(from, to)}; return answerKeyAiText;`)(window);
+  const text = answerKeyAiText(card);
+  assert.ok(text.includes('OSTATNIE KRYTERIUM KLUCZA'), 'The final criterion must survive extraction');
+  assert.ok(text.includes('Schemat klucza'), 'Images in the explicit answer key need their ALT descriptions');
+  assert.doesNotMatch(text, /Ukryte kryterium/);
+  assert.ok(text.length > 8_000);
+  assert.ok(text.length <= 10_000);
 });
 test('the lesson request sends only ALT, visible answer and hidden criteria without loading image files', async (t) => {
   const f = fixture(t), { window } = f;
@@ -50,6 +103,7 @@ test('the lesson request sends only ALT, visible answer and hidden criteria with
   assert.equal(calls.length, 1);
   const body = calls[0]; assert.equal(body.lessonAnswerAttachments, undefined); assert.equal(body.attachmentInline, null);
   assert.match(body.lessonAnswerReview.question, /Schemat wiązania peptydowego/);
+  assert.match(body.lessonAnswerReview.slideContext, /Dane zadania: dwa aminokwasy/);
   assert.match(body.lessonAnswerReview.answerKey, /Wydziela się cząsteczka wody/);
   assert.equal(body.lessonAnswerReview.aiInstruction, f.review.aiInstruction);
   assert.equal(body.lessonAnswerReview.studentAnswer, 'Powstaje woda.');

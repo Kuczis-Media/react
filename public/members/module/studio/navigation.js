@@ -13,7 +13,6 @@
       ['dashboard-settings', 'Ustawienia panelu kursanta', 'admin/?tab=dashboard'],
       ['ai', 'Konfiguracja AI', 'admin/?tab=ai'],
       ['ai-usage', 'Limity i zużycie AI', 'manage/?tab=ai-usage'],
-      ['landing', 'Publikacja strony', 'admin/?tab=landing'],
       ['env', 'Generator konfiguracji', 'env/']
     ]],
     ['Tworzenie', [
@@ -22,7 +21,7 @@
       ['quiz', 'Quizy', '?mode=quiz'],
       ['presentation', 'Prezentacje', '?mode=presentation'],
       ['dashboard', 'Panel kursanta', '?mode=dashboard'],
-      ['appearance', 'Wygląd strony głównej', 'landing/']
+      ['appearance', 'Strona i wygląd', 'landing/']
     ]]
   ];
 
@@ -79,6 +78,7 @@
       : new URL(window.location.href).searchParams.get('tab') || (page === 'manage' ? 'progress' : 'users');
     function sync(key = currentSection()) {
       if (page === 'admin' && key === 'dashboard') key = 'dashboard-settings';
+      if (page === 'admin' && key === 'landing') key = 'appearance';
       nav.querySelectorAll('[data-studio-section]').forEach((link) => {
         if (link.dataset.studioSection === key) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');

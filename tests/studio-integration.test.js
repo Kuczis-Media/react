@@ -514,8 +514,8 @@ test('lesson authoring extensions are rendered through strict, non-HTML directiv
   assert.match(styles, /\.choice-grid label\[data-state="error"\]/);
   assert.match(chatHtml, /id=["']lesson-context-status["']/);
   assert.match(chatScript, /LESSON_CONTEXT_MAX_AGE\s*=\s*10\s*\*\s*60\s*\*\s*1000/);
-  assert.match(chatScript, /LESSON_CONTEXT_MAX_CHARS\s*=\s*12_000/);
+  assert.match(chatScript, /LESSON_CONTEXT_MAX_CHARS\s*=\s*48_000/);
   assert.match(chatScript, /replace\(\/\\r\\n\?\/g,\s*['"]\\n['"]\)/);
   assert.match(chatScript, /localStorage\.removeItem\(key\)/);
-  assert.match(chatScript, /Kontekst slajdu/);
+  assert.match(chatScript, /lessonContext: state\.lessonContext/);
 });

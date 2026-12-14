@@ -9,10 +9,14 @@ function Flashcard({ question, getUrl, askAi }) {
   const factory = useCallback(() => window.ChemQuizFlashcards.card(question, getUrl, { askAi }), [question, getUrl, askAi]);
   return <Widget factory={factory} revision={question.questionId} />;
 }
-function ImageOcclusion({ question, getUrl }) {
+function ImageOcclusion({ question, getUrl, askAi }) {
   // Loading more quiz questions must not redraw a random mask or hide an
   // answer already uncovered in this card.
-  const factory = useCallback(() => window.ChemQuizOcclusion.player(question, getUrl), [question, getUrl]);
+  const factory = useCallback(() => window.ChemQuizOcclusion.player(question, getUrl, { askAi }), [question, getUrl, askAi]);
+  return <Widget factory={factory} revision={question.questionId} />;
+}
+function QuestionHelp({ question, getUrl, askAi }) {
+  const factory = useCallback(() => window.ChemQuizFlashcards.aiHelp(question, getUrl, { askAi }), [question, getUrl, askAi]);
   return <Widget factory={factory} revision={question.questionId} />;
 }
 function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, getUrl, showExplanation = true, askAi }) {
@@ -26,7 +30,7 @@ function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, 
   function change(next) { if (locked) return; setValue(next); onAnswer(q.questionId, next); }
   const text = ['open', 'text'].includes(q.type);
   const Tag = q.type === 'text' || (q.type === 'open' && q.multiline !== false) ? 'textarea' : 'input';
-  if (q.type === 'image_occlusion') return <ImageOcclusion question={q} getUrl={getUrl} />;
+  if (q.type === 'image_occlusion') return <ImageOcclusion question={q} getUrl={getUrl} askAi={askAi} />;
   if (q.type === 'flashcard') return <Flashcard question={q} getUrl={getUrl} askAi={askAi} />;
   return <fieldset className={`quiz-player-question ${tone}`} data-question-id={q.questionId}>
     <div className="quiz-player-question-heading"><span>Pytanie {index + 1}</span><span>{q.type === 'open' && q.gradingMode === 'ungraded' ? 'bez punktów' : `${q.points} pkt`}</span></div>
@@ -47,11 +51,12 @@ function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, 
       <strong>{q.type === 'text' ? 'Akceptowane odpowiedzi' : 'Poprawne odpowiedzi'}</strong>
       <ul>{result.correctAnswers.map((answer, index) => <li key={index}>{answer}</li>)}</ul>
     </div>}
+    {q.aiHelpEnabled === true && <QuestionHelp question={q} getUrl={getUrl} askAi={askAi} />}
   </fieldset>;
 }
 register('quiz-questions', ({ questions, revealId, ...props }) => {
   const minimum = revealId ? Math.ceil((questions.findIndex((q) => q.questionId === revealId) + 1) / 24) * 24 : 24;
-  return <LimitedList key={revealId || 'questions'} items={questions} pageSize={Math.max(24, minimum)} label="pytań" renderItem={(q, index) => <QuizQuestion key={q.questionId} question={q} index={index} {...props} />} />;
+  return <LimitedList items={questions} minimum={minimum} pageSize={24} label="pytań" renderItem={(q, index) => <QuizQuestion key={q.questionId} question={q} index={index} {...props} />} />;
 });
 register('quiz-result', ({ score, title, message, onRefresh }) => <><strong>{score}</strong><div><h2>{title}</h2><p>{message}</p>
   {onRefresh && <button type="button" className="quiz-player-button is-secondary" onClick={(event) => onRefresh(event.currentTarget)}>Odśwież wynik</button>}

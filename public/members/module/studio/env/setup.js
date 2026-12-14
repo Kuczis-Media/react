@@ -115,6 +115,9 @@
         const grid = node('div', 'setup-field-grid');
         grid.append(field('Nazwa w Studio', repo.label, { 'data-repository-field': 'label', maxlength: '80' }), field('Repozytorium', repo.repository, { 'data-repository-field': 'repository', placeholder: 'moja-szkola/biologia' }, 'Wpisz właściciel/nazwa albo wklej adres repozytorium.'));
         card.append(grid);
+        const lessonLabel = node('label', 'setup-own-token');
+        const lessonCheck = document.createElement('input'); lessonCheck.type = 'checkbox'; lessonCheck.checked = repo.lessonMedia === true; lessonCheck.dataset.repositoryLessonMedia = index;
+        lessonLabel.append(lessonCheck, document.createTextNode('Użyj jako Biblioteki obrazów lekcji w Studio')); card.append(lessonLabel);
         const details = node('details', 'setup-details'); details.open = opened.has(String(index)); details.append(node('summary', '', 'Gałąź, katalog i osobny token'));
         const advancedGrid = node('div', 'setup-field-grid');
         advancedGrid.append(field('Identyfikator biblioteki', repo.id, { 'data-repository-field': 'id', maxlength: '40' }, 'Stałe ID używane w linkach. Nie zmieniaj po udostępnieniu kursu.'), field('Gałąź', repo.ref, { 'data-repository-field': 'ref', placeholder: 'main' }), field('Katalog materiałów (opcjonalnie)', repo.root, { 'data-repository-field': 'root', placeholder: 'np. kursy/biologia' }, 'Puste oznacza katalog główny repozytorium.'));
@@ -250,6 +253,12 @@
       if (input.dataset.setupFeature) { features[input.dataset.setupFeature] = input.checked; renderFeatures(); changed(true); return; }
       if (input.hasAttribute('data-repository-default')) {
         repositories.forEach((repo, index) => { repo.default = index === Number(input.dataset.repositoryDefault); }); commitRepositories(); changed(); return;
+      }
+      if (input.hasAttribute('data-repository-lesson-media')) {
+        const selected = Number(input.dataset.repositoryLessonMedia);
+        repositories.forEach((repo, index) => { repo.lessonMedia = input.checked && index === selected; });
+        all('[data-repository-lesson-media]').forEach(control => { control.checked = repositories[Number(control.dataset.repositoryLessonMedia)]?.lessonMedia === true; });
+        commitRepositories(); changed(); return;
       }
       if (input.hasAttribute('data-repository-own')) {
         const repo = repositories[Number(input.dataset.repositoryOwn)]; repo.tokenEnv = input.checked ? ownTokenName(repo.id) : contentTokenName(); commitRepositories(); renderRepositories(); changed(); return;

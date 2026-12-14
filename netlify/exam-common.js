@@ -1,4 +1,6 @@
 'use strict';
+
+const examSchedule = require('../public/members/module/studio/exam-model.js');
 const assessmentText = require('../public/assets/js/assessment-text.js');
 
 const crypto = require('node:crypto');
@@ -124,6 +126,9 @@ function normalizeQuestion(value, index = 0) {
     negativePoints: clamp(source.negativePoints, 0, 10_000, 0),
     explanation: clean(source.explanation, 10_000)
   };
+  if (source.timeLimitSeconds !== undefined && source.timeLimitSeconds !== null && source.timeLimitSeconds !== '') {
+    question.timeLimitSeconds = integer(source.timeLimitSeconds, 0, 86_400, 0);
+  }
 
   if (['single_choice', 'multiple_choice', 'true_false'].includes(type)) {
     const rawOptions = type === 'true_false' && !Array.isArray(source.options)
@@ -211,14 +216,8 @@ function normalizeAvailability(value) {
   const userIds = uniqueStrings(source.userIds, 5_000, 128);
   const audienceMode = ['all', 'selected'].includes(source.audienceMode)
     ? source.audienceMode : userIds.length ? 'selected' : 'all';
-  const iso = (raw) => {
-    const timestamp = Date.parse(raw || '');
-    return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
-  };
   return {
-    mode,
-    from: iso(source.from),
-    until: iso(source.until),
+    ...examSchedule.normalizeAvailabilitySchedule({ ...source, mode }),
     audienceMode,
     userIds: audienceMode === 'selected' ? userIds : []
   };
@@ -348,13 +347,45 @@ function validateQuestion(question, path, errors) {
   }
 }
 
+function validateRawQuestionText(value, path, errors) {
+  if (!plainObject(value)) return;
+  if (value.timeLimitSeconds != null && value.timeLimitSeconds !== ''
+    && (!Number.isInteger(Number(value.timeLimitSeconds)) || Number(value.timeLimitSeconds) < 0 || Number(value.timeLimitSeconds) > 86400)) {
+    errors.push({ code: 'QUESTION_TIME_LIMIT_INVALID', path: `${path}.timeLimitSeconds` });
+  }
+  const check = (text, maximum, field) => {
+    if (typeof text === 'string' && text.replace(/\0/g, '').replace(/\r\n?/g, '\n').trim().length > maximum) {
+      errors.push({ code: 'QUESTION_TEXT_TOO_LONG', path: `${path}.${field}`, maxLength: maximum });
+    }
+  };
+  // Validate source lengths before normalization can shorten them. A saved key
+  // or passage must never silently become a different grading criterion.
+  check(value.prompt || value.text, 20_000, 'prompt');
+  check(value.sourceText || value.passage, 20_000, 'sourceText');
+  check(value.explanation, 10_000, 'explanation');
+  if (canonicalQuestionType(value.type) === 'open_answer') {
+    check(value.answerKey || value.modelAnswer, 10_000, 'answerKey');
+    check(value.aiInstruction || value.rubric, 2_000, 'aiInstruction');
+  }
+  const variants = value.acceptedAnswers || value.answers || (value.correctAnswer != null ? [value.correctAnswer] : []);
+  if (canonicalQuestionType(value.type) === 'short_text' && Array.isArray(variants)) {
+    variants.forEach((answer, index) => check(answer, 2_000, `acceptedAnswers[${index}]`));
+  }
+  const images = Array.isArray(value.images) ? value.images : value.image ? [value.image] : [];
+  images.forEach((image, index) => check(image?.alt, 300, `images[${index}].alt`));
+}
+
 function validateDefinition(value, expectedExamId = '', options = {}) {
   const definition = normalizeDefinition(value, expectedExamId);
   const errors = [];
+  (Array.isArray(value?.questions) ? value.questions : []).forEach((question, index) => {
+    validateRawQuestionText(question, `questions[${index}]`, errors);
+  });
   if (!definition.examId || (expectedExamId && definition.examId !== expectedExamId)) {
     errors.push({ code: 'INVALID_EXAM_ID', path: 'examId' });
   }
   if (!definition.metadata.name) errors.push({ code: 'EXAM_NAME_REQUIRED', path: 'metadata.name' });
+  errors.push(...examSchedule.validateAvailabilitySchedule(definition.availability).errors.map(({ code, path }) => ({ code, path })));
   if (definition.availability.audienceMode === 'selected' && !definition.availability.userIds.length) {
     errors.push({ code: 'AVAILABILITY_USERS_REQUIRED', path: 'availability.userIds' });
   }
@@ -404,6 +435,7 @@ function validateQuestionBank(value) {
   const rawQuestions = Array.isArray(source.questions) ? source.questions.slice(0, 5_000) : [];
   const bank = { version: 1, questions: rawQuestions.map((question, index) => normalizeQuestion(question, index)), updatedAt: clean(source.updatedAt, 40) || null };
   const errors = [];
+  rawQuestions.forEach((question, index) => validateRawQuestionText(question, `questions[${index}]`, errors));
   const ids = new Set();
   bank.questions.forEach((question, index) => {
     validateQuestion(question, `questions[${index}]`, errors);
@@ -504,6 +536,7 @@ function publicMetadata(definitionInput) {
       mode: definition.availability.mode,
       from: definition.availability.from,
       until: definition.availability.until,
+      timeZone: definition.availability.timeZone,
       restrictedToSelectedUsers: definition.availability.audienceMode === 'selected'
     },
     display: definition.display,
@@ -527,6 +560,7 @@ function safeQuestion(question) {
     sourceText: question.sourceText || '',
     splitScreen: Boolean(question.splitScreen || question.sourceText),
     images: question.images,
+    ...(question.timeLimitSeconds != null ? { timeLimitSeconds: question.timeLimitSeconds } : {}),
     points: question.points
   };
   if (Array.isArray(question.options)) {
@@ -680,13 +714,14 @@ function availabilityState(definitionInput, userId, now = Date.now()) {
   if (config.audienceMode === 'selected' && !config.userIds.includes(String(userId || ''))) {
     return { available: false, reason: 'USER_NOT_ALLOWED' };
   }
+  if (!examSchedule.validateAvailabilitySchedule(config).valid) return { available: false, reason: 'EXAM_SCHEDULE_INVALID' };
   const from = Date.parse(config.from || '');
   const until = Date.parse(config.until || '');
   if (['from', 'range'].includes(config.mode) && Number.isFinite(from) && now < from) {
-    return { available: false, reason: 'EXAM_NOT_OPEN_YET', availableAt: config.from };
+    return { available: false, reason: 'EXAM_NOT_OPEN_YET', availableAt: config.from, timeZone: config.timeZone };
   }
-  if (['until', 'range'].includes(config.mode) && Number.isFinite(until) && now > until) {
-    return { available: false, reason: 'EXAM_CLOSED', closedAt: config.until };
+  if (['until', 'range'].includes(config.mode) && Number.isFinite(until) && now >= until) {
+    return { available: false, reason: 'EXAM_CLOSED', closedAt: config.until, timeZone: config.timeZone };
   }
   return { available: true, reason: null };
 }

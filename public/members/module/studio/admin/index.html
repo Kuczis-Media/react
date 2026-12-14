@@ -29,7 +29,6 @@
   <script defer src="/assets/js/landing-source.js"></script>
   <script defer src="/assets/js/site-appearance.js"></script>
   <script defer src="/assets/js/site-brand.js"></script>
-  <script defer src="/assets/js/admin-landing-settings.js"></script>
 
   <link rel="icon" href="/assets/brand-fallback.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/members/dashboard.css" />
@@ -74,30 +73,7 @@
         <button class="admin-tab" id="admin-tab-ai" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-ai" tabindex="-1" data-admin-tab="ai">
           <span aria-hidden="true">✦</span> Konfiguracja AI
         </button>
-        <button class="admin-tab" id="admin-tab-landing" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-landing" tabindex="-1" data-admin-tab="landing">
-          <span aria-hidden="true">↗</span> Publikacja strony
-        </button>
       </div>
-
-      <section class="admin-tab-panel" id="admin-panel-landing" role="tabpanel" aria-labelledby="admin-tab-landing" data-admin-panel="landing" hidden>
-        <div class="admin-guidance"><span aria-hidden="true">i</span><p>Ustaw stronę powitalną i miejsce publikacji JSON w repozytorium. Dostawcę GitHub lub Gitea określa GIT_PROVIDER. Publikację w repozytorium lub Netlify Blobs wybierasz w Landing Builderze. Logowanie, panel i kurs pozostają w tej aplikacji. Aktywne źródło i cennik korzystają z cache ograniczającego wywołania Functions.</p></div>
-        <form id="landing-delivery-form" class="landing-delivery-form">
-          <fieldset id="landing-delivery-fields" disabled>
-            <legend>Strona powitalna</legend>
-            <label class="landing-delivery-toggle"><input id="landing-external-enabled" type="checkbox" role="switch"> Używaj landingu z innej domeny</label>
-            <label>Adres zewnętrznego landingu<input class="text-field" id="landing-external-url" type="text" placeholder="start.netlify.app" maxlength="1000" aria-describedby="landing-external-hint"></label>
-            <p class="field-hint" id="landing-external-hint">Włączone: strona główna przekieruje na podany adres HTTPS. Wyłączone: działa lokalny landing NextMed. Nie osadzamy obcej strony w ramce.</p>
-            <label>Plik JSON — właściciel/repozytorium/ścieżka<input class="text-field" id="landing-config-location" type="text" placeholder="Kuczis-Media/repo/landing.json" maxlength="360" spellcheck="false"></label>
-            <label>Gałąź repozytorium<input class="text-field" id="landing-config-ref" type="text" value="main" maxlength="100" spellcheck="false"></label>
-            <p class="field-hint">Repozytorium musi być publiczne. Token wybranego dostawcy potrzebuje uprawnień do docelowego repozytorium oraz repozytorium assetów wskazanego w ENV. Jeśli plik nie istnieje, skopiujemy aktualną publikację; istniejącego landingu nie nadpiszemy.</p>
-            <label>Publiczny adres JSON<input class="text-field" id="landing-config-url" type="url" readonly aria-label="Publiczny adres konfiguracji JSON"></label>
-            <div class="admin-editor-actions"><button class="button button-primary" type="submit">Zapisz ustawienia landingu</button><button class="button button-secondary" id="landing-config-copy" type="button">Kopiuj adres JSON</button><a class="button button-secondary" href="/members/module/studio/landing/">Otwórz edytor landingu</a></div>
-          </fieldset>
-          <button class="button button-secondary" id="landing-settings-reload" type="button">Wczytaj aktualne ustawienia</button>
-          <p class="admin-status" id="landing-settings-status" role="status" aria-live="polite"></p>
-          <p class="field-hint">Zmiana jest widoczna po odświeżeniu cache serwera i przeglądarki. Zewnętrzna strona jest niezależna — aby czytała ten JSON, musi mieć odpowiedni kod odczytu (np. tę samą aplikację NextMed).</p>
-        </form>
-      </section>
 
       <section class="admin-tab-panel" id="admin-panel-users" role="tabpanel" aria-labelledby="admin-tab-users" data-admin-panel="users">
         <div class="admin-guidance">
@@ -310,6 +286,7 @@
           </div>
           <p class="admin-content-plan-note"><strong>Netlify:</strong> automatyczne sekrety PAT — Personal/Pro/Enterprise; osobny zakres Functions — Pro/Enterprise. Na Free najpierw utwórz wskazaną zmienną <code id="admin-content-token-pattern">tokenu</code> ręcznie, wykonaj deploy, a następnie zapisz tutaj konfigurację z pustym polem tokenu.</p>
           <div class="admin-content-config-list" id="admin-content-config-list" aria-busy="false"></div>
+          <p class="admin-content-plan-note">Wskaż najwyżej jedną <strong>Bibliotekę obrazów lekcji</strong> dla kafelka „Obrazy lekcji” w Studio. To ustawienie jest niezależne od repozytorium domyślnego. Pliki pozostają w swoim dotychczasowym miejscu. Po zapisie konfiguracji wykonaj deploy.</p>
           <div class="admin-status" id="admin-content-config-status" role="status" aria-live="polite"></div>
           <div class="admin-content-config-actions">
             <button class="button button-secondary" id="admin-content-config-deploy" type="button">Uruchom tylko deploy</button>

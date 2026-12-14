@@ -86,6 +86,78 @@ function eventFor(method, body, query = {}) {
 function bodyOf(response) { return JSON.parse(response.body); }
 function identityResponse(user) { return new Response(JSON.stringify(user), { status: 200, headers: { 'content-type': 'application/json' } }); }
 
+test('exam answers keep full Unicode and multiline content and reject oversized batches atomically', () => {
+  const tail = '\n\nOstatni argument: zażółć gęślą jaźń 🧪';
+  const full = 'x'.repeat(8000 - tail.length) + tail;
+  const attempt = { questions: [{ questionId: 'open', type: 'open_answer' }, { questionId: 'short', type: 'short_text' }],
+    answers: { open: 'Wcześniejsza odpowiedź', short: 'Stara treść' }, confirmedQuestionIds: [], timedOutQuestionIds: [],
+    currentIndex: 0, highestReachedIndex: 1, definitionSnapshot: { navigation: { allowFreeNavigation: true, allowBack: true } } };
+  assert.deepEqual(examFunction._test.applyAnswerBatch(attempt, { open: full }), { count: 1 });
+  assert.equal(attempt.answers.open, full);
+  const rejected = examFunction._test.applyAnswerBatch(attempt, { short: 'Nie wolno zapisać tylko tej części paczki', open: full + '!' });
+  assert.deepEqual(rejected, { error: 'ANSWER_TOO_LONG', questionId: 'open', maxLength: 8000 });
+  assert.equal(attempt.answers.short, 'Stara treść'); assert.equal(attempt.answers.open, full);
+  assert.deepEqual(examCommon.displayAnswer(attempt.questions[0], full), [full]);
+  for (const [type, value] of [['short_text', 'x'.repeat(10001)], ['fill_blanks', { gap: 'x'.repeat(2001) }],
+    ['single_choice', 'x'.repeat(129)], ['multiple_choice', ['x'.repeat(129)]]]) {
+    assert.throws(() => examFunction._test.sanitizeAnswer({ type }, value), { code: 'ANSWER_TOO_LONG' });
+  }
+  assert.throws(() => examFunction._test.sanitizeAnswer({ type: 'open_answer' }, { text: 'Nie tekst' }), { code: 'ANSWER_INVALID' });
+});
+
+test('oversized grading sources and keys are rejected before normalizing an exam or question bank', () => {
+  const raw = { questionId: 'oversized', type: 'open_answer', prompt: 'Wyjaśnij.', gradingMode: 'ai', answerKey: 'k'.repeat(10001) };
+  const checked = examCommon.validateDefinition(definition({ questions: [raw] }));
+  assert.equal(checked.valid, false);
+  assert.ok(checked.errors.some(error => error.code === 'QUESTION_TEXT_TOO_LONG' && error.path.endsWith('.answerKey')));
+  assert.equal(examCommon.validateQuestionBank({ questions: [raw] }).valid, false);
+  assert.equal(examCommon.validateDefinition(definition({ questions: [{ ...question('short_text', 'long'), acceptedAnswers: ['a'.repeat(2001)] }] })).valid, false);
+});
+
+test('full open answers survive endpoint save, retries, rejection, resume and final student results', async t => {
+  const store = new MemoryStore(), progress = new MemoryStore();
+  examFunction._test.setStoreFactory(() => store); examFunction._test.setProgressStoreFactory(() => progress);
+  t.after(() => { examFunction._test.setStoreFactory(null); examFunction._test.setProgressStoreFactory(null); });
+  const authored = definition({ questions: [{ questionId: 'essay', type: 'open_answer', prompt: 'Wyjaśnij.', gradingMode: 'manual', points: 2 }], resultVisibility: { ownAnswers: true } });
+  t.mock.method(contentRepository, 'readAsset', async () => ({ content: JSON.stringify(authored), sha: 'a'.repeat(40) }));
+  const user = { id: USER_A, app_metadata: { roles: ['active'] } };
+  t.mock.method(global, 'fetch', async () => identityResponse(user));
+  const reference = { repositoryId: 'default', examId: authored.examId };
+  const started = bodyOf(await examFunction.handler(eventFor('POST', { action: 'start', ...reference }), contextFor(user))).attempt;
+  const tail = '\n\nOstatni argument: działanie zakończone 🧪'; const full = 'Ź'.repeat(8000 - tail.length) + tail;
+  const save = { action: 'autosave-batch', ...reference, attemptId: started.attemptId, revision: started.revision, operationId: 'integrity-save-001', answers: { essay: full } };
+  const first = await examFunction.handler(eventFor('POST', save), contextFor(user));
+  assert.equal(first.statusCode, 200, first.body); const saved = bodyOf(first).attempt;
+  assert.equal(saved.answers.essay, full);
+  const retry = bodyOf(await examFunction.handler(eventFor('POST', save), contextFor(user)));
+  assert.equal(retry.duplicate, true); assert.equal(retry.attempt.answers.essay, full);
+  const invalid = await examFunction.handler(eventFor('POST', { ...save, revision: saved.revision, operationId: 'integrity-save-002', answers: { essay: full + '!' } }), contextFor(user));
+  assert.equal(invalid.statusCode, 400, invalid.body); assert.equal(bodyOf(invalid).maxLength, 8000);
+  const resumed = bodyOf(await examFunction.handler(eventFor('GET', undefined, { action: 'attempt', repo: 'default', exam: authored.examId, attemptId: saved.attemptId }), contextFor(user))).attempt;
+  assert.equal(resumed.answers.essay, full); assert.equal(resumed.revision, saved.revision);
+  const submitted = await examFunction.handler(eventFor('POST', { action: 'submit', ...reference, attemptId: saved.attemptId, revision: saved.revision, operationId: 'integrity-submit-001', force: false }), contextFor(user));
+  assert.equal(submitted.statusCode, 200, submitted.body);
+  assert.deepEqual(bodyOf(submitted).result.questions[0].answerDisplay, [full]);
+});
+
+test('individual question timing preserves inheritance, explicit no limit and its own server deadline', async t => {
+  const store = new MemoryStore(), progress = new MemoryStore();
+  examFunction._test.setStoreFactory(() => store); examFunction._test.setProgressStoreFactory(() => progress);
+  t.after(() => { examFunction._test.setStoreFactory(null); examFunction._test.setProgressStoreFactory(null); });
+  const authored = definition({ timing: { mode: 'question', questionLimitSeconds: 30 }, display: { mode: 'all' }, questions: [
+    question('short_text', 'unlimited', { timeLimitSeconds: 0 }), question('short_text', 'custom', { timeLimitSeconds: 90 }), question('short_text', 'inherited', { timeLimitSeconds: null })
+  ] });
+  t.mock.method(contentRepository, 'readAsset', async () => ({ content: JSON.stringify(authored), sha: 'a'.repeat(40) }));
+  const user = { id: USER_A, app_metadata: { roles: ['active'] } }; t.mock.method(global, 'fetch', async () => identityResponse(user));
+  const response = await examFunction.handler(eventFor('POST', { action: 'start', repositoryId: 'default', examId: authored.examId }), contextFor(user));
+  assert.equal(response.statusCode, 201, response.body); const attempt = bodyOf(response).attempt;
+  assert.equal(attempt.currentQuestionExpiresAt, null);
+  assert.equal(attempt.questions[0].timeLimitSeconds, 0); assert.equal(attempt.questions[1].timeLimitSeconds, 90);
+  const stored = await examStorage.readAttempt(store, 'default', authored.examId, USER_A, attempt.attemptId);
+  const delta = id => (Date.parse(stored.value.questionExpiresAt[id]) - Date.parse(stored.value.questionStartedAt[id])) / 1000;
+  assert.equal(delta('question-custom'), 90); assert.equal(delta('question-inherited'), 30);
+});
+
 test('question model supports all types, safe media and server-side scoring strategies', () => {
   const questions = examCommon.QUESTION_TYPES.map((type, index) => question(type, String(index), {
     images: [{ ref: 'photos/question.webp', alt: 'Schemat cząsteczki' }],

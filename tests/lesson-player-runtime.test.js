@@ -16,7 +16,7 @@ async function player(t, prepare) {
   w.ChemAuth={ready:Promise.resolve({authenticated:true,session:{ok:true}}),getUser:()=>({app_metadata:{roles:['admin']}})};
   w.ChemContentLibrary={readLesson:async()=>({content:markdown}),repositories:async()=>[{id:'bio',default:true,label:'Biologia'},{id:'chem',label:'Chemia'}],list:async()=>[],search:(assets,query)=>assets.filter(asset=>asset.title.includes(query))};
   w.ChemProgress={load:async()=>{},record:()=>null,materialId:(kind,source)=>source,update:async()=>({saved:true}),reset:async()=>{}};
-  for(const file of ['assets/js/lesson-navigation.js','assets/js/progressive-image.js','members/module/lesson/lesson-parser.js']) w.eval(read(file));
+  for(const file of ['assets/js/lesson-navigation.js','assets/js/study-search.js', 'assets/js/progressive-image.js','members/module/lesson/lesson-parser.js']) w.eval(read(file));
   t.after(()=>{w.close();assert.deepEqual(errors,[]);});
   if(prepare) prepare(w);
   await w.eval(read('members/module/lesson/script.js'));
@@ -91,4 +91,115 @@ test('resetting a lesson blocks duplicate navigation and its late response canno
   reset.resolve();await tick();
   assert.equal(h.d.getElementById('slide-content').firstChild,current);
   assert.match(h.d.getElementById('slide-content').textContent,/Nowa treść/);
+});
+
+test('the lesson plan names completed steps and ignores shortcuts while a dialog is open', async t => {
+  const h = await player(t);
+  const steps = h.d.querySelectorAll('#outline-list button');
+  const dialog = h.d.querySelector('dialog');
+  dialog.setAttribute('open', '');
+  const right = () => h.d.body.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}));
+  right();
+  assert.equal(steps[0].getAttribute('aria-current'), 'step');
+  dialog.removeAttribute('open');
+  right(); await tick();
+  assert.match(steps[0].getAttribute('aria-label'), /Krok 1.*Pierwszy.*ukończony/);
+  assert.match(steps[1].getAttribute('aria-label'), /Krok 2.*Drugi/);
+  assert.equal(steps[1].getAttribute('aria-current'), 'step');
+  assert.equal(steps[0].hasAttribute('aria-current'), false);
+});
+
+test('lesson search follows access, keeps drafts and excludes the task key', async t => {
+  const {w,d} = await player(t, w => {
+    w.ChemAuth.getUser = () => ({ id: 'student', app_metadata: { roles: ['active'] } });
+    w.ChemContentLibrary.readLesson = async () => ({ content:
+      '# Pierwszy\n\nWzór H₂O i żółć.\n\n:::task\ntype: text\nlabel: Podaj nazwę\nanswer: SekretnyKlucz\n:::\n\n---\n\n# Drugi\n\nUkryty fragment.' });
+  });
+  const input = d.getElementById('lesson-step-search');
+  const field = d.querySelector('#task-host input');
+  field.value = 'moja odpowiedź';
+  const go = query => {
+    input.value = query;
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  };
+  for (const q of ['sekretnyklucz', 'ukryty', '2']) {
+    go(q);
+    assert.equal(d.getElementById('lesson-search-status').textContent, 'Brak wyników');
+  }
+  go('h2o');
+  assert.equal(d.querySelector('#outline-list mark').textContent, 'H₂O');
+  go('zolc');
+  assert.equal(d.querySelector('#outline-list mark').textContent, 'żółć');
+  assert.equal(d.querySelector('#task-host input').value, 'moja odpowiedź');
+  field.dispatchEvent(new w.KeyboardEvent('keydown', {key: '/', bubbles: true}));
+  assert.notEqual(d.activeElement, input);
+  d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key: '/', bubbles: true}));
+  assert.equal(d.activeElement, input);
+});
+
+test('lesson bookmarks survive reload for the same learner only, without saving a search phrase', async t => {
+  const load = (id, storage) => player(t, w => {
+    w.ChemAuth.getUser = () => ({ id, app_metadata: {roles:['admin']} });
+    if (storage) w.localStorage.setItem(...storage);
+  });
+  const {w,d} = await load('A');
+  d.querySelector('#lesson-bookmark').click();
+  d.querySelector('#lesson-reading-size').click();
+  assert.ok(d.getElementById('app').classList.contains('is-large-type'));
+  const storage = Object.entries(w.localStorage).find(([key]) => key.startsWith('chem.bookmarks.'));
+  assert.ok(storage);
+  assert.doesNotMatch(storage[1], /Treść/);
+  d.querySelectorAll('#outline-list button')[1].click();
+  d.querySelector('#lesson-search [data-saved]').click();
+  assert.equal(d.querySelectorAll('#outline-list li:not([hidden])').length, 1);
+  d.querySelector('#outline-list .has-bookmark').click();
+  assert.equal(d.querySelector('#lesson-bookmark').getAttribute('aria-pressed'), 'true');
+  const same = await load('A', storage), other = await load('B', storage);
+  assert.equal(same.d.querySelectorAll('#outline-list .has-bookmark').length, 1);
+  assert.equal(other.d.querySelectorAll('#outline-list .has-bookmark').length, 0);
+});
+
+test('a skipped task retains the learner’s own draft, including after a jump back from search', async t => {
+  const {w,d} = await player(t, w => {
+    w.ChemContentLibrary.readLesson = async () => ({content:
+      '# Zadanie\n\n:::task\ntype: text\nlabel: Odpowiedz\nanswer: tak\n:::\n\n---\n\n# Koniec\n\nPodsumowanie lekcji.'});
+  });
+  const field = d.querySelector('#task-host input');
+  field.value = 'robocza odpowiedź';
+  field.dispatchEvent(new w.Event('input'));
+  const search = d.querySelector('#lesson-step-search');
+  search.value = 'podsumowanie';
+  search.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Enter'}));
+  await new Promise(resolve => w.requestAnimationFrame(resolve));
+  assert.match(d.querySelector('#slide-content .lesson-search-hit').textContent, /Podsumowanie lekcji/);
+  const jump = d.getElementById('lesson-return-step');
+  assert.equal(jump.hidden, false);
+  jump.click();
+  assert.equal(d.querySelector('#task-host input').value, 'robocza odpowiedź');
+  assert.equal(jump.hidden, true);
+  assert.equal(search.value, '');
+});
+
+test('completed lessons can be reviewed and searched without a reset or extra progress writes', async t => {
+  let updates = 0, resets = 0;
+  const {w,d} = await player(t, w => {
+    w.ChemProgress.update = async () => { updates++; };
+    w.ChemProgress.reset = async () => { resets++; };
+  });
+  d.getElementById('next-button').click(); await tick();
+  d.getElementById('next-button').click(); await tick();
+  assert.equal(d.getElementById('completion-state').hidden, false);
+  const before = updates;
+  d.getElementById('lesson-review').click();
+  assert.equal(d.getElementById('slide-status').textContent, 'Powtórka');
+  const search = d.getElementById('lesson-step-search');
+  search.value = '2';
+  search.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Enter'}));
+  assert.match(d.getElementById('slide-content').textContent, /Drugi/);
+  d.getElementById('next-button').click(); await tick();
+  assert.equal(d.getElementById('completion-state').hidden, false);
+  w.confirm = () => false;
+  d.getElementById('restart-button').click();
+  assert.equal(resets, 0);
+  assert.equal(updates, before);
 });

@@ -6,12 +6,19 @@
   <meta name="description" content="Nowoczesne kursy maturalne, materiały, ćwiczenia i wsparcie prowadzącego w jednym miejscu.">
   <meta name="theme-color" content="#176b54">
   <meta name="nextmed-landing-config" content="https://raw.githubusercontent.com/Kuczis-Media/logo/main/landing/config.json">
-  <script>
-    if (!(new URLSearchParams(location.search).get('landing-preview') === '1' && parent !== window)) {
-      document.documentElement.dataset.landingLoading = 'true';
-      window.setTimeout(function () { delete document.documentElement.dataset.landingLoading; }, 6500);
-    }
-  </script>
+  <script>document.documentElement.dataset.landingView = 'loading';</script>
+  <style>
+    #landing-load-state { display: none; }
+    html[data-landing-view="loading"], html[data-landing-view="error"] { overflow: hidden; }
+    html[data-landing-view="loading"] body > :not(#landing-load-state),
+    html[data-landing-view="error"] body > :not(#landing-load-state) { visibility: hidden; }
+    html[data-landing-view="loading"] #landing-load-state,
+    html[data-landing-view="error"] #landing-load-state { display: flex; position: fixed; inset: 0; z-index: 9999; align-items: center; justify-content: center; flex-direction: column; gap: 18px; padding: 24px; background: #f7f8f7; color: #363e3a; text-align: center; font: 16px/1.6 system-ui, sans-serif; }
+    #landing-load-state p { margin: 0; max-width: 34em; }
+    #landing-load-retry { padding: 10px 20px; border: 1px solid #c6cec9; border-radius: 8px; background: white; color: inherit; font: inherit; cursor: pointer; }
+    #landing-load-retry:focus-visible { outline: 3px solid #176b54; outline-offset: 3px; }
+  </style>
+  <script defer src="/assets/js/landing-sections.js"></script>
   <script defer src="/assets/js/landing-delivery-model.js"></script>
   <script defer src="/assets/js/landing-source.js"></script>
   <title>NextMed — kursy maturalne online</title>
@@ -19,7 +26,6 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="icon" href="/assets/brand-fallback.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/start_site/style.css">
-  <link rel="stylesheet" href="/assets/payments/payments.css">
   <script>
     (function () {
       var hash = (location.hash || '').replace(/^#/, '');
@@ -34,7 +40,7 @@
   </script>
 </head>
 <body>
-  <div class="landing-loading-state" role="status" aria-live="polite"><span>Wczytuję stronę…</span></div>
+  <div id="landing-load-state" role="status" aria-live="polite"><p id="landing-load-message">Wczytywanie strony…</p><button id="landing-load-retry" type="button" hidden>Spróbuj ponownie</button></div>
   <div class="reading-progress" aria-hidden="true"><span></span></div>
   <a class="skip-link" href="#home">Przejdź do treści</a>
   <button class="scroll-up-btn" type="button" aria-label="Wróć na początek strony">
@@ -61,9 +67,6 @@
 
   <main>
     <section class="home has-biomolecule" id="home" data-hero-visual="biomolecule">
-      <div class="hero-grid" aria-hidden="true"></div>
-      <div class="hero-orb hero-orb-one" data-parallax="-45" aria-hidden="true"></div>
-      <div class="hero-orb hero-orb-two" data-parallax="55" aria-hidden="true"></div>
       <div class="max-width hero-layout">
         <div class="home-content">
           <div class="text-1">Twój kierunek: więcej możliwości</div>
@@ -72,7 +75,7 @@
           <p class="text-3">Zamień wielkie plany w małe, codzienne kroki. Ucz się, sprawdzaj wiedzę i wracaj do tego, co naprawdę wymaga powtórki.</p>
           <div class="hero-actions">
             <a id="login-cta" href="/members/">Zacznij naukę</a>
-            <a class="hero-secondary" href="#pricing">Poznaj pakiety <span aria-hidden="true">↗</span></a>
+            <a class="hero-secondary" href="#pricing">Poznaj pakiety <span aria-hidden="true">↓</span></a>
           </div>
           <ul class="hero-proof" aria-label="Najważniejsze zalety">
             <li><span>✓</span> Materiały w jednym miejscu</li>
@@ -81,12 +84,23 @@
           </ul>
         </div>
         <div class="hero-model" id="hero-biomolecule" data-model-state="paused">
-          <div class="hero-model-heading"><span>NAUKA W NOWYM WYMIARZE</span><span>3D / LIVE</span></div>
+          <div class="hero-model-heading"><span>Biomolekuła</span><span>Model 3D</span></div>
           <div class="hero-model-canvas">
-            <div class="hero-model-fallback"><span aria-hidden="true">◎</span><strong>Odkrywaj to, czego nie widać.</strong><p>Interaktywny świat biomolekuł.</p></div>
+            <div class="hero-model-fallback" aria-hidden="true">
+              <svg viewBox="0 0 400 320" fill="none" stroke="currentColor">
+                <g stroke-width="1.5">
+                  <path d="M37 176 91 205 151 174 149 106 88 78 35 112ZM149 106 200 74 260 105 259 170 202 203 151 174M260 105 311 72 368 104 369 169 313 201 259 170M202 203 202 264 149 293M311 72 311 23M91 205 91 268"/>
+                  <path d="M47 119 89 91M47 170 46 136M140 165 93 192M203 87 248 112M248 163 202 190M279 105 310 85M357 111 358 163M273 165 313 188M157 302 206 277"/>
+                </g>
+                <g fill="#071f20" stroke-width="2">
+                  <circle cx="91" cy="205" r="13"/><circle cx="149" cy="106" r="12"/><circle cx="260" cy="105" r="14"/><circle cx="259" cy="170" r="8"/><circle cx="202" cy="203" r="10"/><circle cx="149" cy="293" r="8"/><circle cx="311" cy="23" r="10"/><circle cx="369" cy="169" r="6"/>
+                </g>
+                <g fill="#eca779" stroke="none"><circle cx="91" cy="268" r="9"/><circle cx="35" cy="112" r="7"/><circle cx="311" cy="72" r="7"/><circle cx="151" cy="174" r="6"/></g>
+              </svg>
+            </div>
             <div class="hero-model-stage" data-model-stage></div>
           </div>
-          <div class="hero-model-controls"><span data-model-status role="status">Przygotowuję model 3D…</span><button type="button" data-model-toggle aria-pressed="false" hidden>Zatrzymaj model</button><button type="button" data-model-retry hidden>Spróbuj ponownie</button></div>
+          <div class="hero-model-controls"><span data-model-status role="status">Model 3D wczyta się w tle.</span><button type="button" data-model-toggle aria-pressed="false">Wczytaj model teraz</button><button type="button" data-model-retry hidden>Spróbuj ponownie</button></div>
           <noscript><p>Włącz JavaScript, aby zobaczyć ruchomy model 3D.</p></noscript>
         </div>
         <div class="hero-scene" aria-label="Przykładowy widok platformy">
@@ -109,12 +123,12 @@
           <p class="scene-caption">Przykładowy widok. Twój postęp zaczyna się od pierwszej lekcji.</p>
         </div>
       </div>
-      <div class="hero-bottom max-width"><span>LEKCJE / QUIZY / EGZAMINY</span><a href="#about">Przewiń i poznaj swój plan <span aria-hidden="true">↓</span></a></div>
+      <div class="hero-bottom max-width"><span>Lekcje &nbsp; / &nbsp; Quizy &nbsp; / &nbsp; Egzaminy</span><a href="#about">Zobacz więcej <span aria-hidden="true">↓</span></a></div>
     </section>
 
     <section class="about" id="about">
       <div class="max-width">
-        <div class="section-heading" data-reveal><span>01 / Więcej jasności</span><h2 class="title">O nas</h2></div>
+        <div class="section-heading" data-reveal><h2 class="title">O nas</h2></div>
         <div class="about-content">
           <div class="column left">
             <div class="image-shell" data-reveal>
@@ -133,11 +147,10 @@
 
     <section class="services" id="services">
       <div class="max-width">
-        <div class="section-heading" data-reveal><span>02 / Twoja przestrzeń</span><h2 class="title">Nasza platforma</h2></div>
+        <div class="section-heading" data-reveal><h2 class="title">Nasza platforma</h2></div>
         <p class="landing-section-subtitle">Jedno spokojne miejsce do całej nauki</p>
         <p class="landing-section-body">Materiały, ćwiczenia, postęp i kontakt z prowadzącym — bez przeskakiwania między kilkoma aplikacjami.</p>
         <div class="platform-story">
-          <div class="platform-sticky" data-reveal><span class="mono-label">OD WIEDZY DO PEWNOŚCI</span><p>Wszystko się<br>ze sobą <em>łączy.</em></p><div class="platform-diagram" aria-hidden="true"><span>Lekcja</span><i>↓</i><span>Praktyka</span><i>↓</i><span>Powtórka</span><i>↺</i></div><small>Uczysz się. Sprawdzasz. Robisz kolejny krok.</small></div>
           <div class="serv-content">
             <article class="card" data-reveal><div class="box"><span class="card-index">01</span><span class="card-icon">▤</span><div class="text">Uporządkowane lekcje</div><p>Materiały podzielone na działy, z jasną kolejnością i wygodną wyszukiwarką.</p><div class="mini-lines" aria-hidden="true"><i></i><i></i><i></i></div></div></article>
             <article class="card" data-reveal><div class="box"><span class="card-index">02</span><span class="card-icon">✓</span><div class="text">Quizy i egzaminy</div><p>Sprawdzaj wiedzę, wracaj do odpowiedzi i obserwuj realny postęp.</p><div class="mini-answers" aria-hidden="true"><span>○ A</span><span>✓ B</span><span>○ C</span></div></div></article>
@@ -153,10 +166,10 @@
 
     <section class="pricing" id="pricing">
       <div class="max-width">
-        <div class="section-heading" data-reveal><span>03 / Zaczynamy?</span><h2 class="title">Wybierz dostęp</h2></div>
+        <div class="section-heading" data-reveal><h2 class="title">Wybierz dostęp</h2></div>
         <p class="landing-section-subtitle">Pakiet dopasowany do Twojego planu</p>
         <p class="pricing-intro">Aktualne ceny, zakres dostępu i zasady przedłużania zawsze zobaczysz poniżej przed płatnością.</p>
-        <div class="chem-pricing" data-pricing data-pricing-mode="public" aria-live="polite"><div class="offer-gate"><span class="offer-symbol" aria-hidden="true">↗</span><div><h3>Dobry plan to dobra inwestycja.</h3><p id="offer-status">Wczytuję aktualne ceny i dostępne pakiety…</p></div><button id="load-offer" type="button" hidden>Spróbuj ponownie</button><a class="offer-fallback" href="/purchase/">Otwórz cennik na stronie zakupu ↗</a></div></div>
+        <div class="chem-pricing" data-pricing data-pricing-mode="public" aria-live="polite"><div class="offer-gate"><span class="offer-symbol" aria-hidden="true">↗</span><div><h3>Dostępne pakiety</h3><p id="offer-status">Wczytuję aktualne ceny i dostępne pakiety…</p></div><button id="load-offer" type="button" hidden>Spróbuj ponownie</button><a class="offer-fallback" href="/purchase/">Otwórz cennik na stronie zakupu ↗</a></div></div>
         <noscript><p><a href="/purchase/">Otwórz stronę zakupu, aby sprawdzić aktualne ceny.</a> Do wczytania pakietów potrzebny jest JavaScript.</p></noscript>
         <a class="landing-section-cta" href="#" hidden></a>
       </div>
@@ -164,7 +177,7 @@
 
     <section class="skills" id="skills">
       <div class="max-width">
-        <div class="section-heading" data-reveal><span>04 / Pierwszy krok</span><h2 class="title">Jak zacząć</h2></div>
+        <div class="section-heading" data-reveal><h2 class="title">Jak zacząć</h2></div>
         <div class="skills-content">
           <div class="column left">
             <div class="text">Jak się zapisać?</div>
@@ -184,14 +197,14 @@
 
     <section class="contact" id="contact">
       <div class="max-width">
-        <div class="section-heading" data-reveal><span>05 / Porozmawiajmy</span><h2 class="title">Kontakt</h2></div>
+        <div class="section-heading" data-reveal><h2 class="title">Kontakt</h2></div>
         <div class="contact-content">
           <div class="column left">
             <div class="text">Napisz do nas</div>
             <p>Masz pytania o kurs, terminy albo poziom? Zostaw wiadomość — odpowiemy konkretnie.</p>
             <div class="contact-list">
               <div><span>Firma</span><strong data-company-name>NextMed</strong></div>
-              <div><span>Adres</span><strong data-contact-address>Pomorska 44, Gdańsk Żabianka</strong></div>
+              <div data-address-row><span>Adres</span><strong data-contact-address>Pomorska 44, Gdańsk Żabianka</strong></div>
               <div><span>E-mail</span><a data-contact-email href="mailto:kochamchemie2023@gmail.com">kochamchemie2023@gmail.com</a></div>
               <div data-phone-row hidden><span>Telefon</span><a data-contact-phone></a></div>
             </div>
@@ -215,10 +228,9 @@
     </section>
   </main>
 
-  <footer><div class="footer-wordmark max-width" aria-hidden="true" data-brand-name data-parallax="24">NextMed</div><div class="max-width footer-bottom"><a class="footer-brand" href="/"><span data-brand-name>NextMed</span><i>.</i></a><span>© <span id="current-year">2026</span> <span data-footer-text>NextMed · kursy maturalne</span></span><button type="button" id="motion-toggle" aria-pressed="false" hidden>Wyłącz animacje</button><a href="#home">Do góry ↑</a></div></footer>
+  <footer><div class="max-width footer-bottom"><a class="footer-brand" href="/"><span data-brand-name>NextMed</span><i>.</i></a><span>© <span id="current-year">2026</span> <span data-footer-text>NextMed · kursy maturalne</span></span><button type="button" id="motion-toggle" aria-pressed="false" hidden>Wyłącz animacje</button><a href="#home">Do góry ↑</a></div></footer>
 
   <script src="/assets/start_site/script.js"></script>
-  <script defer src="/assets/build/dashboard-react.js"></script>
   <script defer src="/assets/js/landing-runtime.js"></script>
   <script defer src="/assets/js/landing-biomolecule.js"></script>
   <script defer src="/assets/js/landing-session.js"></script>

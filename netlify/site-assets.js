@@ -16,6 +16,7 @@ const SAFE_DIRECTORY = /^(?:[A-Za-z0-9][A-Za-z0-9_.-]*\/)*[A-Za-z0-9][A-Za-z0-9_
 const SAFE_SHA = /^[a-f0-9]{40}$/i;
 const SAFE_ASSET_FILENAME = /^[a-z0-9][a-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/;
 let publicCheckCache = null;
+let publicCheckGeneration = 0;
 
 class SiteAssetsError extends Error {
   constructor(code, status = 503) {
@@ -53,7 +54,8 @@ async function readPublicLandingRoute(env = process.env, options = {}) {
   const fallback = { ...deliveryModel.normalize({ target: defaultTarget(env) }) };
   // No credentials here: a private route can never become public via this API.
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? Math.max(100, Math.min(REQUEST_TIMEOUT_MS, options.timeoutMs)) : REQUEST_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await (options.fetchImpl || fetch)(rawUrl(config, deliveryModel.ROUTE_PATH), { credentials: 'omit', redirect: 'error', signal: controller.signal });
     if (!response.ok && response.status !== 404) throw new SiteAssetsError('SITE_ASSETS_UNAVAILABLE');
@@ -101,6 +103,7 @@ async function ensurePublic(config, options = {}) {
   if (!options.forcePublicCheck && publicCheckCache && publicCheckCache.key === key && publicCheckCache.expiresAt > Date.now()) {
     return publicCheckCache.commitSha;
   }
+  const generation = publicCheckGeneration;
   const response = await githubFetch(repositoryUrl(config), config, options);
   if (response.status === 404) throw new SiteAssetsError('SITE_ASSETS_REPOSITORY_NOT_FOUND', 404);
   if (!response.ok) throw new SiteAssetsError('SITE_ASSETS_UNAVAILABLE', 503);
@@ -118,8 +121,15 @@ async function ensurePublic(config, options = {}) {
   catch { throw new SiteAssetsError('SITE_ASSETS_RESPONSE_INVALID', 503); }
   const commitSha = clean(branch && branch.commit && (branch.commit.sha || branch.commit.id));
   if (!SAFE_SHA.test(commitSha)) throw new SiteAssetsError('SITE_ASSETS_RESPONSE_INVALID', 503);
-  publicCheckCache = { key, commitSha, expiresAt: Date.now() + PUBLIC_CHECK_TTL_MS };
+  if (generation === publicCheckGeneration) {
+    publicCheckCache = { key, commitSha, expiresAt: Date.now() + PUBLIC_CHECK_TTL_MS };
+  }
   return commitSha;
+}
+
+function invalidatePublicCheck() {
+  publicCheckGeneration += 1;
+  publicCheckCache = null;
 }
 
 function cdnUrl(config, filename, version = config.ref) {
@@ -176,16 +186,23 @@ async function uploadAsset(input = {}, env = process.env, options = {}) {
     throw new SiteAssetsError(error && error.code === 'MEDIA_SVG_UNSAFE' ? error.code : 'SITE_ASSET_INVALID', error && error.status || 422);
   }
   await ensurePublic(config, { ...options, forcePublicCheck: true });
-  const response = await githubFetch(apiUrl(config, media.filename, false), config, {
-    ...options,
-    method: 'PUT',
-    write: true,
-    body: {
-      message: `Add ${contentPath(config, media.filename)} from NextMed Studio`,
-      content: media.buffer.toString('base64'),
-      branch: config.ref
-    }
-  });
+  let response;
+  try {
+    response = await githubFetch(apiUrl(config, media.filename, false), config, {
+      ...options,
+      method: 'PUT',
+      write: true,
+      body: {
+        message: `Add ${contentPath(config, media.filename)} from NextMed Studio`,
+        content: media.buffer.toString('base64'),
+        branch: config.ref
+      }
+    });
+  } finally {
+    // The branch check preceded this write. A timeout may also have committed;
+    // older in-flight checks must not restore its SHA after invalidation.
+    invalidatePublicCheck();
+  }
   if (response.status === 404) throw new SiteAssetsError('SITE_ASSETS_REPOSITORY_NOT_FOUND', 404);
   if (response.status === 409 || response.status === 422) {
     const message = await githubErrorMessage(response);
@@ -228,17 +245,30 @@ async function readLandingConfig(env = process.env, options = {}) {
   if (response.status === 404) return { exists: false, model: null, sha: null };
   if (!response.ok) throw new SiteAssetsError('SITE_ASSETS_UNAVAILABLE', 503);
   try {
-    const entry = await response.json();
-    if (!SAFE_SHA.test(entry?.sha) || entry.encoding !== 'base64' || typeof entry.content !== 'string'
-      || entry.content.length > 100_000 || (entry.type && entry.type !== 'file')) throw new Error('Invalid GitHub file');
+    let entry = await response.json();
+    const expectedSha = entry?.sha, maxBytes = landing.MAX_MODEL_BYTES + 64 * 1024;
+    if (!SAFE_SHA.test(expectedSha) || (entry.type && entry.type !== 'file')) throw new Error('Invalid Git file');
+    if (Number.isSafeInteger(entry.size) && entry.size > maxBytes) throw new SiteAssetsError('LANDING_CONFIG_TOO_LARGE', 413);
+    // Contents omits base64 for GitHub files above 1 MiB. Read that exact
+    // immutable blob through our configured API; never trust download_url.
+    if (config.provider === 'github' && entry.encoding === 'none') {
+      const blobResponse = await githubFetch(git.apiUrl(config, expectedSha, false, 'git/blobs'), config, options);
+      if (!blobResponse.ok) throw new SiteAssetsError('SITE_ASSETS_UNAVAILABLE', 503);
+      entry = await blobResponse.json();
+      if (entry?.sha !== expectedSha) throw new Error('Git blob changed');
+      if (Number.isSafeInteger(entry.size) && entry.size > maxBytes) throw new SiteAssetsError('LANDING_CONFIG_TOO_LARGE', 413);
+    }
+    if (entry.encoding !== 'base64' || typeof entry.content !== 'string' || entry.content.length > maxBytes * 2) throw new Error('Invalid Git file encoding');
     const encoded = entry.content.replace(/\s/g, '');
     const bytes = Buffer.from(encoded, 'base64');
-    if (bytes.length > 64_000 || bytes.toString('base64') !== encoded) throw new Error('Invalid file encoding');
+    if (bytes.length > maxBytes) throw new SiteAssetsError('LANDING_CONFIG_TOO_LARGE', 413);
+    if (bytes.toString('base64') !== encoded) throw new Error('Invalid file encoding');
     const artifact = JSON.parse(bytes.toString('utf8'));
     if (artifact?.active !== true) throw new Error('Invalid public landing');
     const model = landing.normalizeModel(artifact.model, true);
-    return { exists: true, model: landing.publicModel(model), sha: entry.sha };
-  } catch {
+    return { exists: true, model: landing.publicModel(model), sha: expectedSha };
+  } catch (error) {
+    if (error instanceof SiteAssetsError) throw error;
     throw new SiteAssetsError('LANDING_STATIC_CONFIG_INVALID', 503);
   }
 }
@@ -268,7 +298,7 @@ async function publishLandingConfig(raw, env = process.env, options = {}) {
     publishedAt: now
   });
   const artifact = JSON.stringify({ active: true, model });
-  if (Buffer.byteLength(artifact, 'utf8') > 64_000) throw new SiteAssetsError('LANDING_CONFIG_TOO_LARGE', 413);
+  if (Buffer.byteLength(artifact, 'utf8') > landing.MAX_MODEL_BYTES + 64 * 1024) throw new SiteAssetsError('LANDING_CONFIG_TOO_LARGE', 413);
 
   const response = await githubFetch(apiPathUrl(config, selected.path, false), config, {
     ...options,
@@ -454,7 +484,14 @@ async function saveLandingRoute(raw, env = process.env, options = {}) {
     && settings.target.ref === routeConfig.ref && settings.target.path === deliveryModel.ROUTE_PATH) throw new SiteAssetsError('LANDING_PATH_RESERVED', 400);
   if (!Object.hasOwn(options, 'expectedSha') || (options.expectedSha !== null && !SAFE_SHA.test(options.expectedSha))) throw new SiteAssetsError('LANDING_PUBLICATION_REQUIRED', 400);
   const current = await readLandingRoute(env, { ...options, forcePublicCheck: true });
-  if (current.sha !== options.expectedSha) throw new SiteAssetsError('LANDING_CONFLICT', 409);
+  if (current.sha !== options.expectedSha) {
+    // The PUT may have committed even if its response was lost. A retry of the
+    // exact current settings only acknowledges that write; it never replaces it.
+    if (!current.sha || JSON.stringify(current.settings) !== JSON.stringify(settings)) throw new SiteAssetsError('LANDING_CONFLICT', 409);
+    const destination = await readLandingConfig(env, { ...options, target: settings.target });
+    if (!destination.exists) throw new SiteAssetsError('LANDING_STATIC_CONFIG_INVALID', 409);
+    return { settings: current.settings, sha: current.sha, configUrl: deliveryModel.rawUrl(current.settings.target), unchanged: true };
+  }
   // Never point visitors at an empty or unrelated file. Reuse a valid landing at
   // the destination; create a copy only if that exact path does not exist.
   const destination = await readLandingConfig(env, { ...options, target: settings.target });
@@ -499,6 +536,6 @@ module.exports = {
     apiPathUrl,
     rawUrl,
     validatePublicImage,
-    resetPublicCheck() { publicCheckCache = null; }
+    resetPublicCheck: invalidatePublicCheck
   }
 };

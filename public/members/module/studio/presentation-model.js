@@ -246,10 +246,125 @@
     return [];
   }
 
+  // Used both by the Studio preview and by the server rebuilding the context.
+  const AI_CONTEXT_LIMIT = 80000;
+  const AI_SCOPES = ['slide', 'presentation', 'author'];
+  function aiSettings(settings = {}, slide = false) {
+    const scope = settings.aiScope;
+    return {
+      ...(slide ? {} : { aiHelpEnabled: settings.aiHelpEnabled === true && (scope == null || AI_SCOPES.includes(scope)) }),
+      aiScope: AI_SCOPES.includes(scope) || (slide && scope === 'off') ? scope : slide ? (scope == null || scope === 'inherit' ? 'inherit' : 'off') : 'slide',
+      aiContext: typeof settings.aiContext === 'string' ? settings.aiContext.replace(/\0/g, '').replace(/\r\n?/g, '\n').trim().slice(0, 16000) : ''
+    };
+  }
+
+  function aiScope(settings, slide) {
+    if (settings.aiHelpEnabled !== true || slide.aiScope === 'off') return 'off';
+    return AI_SCOPES.includes(slide.aiScope) ? slide.aiScope : settings.aiScope || 'slide';
+  }
+
+  // Explicit allowlist. Do not copy presenter notes, URLs, grading fields,
+  // submitted answers or quiz explanations into the assistant or slide search.
+  function slideText(slide) {
+    return slide.elements.map(item => {
+      switch (item.type) {
+        case 'heading': case 'text': return item.content;
+        case 'formula': return item.expression;
+        case 'table': return [item.headers, ...item.rows].map(row => row.join(' | ')).join('\n');
+        case 'image': return item.alt && 'Ilustracja – ' + item.alt;
+        case 'code': return item.code;
+        case 'button': return item.label;
+        case 'embed': return item.title;
+        case 'quiz': return [item.question, ...(['single_choice', 'multiple_choice'].includes(item.quizType)
+          ? item.options.map(option => option.text) : [])].join('\n');
+        default: return '';
+      }
+    }).filter(Boolean).join('\n').replace(/<\/?(?:sub|sup|b|i|u|s)>/gi, '');
+  }
+
+  function slideSearchText(slide, index) {
+    return normalizeSearch([index + 1, slide.title, slideText(slide)].join(' '));
+  }
+  function matchesSlide(query, slide, index, cache) {
+    if (!query) return true;
+    if (/^\d+$/.test(query) && Number(query) > 0) return index + 1 === Number(query);
+    if (!cache) return slideSearchText(slide, index).includes(query);
+    if (!cache.has(slide)) cache.set(slide, slideSearchText(slide, index));
+    return cache.get(slide).includes(query);
+  }
+
+  function slideLabel(slide, index) {
+    const prefix = 'Slajd ' + (index + 1);
+    return !slide.title || slide.title === prefix ? prefix : prefix + ' · ' + slide.title;
+  }
+
+  function normalizeSearch(value) {
+    return value.toLocaleLowerCase('pl').normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/g, 'l').replace(/\s+/g, ' ').trim();
+  }
+
+  function aiContext(definition, current, { currentOnly = false } = {}) {
+    const { slides, settings } = definition;
+    const slide = slides[current];
+    const scope = aiScope(settings, slide);
+    if (scope === 'off') return null;
+    const context = { authorContext: settings.aiContext || '', slideContext: slide.aiContext || '' };
+    let omitted = 0;
+    if (scope !== 'author') {
+      context.presentation = definition.metadata.title;
+      context.description = definition.metadata.description;
+      context.currentSlide = current + 1;
+      const entry = index => ({ number: index + 1, title: slides[index].title, text: slideText(slides[index]) });
+      context.slides = [entry(current)];
+      if (scope === 'presentation' && !currentOnly) {
+        // Keep the entire current slide and the nearest complete neighbours.
+        let remaining = AI_CONTEXT_LIMIT - JSON.stringify(context).length;
+        for (let distance = 1; distance < slides.length; distance++) {
+          for (const index of [current - distance, current + distance]) {
+            if (!slides[index] || ['off', 'author'].includes(aiScope(settings, slides[index]))) continue;
+            const candidate = entry(index);
+            const size = JSON.stringify(candidate).length + 1;
+            if (size > remaining) { omitted++; continue; }
+            context.slides.push(candidate);
+            remaining -= size;
+          }
+        }
+        context.slides.sort((a, b) => a.number - b.number);
+      }
+    }
+    const text = JSON.stringify(context);
+    return { scope, text, omitted, tooLong: text.length > AI_CONTEXT_LIMIT, empty: scope === 'author' && !context.authorContext.trim() && !context.slideContext.trim() };
+  }
+
+  // Publication must check every slide, even if the AI dialog has never been opened.
+  // Validate only the required part of the context so this remains linear in the deck size.
+  function publicationAiErrors({ settings, metadata, slides }) {
+    if (!settings.aiHelpEnabled || metadata.status !== 'published') return [];
+    const errors = [];
+    slides.forEach((slide, index) => {
+      const scope = aiScope(settings, slide);
+      if (scope === 'off') return;
+      const path = 'slides[' + index + '].aiContext';
+      if (scope === 'author') {
+        if (!settings.aiContext && !slide.aiContext) errors.push({
+          code: 'AI_CONTEXT_EMPTY', path,
+          message: 'Slajd ' + (index + 1) + ' wymaga wskazówek autora. Uzupełnij je w ustawieniach pomocy AI lub zmień zakres.'
+        });
+        return;
+      }
+      const context = aiContext({ settings, metadata, slides }, index, { currentOnly: true });
+      if (context.tooLong) errors.push({
+        code: 'AI_CONTEXT_TOO_LONG', path,
+        message: 'Slajd ' + (index + 1) + ' przekracza limit pomocy AI. Skróć treść lub wybierz tylko kontekst autora.'
+      });
+    });
+    return errors;
+  }
+
   function createSlide(seed = {}) {
     const layout = LAYOUTS.includes(seed.layout) ? seed.layout : 'blank';
     const sourceElements = Array.isArray(seed.elements) ? seed.elements : layoutElements(layout);
     return {
+      ...aiSettings(seed, true),
       slideId: stable(seed.slideId, 'slide'),
       title: line(seed.title, 180) || 'Nowy slajd',
       layout,
@@ -280,6 +395,7 @@
         tags: (Array.isArray(metadata.tags) ? metadata.tags : []).map((tag) => line(tag, 60)).filter(Boolean).slice(0, 20)
       },
       settings: {
+        ...aiSettings(settings),
         aspectRatio: settings.aspectRatio === '4:3' ? '4:3' : '16:9',
         theme: ['light', 'dark', 'chemistry', 'minimal'].includes(settings.theme) ? settings.theme : 'light',
         fontFamily: FONTS.includes(settings.fontFamily) ? settings.fontFamily : 'inter',
@@ -295,7 +411,7 @@
 
   function validate(value) {
     const presentation = createPresentation(value);
-    const errors = [];
+    const errors = publicationAiErrors(presentation);
     if (!SAFE_ID.test(presentation.presentationId)) errors.push({ code: 'PRESENTATION_ID_INVALID', message: 'ID może zawierać małe litery, cyfry i myślniki.' });
     const ids = new Set();
     presentation.slides.forEach((slide) => {
@@ -365,6 +481,7 @@
   }
 
   return Object.freeze({
+    AI_CONTEXT_LIMIT, aiSettings, aiScope, aiContext, publicationAiErrors, normalizeSearch, slideSearchText, slideText, matchesSlide, slideLabel,
     ELEMENT_TYPES,
     FONTS,
     LAYOUTS,

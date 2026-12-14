@@ -48,6 +48,32 @@ function sampleQuiz() {
   });
 }
 
+test('deck scheduling settings round-trip without changing legacy quiz settings or existing card IDs', () => {
+  const scheduler = require('../public/assets/js/study-scheduler');
+  const studySchedule = { againMinutes: 5, hardMinutes: 120, goodDays: 2, easyDays: 5, intervalMultiplier: 1.5, maxIntervalDays: 730 };
+  const deck = quizModel.createQuiz({ mode: 'deck', quizId: 'schedule', metadata: { status: 'published', courseId: 'course' }, settings: { studySchedule }, questions: [{ questionId: 'same-card', type: 'flashcard', front: { text: 'Przód' }, back: { text: 'Tył' } }] });
+  const source = quizModel.serialize(deck), parsed = quizModel.parse(source);
+  assert.deepEqual(parsed.settings.studySchedule, studySchedule);
+  assert.equal(parsed.questions[0].questionId, 'same-card');
+  assert.equal(quizCommon.validateDefinition(parsed).valid, true);
+  assert.equal(contentRepository._test.validateAssetContent('quiz', 'schedule', source), source);
+  const legacy = JSON.parse(source); delete legacy.settings.studySchedule;
+  assert.equal(quizCommon.validateDefinition(legacy).valid, true);
+  assert.deepEqual(quizModel.parse(legacy).settings.studySchedule, scheduler.DEFAULT_SETTINGS);
+  assert.equal(Object.hasOwn(sampleQuiz().settings, 'studySchedule'), false);
+});
+
+test('scheduler definition validation rejects invalid ranges, numeric strings, unknown keys and reversed rating intervals', () => {
+  const scheduler = require('../public/assets/js/study-scheduler');
+  for (const override of [{ againMinutes: 0 }, { hardMinutes: 721 }, { goodDays: 31 }, { easyDays: '3' }, { intervalMultiplier: 0 }, { maxIntervalDays: 3651 }, { algorithm: 'other' }, { goodDays: 5, easyDays: 3 }, { againMinutes: 60, hardMinutes: 10 }, { easyDays: 90, maxIntervalDays: 30 }]) {
+    const quiz = sampleQuiz(); quiz.settings.studySchedule = { ...scheduler.DEFAULT_SETTINGS, ...override };
+    assert.equal(quizCommon.validateDefinition(quiz).valid, false, JSON.stringify(override));
+    assert.equal(quizModel.validate(quiz).valid, false, JSON.stringify(override));
+    assert.throws(() => quizModel.serialize(quiz), /odstępy powtórek/);
+    assert.throws(() => quizModel.parse(quiz), /algorytmu powtórek/);
+  }
+});
+
 test('Quiz Builder round-trips all question types with stable IDs and managed media', () => {
   const quiz = sampleQuiz();
   const validation = quizModel.validate(quiz);
@@ -85,7 +111,8 @@ test('Quiz preview scores single, multiple, true/false and normalized text answe
 test('student objective quiz definition includes the full key without changing the source', () => {
   const quiz = sampleQuiz();
   const downloaded = quizCommon.publicDefinition(quiz);
-  assert.deepEqual(downloaded, quiz, 'Closed quiz is a complete download, including correct options and accepted answers');
+  const expectedPublic = structuredClone(quiz); expectedPublic.questions.forEach(question => { delete question.aiContext; });
+  assert.deepEqual(downloaded, expectedPublic, 'Closed quizzes include their practice keys but keep author AI notes private');
   downloaded.questions[0].options[0].correct = false;
   assert.equal(quiz.questions[0].options[0].correct, true);
 });
@@ -108,7 +135,8 @@ test('closed quiz endpoint downloads the key without attempt storage and retains
   const context = { clientContext: { user, identity: { url: 'https://course.example/.netlify/identity' } } };
   const downloaded = await endpoint.handler(event, context);
   assert.equal(downloaded.statusCode, 200, downloaded.body);
-  assert.deepEqual(JSON.parse(downloaded.body).quiz, quiz);
+  const expectedPublic = structuredClone(quiz); expectedPublic.questions.forEach(question => { delete question.aiContext; });
+  assert.deepEqual(JSON.parse(downloaded.body).quiz, expectedPublic);
   assert.equal(reads, 1);
   assert.equal(storageCalls, 0);
   assert.equal((await endpoint.handler(event, {})).statusCode, 401, 'Anonymous visitors cannot download private material');

@@ -80,6 +80,7 @@
     lessonCopy: byId('lesson-copy-button'),
     lessonDownload: byId('lesson-download-button'),
     lessonNew: byId('lesson-new-button'),
+    lessonImages: byId('lesson-images-button'),
     lessonImport: byId('lesson-import-button'),
     lessonFile: byId('lesson-file-input'),
     lessonRepositorySave: byId('lesson-repository-save-button'),
@@ -101,6 +102,9 @@
     promptAssetStatus: byId('prompt-asset-status'),
     promptAssetList: byId('prompt-asset-list'),
     promptValidationStatus: byId('prompt-validation-status'),
+    promptSaveStatus: byId('prompt-save-status'),
+    promptCharacterCount: byId('prompt-character-count'),
+    promptNew: byId('prompt-new-button'),
     promptSourcePreview: byId('prompt-source-preview'),
     promptSource: byId('prompt-source-button'),
     promptCopy: byId('prompt-copy-button'),
@@ -146,6 +150,7 @@
       presentations: [],
       quizzes: [],
       mediaByOwner: new Map(),
+      mediaDirty: new Map(),
       mediaLoading: new Set(),
       mediaErrors: new Map(),
       explorerOpen: new Set(['lesson', 'exam', 'presentation', 'quiz', 'prompt']),
@@ -182,11 +187,16 @@
       previewSlideId: '',
       previewTransitionKey: '',
       previewOpenAnswers: new Map(),
+      canvasRevision: 0,
+      deferredReviewOffers: new Set(),
       formulaField: 'left',
       remoteFilename: '',
       remoteSha: '',
       remoteRepositoryId: '',
       mediaObjectUrls: [],
+      imageUpload: null,
+      localFolders: new Set(),
+      imagePreviewUrl: '',
       manifestPending: null,
       saving: false
     },
@@ -194,6 +204,9 @@
       model: null,
       documentId: 0,
       loadRequestId: 0,
+      canvasRevision: 0,
+      previewTimer: 0,
+      savedSnapshot: '',
       remoteFilename: '',
       remoteSha: '',
       remoteRepositoryId: '',
@@ -288,7 +301,8 @@
       window.sessionStorage.setItem(PROMPT_DRAFT_KEY, JSON.stringify({
         userId: state.currentUser?.id || '', model: state.prompt.model,
         remoteFilename: state.prompt.remoteFilename, remoteSha: state.prompt.remoteSha,
-        remoteRepositoryId: state.prompt.remoteRepositoryId
+        remoteRepositoryId: state.prompt.remoteRepositoryId,
+        savedSnapshot: state.prompt.savedSnapshot
       }));
     } catch (_) { /* Keep the shared recovery copy when tab storage is unavailable. */ }
     return ok;
@@ -385,7 +399,34 @@
     if (!workspace || !STUDIO_LAYOUT_LABELS[part]) return;
     const collapsed = !workspace.classList.contains(`is-${part}-collapsed`);
     applyStudioLayoutPart(workspace, part, collapsed);
+    if (workspace === elements.lessonWorkspace && part === 'inspector' && !collapsed) {
+      renderLessonPreview();
+      void showLessonImageThumb();
+    }
     saveStudioLayout();
+  }
+
+  function updateLessonViewButtons() {
+    all('.lesson-view-switch [data-lesson-view]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.lessonView === elements.lessonWorkspace.dataset.lessonView));
+    });
+  }
+
+  function setLessonView(view, scroll = false) {
+    if (!['canvas', 'palette', 'inspector', 'preview'].includes(view)) return;
+    finishEdit();
+    elements.lessonWorkspace.dataset.lessonView = view;
+    if (view === 'palette') applyStudioLayoutPart(elements.lessonWorkspace, 'palette', false);
+    if (view === 'inspector' || view === 'preview') {
+      applyStudioLayoutPart(elements.lessonWorkspace, 'inspector', false);
+      activateInspectorPanel('lesson', view);
+    }
+    updateLessonViewButtons();
+    if (scroll && window.matchMedia?.('(max-width: 1180px)').matches) {
+      window.requestAnimationFrame(() => {
+        elements.lessonWorkspace.querySelector('.lesson-view-switch')?.scrollIntoView({ block: 'start', behavior: 'auto' });
+      });
+    }
   }
 
   function cancelLessonLoad() {
@@ -483,7 +524,7 @@
       state.lesson.previewSlideId = state.lesson.model.slides[0] ? state.lesson.model.slides[0].id : '';
       renderLesson();
     } else {
-      state.prompt.model = promptModelApi.createPrompt(parsed);
+      state.prompt.model = restoreEditablePrompt(parsed);
       renderPrompt();
     }
     scheduleDraftSave(mode);
@@ -575,7 +616,19 @@
   }
 
   function defaultLesson() {
-    return lessonModelApi.createStarterLesson('nowa-lekcja.md');
+    // The local folder is keyed by filename, including before the first publication.
+    const taken = new Set(state.contentLibrary.lessons.map(asset => asset.filename));
+    const repositoryId = state.contentLibrary.selectedRepositoryId;
+    visitLessonBlocks(block => {
+      if (block.ref?.startsWith('photos/') && (block.repositoryId || repositoryId) === repositoryId) {
+        taken.add(block.owner || state.lesson.model.filename);
+      }
+    });
+    let filename = 'nowa-lekcja.md';
+    for (let n = 2; taken.has(filename) || state.lesson.localFolders.has(`${repositoryId}/${filename}`); n++) {
+      filename = `nowa-lekcja-${n}.md`;
+    }
+    return lessonModelApi.createStarterLesson(filename);
   }
 
   function lessonModelFromSource(source, filename) {
@@ -592,6 +645,7 @@
     const model = defaultLesson();
     state.lesson.model = model;
     state.lesson.previewOpenAnswers.clear();
+    state.lesson.deferredReviewOffers.clear();
     state.lesson.selectedId = model.slides[0] ? model.slides[0].id : '';
     state.lesson.previewSlideId = model.slides[0] ? model.slides[0].id : '';
     state.lesson.remoteFilename = '';
@@ -603,6 +657,7 @@
     scheduleDraftSave('lesson');
     renderLesson();
     updateHistoryButtons();
+    if (window.matchMedia?.('(max-width: 1180px)').matches) setLessonView('canvas', true);
     toast(
       'Nowa lekcja jest gotowa',
       'Nadaj nazwę pliku i kliknij „Opublikuj”, kiedy lekcja będzie gotowa.'
@@ -623,6 +678,18 @@
         'Odpowiadaj po polsku i sprawdzaj jednostki oraz zapis równań reakcji.'
       ].join('\n')
     });
+  }
+
+  function restoreEditablePrompt(source) {
+    const model = promptModelApi.createPrompt(source);
+    // Keep unfinished inputs visible after Undo or recovery; validation must
+    // report them rather than silently replacing a filename or point number.
+    if (typeof source.filename === 'string') model.filename = source.filename;
+    model.points.forEach((point, index) => {
+      const number = source.points?.[index]?.number;
+      if (typeof number === 'number' || typeof number === 'string') point.number = number;
+    });
+    return model;
   }
 
   function loadDrafts() {
@@ -663,7 +730,7 @@
     }
     try {
       state.prompt.model = promptDraft
-        ? promptModelApi.createPrompt(promptDraft)
+        ? restoreEditablePrompt(promptDraft)
         : defaultPrompt();
     } catch (_) {
       state.prompt.model = defaultPrompt();
@@ -672,6 +739,7 @@
       state.prompt.remoteFilename = promptModelApi.validateFilename(promptTabDraft.remoteFilename) || '';
       state.prompt.remoteSha = typeof promptTabDraft.remoteSha === 'string' ? promptTabDraft.remoteSha.slice(0, 160) : '';
       state.prompt.remoteRepositoryId = /^[a-z0-9][a-z0-9-]{0,39}$/.test(promptTabDraft.remoteRepositoryId || '') ? promptTabDraft.remoteRepositoryId : '';
+      state.prompt.savedSnapshot = typeof promptTabDraft.savedSnapshot === 'string' ? promptTabDraft.savedSnapshot : '';
       if (new URLSearchParams(location.search).get('mode') === 'prompt' && state.prompt.remoteRepositoryId) state.contentLibrary.selectedRepositoryId = state.prompt.remoteRepositoryId;
     }
     state.lesson.previewSlideId = state.lesson.model.slides[0] ? state.lesson.model.slides[0].id : '';
@@ -709,6 +777,7 @@
     const toolSelect = document.getElementById('studio-tool-select');
     if (toolSelect) toolSelect.value = next;
     elements.home.hidden = next !== 'home';
+    if (next === 'home') refreshChangedMedia();
     elements.dashboardWorkspace.hidden = next !== 'dashboard';
     elements.lessonWorkspace.hidden = next !== 'lesson';
     elements.promptWorkspace.hidden = next !== 'prompt';
@@ -725,6 +794,7 @@
       : loadRepositoryAssets(false);
     if (next === 'dashboard') renderDashboard();
     if (next === 'lesson') renderLesson();
+    if (next === 'exam') window.ChemExamBuilder?.prepare?.();
     if (next === 'prompt') renderPrompt();
     if (next === 'quiz') void repositoryReady.then(() => {
       if (state.mode === 'quiz') return window.ChemQuizBuilder?.activate?.();
@@ -2470,8 +2540,8 @@
     }
     if (type === 'image') {
       return lessonModelApi.createBlock('image', {
-        url: 'https://',
-        alt: 'Opis ilustracji'
+        url: '',
+        alt: 'Ilustracja'
       });
     }
     if (type === 'list') {
@@ -2776,11 +2846,18 @@
       }
       return { slideId: selected.slide.id, parentBlockId: '' };
     }
-    const slide = state.lesson.model.slides[state.lesson.model.slides.length - 1];
+    const slide = selectedLessonSlide();
     return { slideId: slide ? slide.id : '', parentBlockId: '' };
   }
 
   function revealFeaturedLessonTool(type) {
+    if (type === 'image') {
+      setLessonView('inspector', true);
+      elements.lessonInspector.scrollTop = 0;
+      elements.lessonInspector.querySelector('[data-lesson-image-file]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (window.matchMedia?.('(max-width: 1180px)').matches) setLessonView('inspector', true);
     const labels = {
       formula: 'Kreator równań',
       ai: 'Ustawienia pomocy AI',
@@ -2795,7 +2872,7 @@
     saveStudioLayout();
     toast(`${labels[type]} — otwarte`, 'Ustawienia klocka znajdziesz w panelu Narzędzia i podgląd.');
 
-    if (window.matchMedia?.('(max-width: 760px)').matches) {
+    if (window.matchMedia?.('(max-width: 1180px)').matches) {
       const panel = elements.lessonInspector.closest('.inspector-panel');
       window.requestAnimationFrame(() => {
         panel?.scrollIntoView({
@@ -2822,6 +2899,7 @@
         state.lesson.selectedId = slide.id;
         state.lesson.previewSlideId = slide.id;
       });
+      if (window.matchMedia?.('(max-width: 1180px)').matches) setLessonView('canvas', true);
       return;
     }
 
@@ -2836,6 +2914,10 @@
         state.lesson.selectedId = slide.task.id;
         state.lesson.previewSlideId = slide.id;
       });
+      if (['abcd', 'choice'].includes(slide.task.type)) {
+        if (window.matchMedia?.('(max-width: 1180px)').matches) setLessonView('canvas');
+        focusLessonTaskField(slide.task.id, 'question', null, true);
+      } else revealFeaturedLessonTool(type);
       return;
     }
 
@@ -2877,6 +2959,7 @@
       state.lesson.selectedId = existing.block.id;
       state.lesson.previewSlideId = existing.slide.id;
       renderLesson();
+      if (window.matchMedia?.('(max-width: 1180px)').matches) setLessonView('inspector', true);
       toast('Omówienie już istnieje', 'Otworzyłem powiązany klocek z kluczem odpowiedzi.');
       return;
     }
@@ -2896,6 +2979,7 @@
     applyStudioLayoutPart(elements.lessonWorkspace, 'inspector', false);
     activateInspectorPanel('lesson', 'inspector');
     saveStudioLayout();
+    if (window.matchMedia?.('(max-width: 1180px)').matches) setLessonView('inspector', true);
     toast('Slajd z omówieniem utworzony', 'Wpisz wzorcową odpowiedź w dużym polu i uzupełnij opcjonalne kryteria AI.');
   }
 
@@ -3518,9 +3602,10 @@
   }
 
   function renderLessonCanvas() {
+    state.lesson.canvasRevision += 1;
     if (window.NextMedUI?.render('studio-lesson', elements.lessonCanvas, {
       model: state.lesson.model, selected: state.lesson.selectedId,
-      adapters: { title: lessonBlockTitle, subtitle: lessonBlockSubtitle, symbol: lessonBlockSymbol, nested: lessonNestedBlocks, slideTitle, slideSummary }
+      adapters: { title: lessonBlockTitle, subtitle: lessonBlockSubtitle, symbol: lessonBlockSymbol, nested: lessonNestedBlocks, slideTitle, slideSummary, correctOptionIndex: taskCorrectOptionIndex, revision: state.lesson.canvasRevision }
     })) { elements.lessonSlideCount.textContent = String(state.lesson.model.slides.length); return; }
     elements.lessonCanvas.replaceChildren();
     state.lesson.model.slides.forEach((slide, index) => {
@@ -3610,13 +3695,19 @@
       ? linked.find((review) => review.slideIndex > source.slideIndex)
       : null;
     const hasInvalidReview = linked.length > 0 && !linkedAfterQuestion;
+    const offer = !linked.length && !state.lesson.deferredReviewOffers.has(block.id);
+    section.classList.toggle('open-answer-review-offer', offer);
+    if (offer) {
+      section.setAttribute('role', 'group');
+      section.setAttribute('aria-label', 'Dodać omówienie odpowiedzi?');
+    }
     copy.append(
       create(
         'strong',
         '',
         linkedAfterQuestion
           ? 'Powiązane omówienie jest gotowe'
-          : hasInvalidReview ? 'Omówienie wymaga poprawienia kolejności' : '2. Dodaj odpowiedź i ocenianie'
+          : hasInvalidReview ? 'Omówienie wymaga poprawienia kolejności' : offer ? 'Dodać omówienie do tego zadania?' : 'Omówienie — opcjonalnie'
       ),
       create(
         'small',
@@ -3625,7 +3716,7 @@
           ? 'Otwórz slajd z kluczem i uzupełnij jego treść.'
           : hasInvalidReview
             ? 'Otwórz omówienie i przenieś jego slajd za slajd z pytaniem.'
-          : 'Utwórz omówienie, aby wpisać wzorcową odpowiedź i ukryte kryteria AI. Wzorcowa odpowiedź pojawi się na następnym slajdzie.'
+          : 'Na osobnym slajdzie dodasz wzorcową odpowiedź i opcjonalną ocenę AI. Możesz zrobić to teraz albo później.'
       )
     );
     const button = create(
@@ -3635,7 +3726,15 @@
     );
     button.type = 'button';
     button.dataset.lessonInspectorAction = 'create-review';
-    section.append(copy, button);
+    const choices = create('div', 'open-answer-review-choices');
+    choices.append(button);
+    if (offer) {
+      const later = create('button', 'button button-soft', 'Później');
+      later.type = 'button';
+      later.dataset.lessonInspectorAction = 'defer-review';
+      choices.append(later);
+    }
+    section.append(copy, choices);
     return section;
   }
 
@@ -3700,6 +3799,72 @@
     return Math.max(0, task.options.indexOf(task.answers[0]));
   }
 
+  function focusLessonTaskField(taskId, fieldName, optionIndex, select = false) {
+    const documentId = state.lesson.documentId;
+    window.requestAnimationFrame(() => {
+      if (state.lesson.documentId !== documentId) return;
+      const card = all('[data-lesson-task-id]', elements.lessonCanvas).find(node => node.dataset.lessonTaskId === taskId);
+      if (!card) return;
+      const input = all('[data-lesson-inline-field]', card).find(node => node.dataset.lessonInlineField === fieldName
+        && (optionIndex == null || Number(node.dataset.optionIndex) === optionIndex));
+      input?.focus({ preventScroll: true });
+      if (select) input?.select?.();
+      input?.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    });
+  }
+
+  function updateLessonTaskField(task, fieldName, raw, target) {
+    if (fieldName === 'type') {
+      const previousChoice = ['abcd', 'choice'].includes(task.type);
+      const correct = previousChoice ? taskCorrectOptionIndex(task) : 0;
+      if (previousChoice && raw === 'abcd' && task.options.length > 4
+        && !window.confirm('ABCD mieści 4 odpowiedzi. Pozostawić cztery pierwsze i usunąć pozostałe? Możesz też anulować i samodzielnie usunąć wybrane odpowiedzi.')) {
+        target.value = task.type;
+        return;
+      }
+      normalizeTaskForType(task, raw);
+      if (previousChoice && ['abcd', 'choice'].includes(task.type)) {
+        task.answers = [task.type === 'abcd' ? String.fromCharCode(65 + Math.min(correct, 3)) : task.options[Math.min(correct, task.options.length - 1)]];
+      }
+      if (task.type === 'abcd') task.correctOption = task.answers[0];
+      else delete task.correctOption;
+    } else if (fieldName === 'optionItem') {
+      const index = Number(target.dataset.optionIndex);
+      if (!Number.isSafeInteger(index) || index < 0 || index >= task.options.length) return;
+      const previous = task.options[index];
+      task.options[index] = raw;
+      if (task.type === 'choice' && task.answers[0] === previous) task.answers[0] = raw;
+      else if (task.type === 'gaps') task.answers = task.answers.map(answer => answer === previous ? raw : answer);
+    } else if (fieldName === 'correctOption') {
+      const index = Math.max(0, Math.min(task.options.length - 1, Number(raw) || 0));
+      task.answers = [task.type === 'abcd' ? String.fromCharCode(65 + index) : task.options[index]];
+      if (task.type === 'abcd') task.correctOption = task.answers[0];
+    } else task[fieldName] = raw;
+  }
+
+  function handleLessonTaskInlineInput(event) {
+    const target = event.target.closest('[data-lesson-inline-field]');
+    if (!target || target.disabled) return;
+    const card = target.closest('[data-lesson-task-id]');
+    const found = findLessonNode(card?.dataset.lessonTaskId);
+    if (!found || found.kind !== 'task') return;
+    if (target.tagName === 'SELECT') return;
+    if (target.type === 'radio' && taskCorrectOptionIndex(found.node) === Number(target.value)) return;
+    beginEdit('lesson');
+    updateLessonTaskField(found.node, target.dataset.lessonInlineField, target.value, target);
+    if (target.type === 'radio') {
+      // Commit native activation before React restores a controlled radio. Chrome
+      // may otherwise restore its old checked state before emitting change.
+      finishEdit();
+      renderLessonCanvas(); renderLessonInspector(); renderLessonPreview();
+      scheduleDraftSave('lesson');
+      return;
+    }
+    // The card itself remains mounted while typing, retaining focus and selection.
+    renderLessonPreview();
+    scheduleDraftSave('lesson');
+  }
+
   function taskQuickOptionSelector(task) {
     const bar = create('div', 'task-quick-selector-bar');
     const label = create('strong', '', '1-klik szybki wybór poprawnej:');
@@ -3743,9 +3908,6 @@
     );
     header.append(heading);
     editor.append(header);
-    if (withCorrectAnswer && task.options?.length) {
-      editor.append(taskQuickOptionSelector(task));
-    }
     const list = create('div', 'task-option-editor-list');
     const correctIndex = taskCorrectOptionIndex(task);
     task.options.forEach((option, index) => {
@@ -3760,7 +3922,7 @@
         });
         radio.name = `task-correct-${task.id}`;
         radio.setAttribute('aria-label', `Odpowiedź ${String.fromCharCode(65 + index)} jest poprawna`);
-        const mark = create('span', 'task-correct-mark', '✓');
+        const mark = create('span', 'task-correct-mark', String.fromCharCode(65 + index));
         mark.setAttribute('aria-hidden', 'true');
         correct.append(radio, mark);
         row.append(correct);
@@ -3787,7 +3949,7 @@
     add.type = 'button';
     add.dataset.lessonTaskEditorAction = 'add-option';
     add.disabled = task.type === 'abcd' || task.options.length >= 8;
-    editor.append(header, list, add);
+    editor.append(list, add);
     return editor;
   }
 
@@ -3919,15 +4081,48 @@
   }
 
   function lessonTaskEditorAction(button) {
-    const found = findLessonNode(state.lesson.selectedId);
+    const found = findLessonNode(button.closest('[data-lesson-task-id]')?.dataset.lessonTaskId || state.lesson.selectedId);
     if (!found || found.kind !== 'task') return;
     const task = found.node;
     const action = button.dataset.lessonTaskEditorAction;
+    state.lesson.selectedId = task.id;
+    state.lesson.previewSlideId = found.slide.id;
+    if (action === 'apply-options') {
+      const host = button.closest('.lesson-task-bulk');
+      const options = String(host?.querySelector('[data-lesson-options-bulk]')?.value || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
+      const status = host?.querySelector('[data-lesson-options-status]');
+      if ((task.type === 'abcd' && options.length !== 4) || options.length < 2 || options.length > 8
+        || options.some(option => option.length > 240 || option.includes('|'))) {
+        if (status) status.textContent = task.type === 'abcd'
+          ? 'Wpisz dokładnie 4 odpowiedzi, każdą w osobnym wierszu, do 240 znaków i bez znaku |.'
+          : 'Wpisz od 2 do 8 odpowiedzi, każdą w osobnym wierszu, do 240 znaków i bez znaku |.';
+        return;
+      }
+      const correct = Math.min(taskCorrectOptionIndex(task), options.length - 1);
+      commitMutation('lesson', () => {
+        task.options = options;
+        updateLessonTaskField(task, 'correctOption', correct, {});
+      });
+      focusLessonTaskField(task.id, 'optionItem', correct);
+      return;
+    }
+    if (action === 'option-up' || action === 'option-down') {
+      const index = Number(button.dataset.optionIndex), next = index + (action === 'option-up' ? -1 : 1);
+      if (!Number.isSafeInteger(index) || next < 0 || next >= task.options.length) return;
+      const correct = taskCorrectOptionIndex(task);
+      commitMutation('lesson', () => {
+        [task.options[index], task.options[next]] = [task.options[next], task.options[index]];
+        updateLessonTaskField(task, 'correctOption', correct === index ? next : correct === next ? index : correct, {});
+      });
+      focusLessonTaskField(task.id, 'optionItem', next);
+      return;
+    }
     if (action === 'add-option') {
       if (task.options.length >= 8 || task.type === 'abcd') return;
       commitMutation('lesson', () => {
-        task.options.push(`Nowa odpowiedź ${task.options.length + 1}`);
+        task.options.push('');
       });
+      focusLessonTaskField(task.id, 'optionItem', task.options.length - 1);
       return;
     }
     if (action === 'remove-option') {
@@ -3942,6 +4137,7 @@
           task.answers = task.answers.map((answer) => answer === removed ? fallback : answer);
         }
       });
+      focusLessonTaskField(task.id, 'optionItem', Math.min(index, task.options.length - 1));
       return;
     }
     if (action === 'insert-gap') {
@@ -3986,14 +4182,10 @@
         { value: 'number', label: 'Odpowiedź liczbowa' }
       ])
     ));
-    form.append(
-      field('Treść pytania', lessonTextarea(task.question, 'question', { rows: 3, maxLength: 900 })),
-      scientificNotationToolbar(),
-      field('Etykieta pola', lessonTextarea(task.label, 'label', { rows: 2, maxLength: 160 }))
-    );
-    if (task.type !== 'gaps' && task.type !== 'gaps-text') {
-      form.append(field('Placeholder', lessonInput(task.placeholder, 'placeholder', { maxLength: 160 })));
-    }
+    form.append(field('Treść pytania', lessonTextarea(task.question, 'question', { rows: 3, maxLength: 900 })));
+    const notation = create('details', 'open-answer-advanced');
+    notation.append(create('summary', '', 'Wzory i indeksy'), scientificNotationToolbar());
+    form.append(notation);
     if (task.type === 'gaps' || task.type === 'gaps-text') {
       if (task.type === 'gaps') form.append(taskOptionsEditor(task, false));
       form.append(taskGapEditor(task));
@@ -4030,10 +4222,14 @@
         form.append(check);
       }
     }
-    form.append(
+    const additional = create('details', 'open-answer-advanced');
+    additional.append(create('summary', '', 'Podpowiedzi i ustawienia pola'),
+      field('Etykieta pola', lessonTextarea(task.label, 'label', { rows: 2, maxLength: 160 })),
       field('Podpowiedź po błędzie', lessonTextarea(task.hint, 'hint', { rows: 3, maxLength: 500 })),
       field('Komunikat po dobrej odpowiedzi', lessonTextarea(task.feedback, 'feedback', { rows: 3, maxLength: 500 }))
     );
+    if (task.type === 'text' || task.type === 'number') additional.append(field('Podpowiedź w pustym polu', lessonInput(task.placeholder, 'placeholder', { maxLength: 160 })));
+    form.append(additional);
   }
 
   function scientificNotationToolbar(targetField = 'question') {
@@ -4279,7 +4475,21 @@
     typesetMath(canvas);
   }
 
+  function updateLessonInsertLabel() {
+    const slide = selectedLessonSlide();
+    const number = state.lesson.model.slides.indexOf(slide) + 1;
+    const hint = elements.lessonWorkspace.querySelector('.lesson-quick-insert > span');
+    if (!hint) return;
+    const heading = slide?.blocks.find(block => block.type === 'heading')?.text;
+    hint.textContent = slide ? `Dodajesz do slajdu ${number}${heading ? ' · ' + heading : ''}` : '';
+  }
+
   function renderLessonInspector() {
+    updateLessonInsertLabel();
+    if (state.lesson.imagePreviewUrl) {
+      URL.revokeObjectURL(state.lesson.imagePreviewUrl);
+      state.lesson.imagePreviewUrl = '';
+    }
     elements.lessonInspector.replaceChildren();
     const found = findLessonNode(state.lesson.selectedId);
     if (!found) {
@@ -4457,7 +4667,7 @@
     form.classList.toggle('open-answer-inspector', openAnswer);
     form.append(inspectorHeader(
       lessonBlockSymbol(block),
-      openAnswer ? (block.type === 'student-answer' ? 'Pytanie otwarte' : 'Odpowiedź i kryteria AI') : lessonBlockSubtitle(block),
+      block.type === 'image' ? 'Obraz' : openAnswer ? (block.type === 'student-answer' ? 'Pytanie otwarte' : 'Odpowiedź i kryteria AI') : lessonBlockSubtitle(block),
       'Zmiany pojawią się od razu w podglądzie lekcji.'
     ));
     if (found.slide?.layout === 'canvas' && !found.parent?.type) {
@@ -4534,30 +4744,17 @@
         ]))
       );
     } else if (block.type === 'image') {
-      const mediaCard = create('section', 'lesson-image-source-card');
-      mediaCard.append(
-        create('strong', '', block.ref ? 'Obraz z Media Managera' : 'Źródło obrazu'),
-        create('code', '', block.ref || 'Nie wybrano pliku')
-      );
-      const mediaActions = create('div', 'lesson-image-source-actions');
-      const choose = create('button', 'button button-primary', block.ref ? 'Zmień obraz' : 'Wybierz lub wgraj obraz');
-      choose.type = 'button';
-      choose.dataset.lessonMediaManager = '1';
-      mediaActions.append(choose);
-      if (block.ref) {
-        const clear = create('button', 'button button-soft', 'Usuń z klocka');
-        clear.type = 'button';
-        clear.dataset.lessonMediaClear = '1';
-        mediaActions.append(clear);
-      }
-      mediaCard.append(mediaActions);
+      const external = create('details', 'lesson-image-external');
+      external.open = Boolean(block.url && block.url !== 'https://');
+      external.append(create('summary', '', 'Obraz z adresu HTTPS'),
+        field('Adres obrazu', lessonInput(block.url, 'url', { type: 'url', placeholder: 'https://…' })));
       form.append(
-        mediaCard,
-        field('Zewnętrzny adres HTTPS — zgodność ze starymi lekcjami', lessonInput(block.url, 'url', { type: 'url', placeholder: 'https://…' }), 'Gdy wybierzesz plik z Media Managera, stabilna referencja ma pierwszeństwo przed tym adresem.'),
+        lessonImageCard(block),
+        ...(!block.ref ? [external] : []),
         field(
           'Opis alternatywny ALT',
           lessonInput(block.alt, 'alt', { maxLength: 220 }),
-          'Opisz konkretnie, co przedstawia obraz. Ten tekst pomaga osobom korzystającym z czytnika ekranu i jest automatycznie przekazywany do AI.'
+          'Opisz, co przedstawia obraz. Z opisu korzystają czytniki ekranu oraz AI, gdy dołączasz ten fragment lekcji do kontekstu.'
         ),
         field('Szerokość obrazu (%)', lessonInput(String(block.width || 100), 'width', { type: 'range', min: 20, max: 100 })),
         field('Wyrównanie', lessonSelect(block.align || 'center', 'align', [
@@ -4896,6 +5093,7 @@
         );
       }
     } else if (block.type === 'ai') {
+      form.append(create('p', 'formula-builder-tip', 'Pomoc AI otwiera rozmowę o bieżącym slajdzie. Nie ocenia odpowiedzi według klucza — do tego służy osobne Omówienie odpowiedzi i jego ustawienia Ocena AI.'));
       const includeSlide = create('label', 'check-field');
       includeSlide.append(
         lessonInput('', 'includeSlide', { type: 'checkbox', checked: block.includeSlide !== false }),
@@ -4914,7 +5112,7 @@
           'Dodatkowy kontekst autora dla AI',
           lessonTextarea(block.authorContext, 'authorContext', {
             rows: 10,
-            maxLength: 6000,
+            maxLength: 16000,
             placeholder: 'Np. Na prezentacji Google: slajd 1 pokazuje…\nPo lewej stronie ilustracji znajduje się…\nWażne oznaczenia i relacje: …'
           }),
           'Tekst nie jest pokazywany kursantowi. Opisz tutaj obrazy, wykresy, rozmieszczenie elementów oraz treść slajdów Google, których AI nie może samodzielnie odczytać.'
@@ -4947,8 +5145,18 @@
       form.append(create(
         'p',
         'formula-builder-tip',
-        'Kontekst jest jednorazowo dołączany do pierwszego pytania: najpierw opis autora, następnie zadanie, media i widoczna treść. Poprawne odpowiedzi nie są ujawniane AI.'
+        'Kontekst slajdu jest dołączany do każdego pytania w rozpoczętej rozmowie: opis autora, zadanie, opisy mediów i treść. Ukryte klucze odpowiedzi i kryteria oceniania nie są ujawniane asystentowi.'
       ));
+      const contextPreview = create('details', 'open-answer-advanced');
+      contextPreview.open = true; contextPreview.append(create('summary', '', 'Sprawdź kontekst przekazywany do AI'));
+      const contextText = create('textarea'); contextText.readOnly = true; contextText.rows = 8; contextText.dataset.lessonAiContextPreview = '';
+      contextText.setAttribute('aria-label', 'Tekst kontekstu przekazywanego do AI');
+      const contextSummary = create('p', 'formula-builder-tip'); contextSummary.dataset.lessonAiContextSummary = '';
+      contextSummary.setAttribute('role', 'status');
+      const refreshContext = create('button', 'button button-secondary', 'Odśwież podgląd kontekstu'); refreshContext.type = 'button';
+      refreshContext.addEventListener('click', refreshLessonAiContextPreview);
+      contextPreview.append(contextSummary, field('Tekst dołączany do rozmowy', contextText, 'To materiał z obecnie wybranego slajdu. Możesz wpisać próbną odpowiedź w podglądzie lekcji i odświeżyć ten tekst. Obrazy przekazywane są przez opisy ALT; treść zewnętrznych ramek opisz w kontekście autora.'), refreshContext);
+      form.append(contextPreview);
     } else if (block.type === 'board') {
       const newTab = create('label', 'check-field');
       newTab.append(
@@ -5242,12 +5450,47 @@
     }
     form.append(lessonInspectorActions('block'));
     elements.lessonInspector.append(form);
+    if (block.type === 'image') {
+      syncLessonImageUpload();
+      void showLessonImageThumb();
+    }
     if (block.type === 'formula') updateFormulaComposerPreview(block);
+    if (block.type === 'ai') refreshLessonAiContextPreview();
+  }
+
+  function refreshLessonAiContextPreview() {
+    const output = elements.lessonInspector.querySelector('[data-lesson-ai-context-preview]');
+    const summary = elements.lessonInspector.querySelector('[data-lesson-ai-context-summary]');
+    const found = findLessonNode(state.lesson.selectedId);
+    if (!output || !summary || found?.node?.type !== 'ai') return;
+    try {
+      if (typeof window.ChemLesson?.buildLessonAiContext !== 'function') throw new Error('Nie można przygotować podglądu kontekstu.');
+      const block = found.node;
+      if (String(block.authorContext || '').trim().length > 16000) throw new Error('Dodatkowy kontekst autora przekracza limit 16 000 znaków. Skróć go przed zapisem.');
+      let root = all('.lesson-preview-shell', elements.lessonPreview).find(node => node.dataset.lessonPreviewSlideId === found.slide.id);
+      if (!root) {
+        root = create('div');
+        // The task has its own scope switch below. Do not copy its question
+        // into the visible slide text when the visual preview is unmounted.
+        root.innerHTML = window.ChemLesson.renderMarkdown(found.slide.blocks.map(block => lessonModelApi.serializeBlock(block)).filter(Boolean).join('\n\n'));
+      }
+      const context = window.ChemLesson.buildLessonAiContext({ root, task: found.slide.task,
+        currentResponse: previewTaskAiResponse(found.slide.task, root), authorContext: block.authorContext,
+        includeSlide: block.includeSlide !== false, includeTask: block.includeTask !== false });
+      const general = block.includeSlide === false && block.includeTask === false && !String(block.authorContext || '').trim();
+      output.value = context;
+      summary.textContent = context ? `${context.length.toLocaleString('pl-PL')} / 48 000 znaków. Ten tekst jest dołączany do każdego pytania w rozmowie.`
+        : general ? 'Rozmowa ogólna: treść slajdu, zadanie i kontekst autora nie będą dołączone.'
+          : 'Brak tekstu do dołączenia. Uzupełnij slajd lub kontekst autora albo wyłącz oba zakresy, aby otwierać rozmowę ogólną.';
+      const atLimit = context.length >= (window.ChemLesson.MAX_AI_CONTEXT_CHARS || 48000);
+      summary.dataset.state = atLimit ? 'warning' : '';
+      if (atLimit) summary.textContent += ' Osiągnięto limit kontekstu. Końcowa część materiału może być pominięta; skróć opis autora lub zawartość slajdu i sprawdź ostatni fragment podglądu.';
+    } catch (error) { output.value = ''; summary.textContent = error.message || 'Nie można przygotować podglądu kontekstu.'; }
   }
 
   function lessonPreviewMarkdown(slide) {
     const parts = slide.blocks.map((block) => lessonModelApi.serializeBlock(block)).filter(Boolean);
-    if (slide.task && slide.task.question) parts.push(slide.task.question);
+    if (slide.task && slide.task.question) parts.push(lessonModelApi.serializeQuestion(slide.task.question));
     return parts.join('\n\n');
   }
 
@@ -5438,7 +5681,17 @@
         includeTask: card?.dataset.aiIncludeTask !== 'false'
       });
     }
-    return String(root?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 6000);
+    throw new Error('Nie można przygotować kontekstu slajdu.');
+  }
+
+  function setPreviewAiHelpStatus(card, message, error = false) {
+    let status = card.querySelector('[data-lesson-ai-status]');
+    if (!status) {
+      status = create('small', 'lesson-study-hint'); status.dataset.lessonAiStatus = '';
+      status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
+      (card.querySelector('.lesson-support-copy') || card).append(status);
+    }
+    status.hidden = !message; status.textContent = message; status.dataset.state = error ? 'error' : '';
   }
 
   function openPreviewAiHelp(button, root) {
@@ -5455,6 +5708,7 @@
     }
     if (repository) url.searchParams.set('repo', repository);
 
+    let contextKey = '';
     try {
       const contextId = typeof window.crypto?.randomUUID === 'function'
         ? window.crypto.randomUUID()
@@ -5464,16 +5718,28 @@
       const slide = state.lesson.model.slides.find((entry) => entry.id === slideId)
         || selectedLessonSlide();
       const context = previewAiContext(slideRoot, card, slide?.task || null);
+      const contextRequired = card.dataset.aiIncludeSlide !== 'false' || card.dataset.aiIncludeTask !== 'false' || Boolean(previewAiAuthorContext(card).trim());
+      if (!context && contextRequired) throw new Error('Brak treści kontekstu.');
       if (context) {
-        localStorage.setItem(`chem.lesson-ai-context.${contextId}`, JSON.stringify({
+        const serialized = JSON.stringify({
           context,
-          title: state.lesson.model.title,
+          title: String(state.lesson.model.title || 'Lekcja').slice(0, 180),
+          userId: String(window.ChemAuth?.getUser?.()?.id || ''),
           createdAt: Date.now()
-        }));
+        });
+        contextKey = `chem.lesson-ai-context.${contextId}`;
+        localStorage.setItem(contextKey, serialized);
+        if (localStorage.getItem(contextKey) !== serialized) throw new Error('Nie potwierdzono kontekstu.');
         url.searchParams.set('lesson_context', contextId);
+        setPreviewAiHelpStatus(card, 'Do rozmowy dołączono kontekst bieżącego slajdu.');
+      } else {
+        setPreviewAiHelpStatus(card, 'Otwierasz rozmowę bez kontekstu slajdu, zadania i dodatkowych informacji autora.');
       }
     } catch (_) {
-      // Czat nadal może zostać otwarty bez automatycznego kontekstu.
+      if (contextKey) { try { localStorage.removeItem(contextKey); } catch {} }
+      const message = 'Nie udało się przekazać kontekstu do AI. Czat nie został otwarty. Kliknij ponownie, aby spróbować jeszcze raz. Jeśli problem wraca, sprawdź ustawienia pamięci przeglądarki.';
+      setPreviewAiHelpStatus(card, message, true); toast('Kontekst AI nie został przekazany', message, 'error');
+      return;
     }
     window.open(url.toString(), '_blank', 'noopener');
   }
@@ -5837,10 +6103,17 @@
     const transitionKey = `${slide.id}:${slide.transition || 'fade'}`;
     const animateTransition = state.lesson.previewTransitionKey !== transitionKey;
     state.lesson.previewTransitionKey = transitionKey;
+    const compact = window.matchMedia?.('(max-width: 1180px)').matches;
+    const visible = !elements.lessonWorkspace.hidden && !elements.lessonPreview.hidden
+      && !elements.lessonWorkspace.classList.contains('is-inspector-collapsed')
+      && (!compact || elements.lessonWorkspace.dataset.lessonView === 'preview');
     elements.lessonPreview.append(
       previewToolbar('lesson'),
-      buildLessonPreviewShell(slide, index, true, animateTransition)
+      buildLessonPreviewShell(slide, index, visible, animateTransition)
     );
+    // Hidden previews keep their lightweight markup ready without repeatedly loading
+    // images, embedded players or MathJax while the author types in the inspector.
+    if (!visible) { syncFullPreview('lesson'); return; }
     preparePreviewYouTube(elements.lessonPreview);
     bindPreviewFlashcards(elements.lessonPreview);
     bindPreviewAtonom(elements.lessonPreview);
@@ -6269,6 +6542,7 @@
   function updateLessonNodeSummary() {
     const found = findLessonNode(state.lesson.selectedId);
     if (!found) return;
+    if (found.kind === 'slide' || found.node.type === 'heading') updateLessonInsertLabel();
     if (found.kind === 'slide') {
       const target = all('[data-lesson-slide-id]', elements.lessonCanvas)
         .find((node) => node.dataset.lessonSlideId === found.node.id && node.classList.contains('lesson-slide'));
@@ -6292,7 +6566,7 @@
         .find((node) => node.dataset.lessonTaskId === found.node.id);
       if (target) {
         const title = target.querySelector('.node-copy strong');
-        if (title) title.textContent = found.node.question || 'Pytanie bez treści';
+        if (title) title.textContent = ['abcd', 'choice'].includes(found.node.type) ? 'Pytanie wyboru' : found.node.question || 'Pytanie bez treści';
       }
     }
     renderLessonPreview();
@@ -6329,6 +6603,12 @@
   function lessonNodeAction(action, id) {
     const found = findLessonNode(id);
     if (!found) return;
+    if (action === 'defer-review' && found.kind === 'block' && found.node.type === 'student-answer') {
+      state.lesson.deferredReviewOffers.add(id);
+      renderLessonInspector();
+      elements.lessonInspector.querySelector('[data-lesson-field="question"]')?.focus();
+      return;
+    }
     if (action === 'create-review' && found.kind === 'block' && found.node.type === 'student-answer') {
       createLinkedAnswerReview(id);
       return;
@@ -6652,44 +6932,269 @@
     input.focus();
   }
 
-  function openLessonImageManager() {
-    const found = findLessonNode(state.lesson.selectedId);
-    if (!found || found.kind !== 'block' || found.node.type !== 'image') return;
-    if (!window.ChemMediaManager?.open) {
-      toast('Media Manager jest niedostępny', 'Odśwież Studio i spróbuj ponownie.', 'error');
+  function lessonImageUploading() {
+    return Boolean(state.lesson.imageUpload && state.lesson.imageUpload.model === state.lesson.model);
+  }
+
+  function lessonImageCard(block) {
+    const card = create('section', 'lesson-image-source-card');
+    const scope = byId('lesson-media-scope').cloneNode(true);
+    scope.removeAttribute('id');
+    scope.removeAttribute('aria-describedby');
+    scope.dataset.lessonImageScope = '1';
+    scope.value = byId('lesson-media-scope').value;
+    scope.addEventListener('change', () => {
+      const setting = byId('lesson-media-scope');
+      setting.value = scope.value;
+      setting.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const input = create('input');
+    input.type = 'file';
+    input.hidden = true;
+    input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
+    const upload = create('button', 'button button-primary', block.ref || block.url ? 'Zastąp plikiem' : 'Wgraj zdjęcie');
+    upload.type = 'button';
+    upload.dataset.lessonImageFile = '1';
+    upload.addEventListener('click', () => input.click());
+    input.addEventListener('change', () => {
+      const file = input.files[0];
+      input.value = '';
+      if (file && card.isConnected) void uploadLessonImage([file], block);
+    });
+    const choose = create('button', 'button button-soft', 'Biblioteka');
+    choose.type = 'button';
+    choose.dataset.lessonMediaManager = '1';
+    const actions = create('div', 'lesson-image-source-actions');
+    actions.append(upload, choose);
+    if (block.ref) {
+      const preview = create('img', 'lesson-image-thumb');
+      preview.alt = block.alt;
+      preview.hidden = true;
+      const location = block.ref.startsWith('photos/') ? (block.owner && block.owner !== state.lesson.model.filename
+        ? `Folder lekcji · ${block.owner}` : 'Folder tej lekcji') : 'Wspólna biblioteka';
+      card.append(preview, create('strong', 'lesson-image-location', location), create('code', '', block.ref));
+      const clear = create('button', 'button button-soft', 'Odłącz obraz');
+      clear.title = 'Plik zostanie w bibliotece';
+      clear.type = 'button';
+      clear.dataset.lessonMediaClear = '1';
+      actions.append(clear);
+    }
+    const status = create('small', 'lesson-image-status');
+    status.setAttribute('role', 'status');
+    card.append(field('Zapisuj nowe zdjęcia w', scope), input, actions,
+      create('small', '', 'Przeciągnij zdjęcie tutaj lub wklej je ze schowka. PNG, JPG, WebP, GIF lub SVG do 4 MB.'), status);
+    return card;
+  }
+
+  async function showLessonImageThumb() {
+    const img = elements.lessonInspector.querySelector('.lesson-image-thumb');
+    const block = findLessonNode(state.lesson.selectedId)?.node;
+    if (!img || img.dataset.requested || !block?.ref || !window.ChemContentLibrary?.readMediaBlob
+      || (window.matchMedia?.('(max-width: 1180px)').matches && elements.lessonWorkspace.dataset.lessonView !== 'inspector')
+      || elements.lessonWorkspace.hidden || elements.lessonInspector.hidden
+      || elements.lessonWorkspace.classList.contains('is-inspector-collapsed')) return;
+    const local = block.ref.startsWith('photos/');
+    img.dataset.requested = '1';
+    try {
+      const blob = await window.ChemContentLibrary.readMediaBlob({
+        scope: local ? 'local' : 'shared', materialKind: local ? 'lesson' : '',
+        materialId: local ? (block.owner || state.lesson.remoteFilename || state.lesson.model.filename) : '',
+        repositoryId: block.repositoryId || state.lesson.remoteRepositoryId || state.contentLibrary.selectedRepositoryId,
+        reference: block.ref, variant: 'thumbnail'
+      });
+      if (!img.isConnected) return;
+      state.lesson.imagePreviewUrl = URL.createObjectURL(blob);
+      img.onload = () => { img.hidden = false; };
+      img.src = state.lesson.imagePreviewUrl;
+    } catch {
+      if (img.isConnected) img.removeAttribute('data-requested');
+    }
+  }
+
+  function syncLessonImageUpload(message = '') {
+    const card = elements.lessonInspector.querySelector('.lesson-image-source-card');
+    const busy = lessonImageUploading();
+    if (card) {
+      card.setAttribute('aria-busy', String(busy));
+      all('button, select, input', card).forEach(control => { control.disabled = busy; });
+      card.querySelector('.lesson-image-status').textContent = busy ? 'Dodawanie zdjęcia…' : message;
+    }
+    updateRepositoryButtons();
+  }
+
+  function assignLessonImage(block, asset, owner, repositoryId, originalName) {
+    block.ref = asset.reference;
+    block.repositoryId = asset.repositoryId || repositoryId;
+    block.owner = asset.reference.startsWith('photos/') ? (asset.materialId || owner) : '';
+    block.url = '';
+    if (!block.alt || ['Ilustracja', 'Opis ilustracji'].includes(block.alt)) {
+      const name = originalName || asset.displayName || asset.filename || '';
+      block.alt = name.replace(/\.[^.]+$/, '').replace(/-[a-z0-9]{8,}-[a-z0-9]{5}$/i, '')
+        .replace(/[-_]+/g, ' ').trim().slice(0, 220) || 'Ilustracja';
+    }
+  }
+
+  async function uploadLessonImage(files, block, slideId) {
+    if (files.length !== 1) {
+      toast('Wybierz jedno zdjęcie', 'Kilka plików naraz możesz wgrać w bibliotece.', 'warning');
       return;
     }
-    const filename = state.lesson.model.filename;
-    const documentId = state.lesson.documentId, nodeId = found.node.id;
+    const manager = window.ChemMediaManager;
+    const model = state.lesson.model;
+    const filename = model.filename, ownerId = state.contentLibrary.selectedRepositoryId;
+    const scope = byId('lesson-media-scope').value === 'local' ? 'local' : 'shared';
+    if (lessonImageUploading() || state.lesson.saving || state.lesson.loading) {
+      toast('Poczekaj chwilę', 'Trwa zapis lub odczyt materiału. Spróbuj ponownie po zakończeniu.', 'warning');
+      return;
+    }
+    if (!ownerId || (scope === 'local' && !lessonModelApi.validateFilename(filename))) {
+      toast('Sprawdź miejsce zapisu', 'Wybierz repozytorium i podaj prawidłową nazwę lekcji z rozszerzeniem .md.', 'error');
+      return;
+    }
+    const slide = block ? findLessonNode(block.id)?.slide : model.slides.find(item => item.id === slideId);
+    if (!slide) return;
+    if (scope === 'local') state.lesson.localFolders.add(`${ownerId}/${filename}`);
+    const job = { model, ref: block?.ref, url: block?.url };
+    const current = () => state.mode === 'lesson' && state.lesson.imageUpload === job && state.lesson.model === model
+      && model.filename === filename && state.contentLibrary.selectedRepositoryId === ownerId && model.slides.includes(slide)
+      && (!block || (findLessonNode(block.id)?.node === block && block.ref === job.ref && block.url === job.url));
+    state.lesson.imageUpload = job;
+    syncLessonImageUpload();
+    let confirmation = '';
+    try {
+      if (!manager?.uploadImage) throw new Error('Odśwież Studio, aby wczytać bibliotekę obrazów.');
+      const repo = manager.lessonImageRepository(state.contentLibrary.repositories, ownerId, scope);
+      const asset = await manager.uploadImage(files[0], {
+        scope, materialKind: 'lesson', materialId: filename, repositoryId: repo.id, lessonLibrary: true, current
+      });
+      if (!current()) {
+        toast('Plik zapisany w bibliotece', 'Zmieniono lekcję lub obraz. Wybierz plik z biblioteki, aby dodać go do właściwego klocka.', 'warning');
+        return;
+      }
+      const addedId = putLessonImage(slide, block, asset, repo.id, files[0].name);
+      if (state.lesson.selectedId === addedId) {
+        confirmation = asset.hasThumbnail ? 'Zapisano zdjęcie i miniaturę.'
+          : files[0].type === 'image/svg+xml' ? 'Zapisano grafikę SVG.'
+            : 'Zapisano oryginał. Miniaturę możesz dodać w bibliotece.';
+        confirmation += ' Uczniowie zobaczą zmianę po publikacji lekcji.';
+      } else {
+        toast('Dodano zdjęcie do szkicu', 'Uczniowie zobaczą zmianę po publikacji lekcji.');
+      }
+    } catch (error) {
+      if (error?.code !== 'MEDIA_UPLOAD_CANCELLED') toast('Nie udało się dodać zdjęcia', error.message, 'error');
+    } finally {
+      if (state.lesson.imageUpload === job) { state.lesson.imageUpload = null; syncLessonImageUpload(confirmation); }
+    }
+  }
+
+  function bindLessonImageUpload() {
+    const workspace = elements.lessonWorkspace;
+    const dropTarget = event => event.target.closest('.lesson-image-source-card, .lesson-slide[data-lesson-slide-id]');
+    workspace.addEventListener('dragover', event => {
+      const target = dropTarget(event);
+      if (!target || !Array.from(event.dataTransfer?.types || []).includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      target.classList.add('is-image-drop');
+    });
+    workspace.addEventListener('dragleave', event => {
+      const target = dropTarget(event);
+      if (target && !target.contains(event.relatedTarget)) target.classList.remove('is-image-drop');
+    });
+    workspace.addEventListener('drop', event => {
+      if (!event.dataTransfer?.files?.length) return;
+      event.preventDefault();
+      const target = dropTarget(event);
+      if (!target) return;
+      target.classList.remove('is-image-drop');
+      const files = window.ChemMediaManager?.imageFiles?.(event.dataTransfer) || [];
+      const block = target.matches('.lesson-image-source-card') ? findLessonNode(state.lesson.selectedId)?.node : null;
+      void uploadLessonImage(files, block, target.dataset.lessonSlideId);
+    });
+    document.addEventListener('paste', event => {
+      if (state.mode !== 'lesson' || event.defaultPrevented || document.querySelector('dialog[open]')
+        || event.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+      const files = window.ChemMediaManager?.imageFiles?.(event.clipboardData);
+      if (!files?.length) return;
+      const selected = findLessonNode(state.lesson.selectedId);
+      const inspectorVisible = !window.matchMedia?.('(max-width: 1180px)').matches || workspace.dataset.lessonView === 'inspector';
+      const block = selected?.node.type === 'image' && inspectorVisible && !elements.lessonInspector.hidden
+        && !workspace.classList.contains('is-inspector-collapsed') ? selected.node : null;
+      if (!block && !elements.lessonCanvas.contains(event.target)) return;
+      event.preventDefault();
+      void uploadLessonImage(files, block, selectedLessonSlide()?.id);
+    });
+  }
+
+  function putLessonImage(slide, block, asset, repositoryId, originalName) {
+    const addedId = commitMutation('lesson', () => {
+      const target = block || insertLessonBlock(slide.id, '', lessonBlockDefaults('image'));
+      if (!block && slide.layout === 'canvas') target.layout = defaultLessonCanvasLayout(slide.blocks.indexOf(target));
+      assignLessonImage(target, asset, state.lesson.model.filename, repositoryId, originalName);
+      if (!block) {
+        state.lesson.selectedId = target.id;
+        state.lesson.previewSlideId = slide.id;
+      }
+      return target.id;
+    });
+    if (!block) revealFeaturedLessonTool('image');
+    return addedId;
+  }
+
+  function lessonImageUsage(filename, repositoryId) {
+    const counts = new Map();
+    visitLessonBlocks(block => {
+      if (block.type !== 'image' || !block.ref?.startsWith('photos/')) return;
+      if ((block.owner || state.lesson.remoteFilename || state.lesson.model.filename) !== filename
+        || (block.repositoryId || state.lesson.remoteRepositoryId || state.contentLibrary.selectedRepositoryId) !== repositoryId) return;
+      counts.set(block.ref, (counts.get(block.ref) || 0) + 1);
+    });
+    return counts;
+  }
+
+  function openLessonImageManager({ library = false } = {}) {
+    if (state.mode !== 'lesson' || state.lesson.loading || state.lesson.saving || lessonImageUploading()) return;
+    finishEdit();
+    const found = findLessonNode(state.lesson.selectedId);
+    if (!library && (found?.kind !== 'block' || found.node.type !== 'image')) return;
+    const slide = selectedLessonSlide();
+    if (!window.ChemMediaManager?.open) {
+      toast('Biblioteka obrazów jest niedostępna', 'Odśwież Studio i spróbuj ponownie.', 'error');
+      return;
+    }
+    const model = state.lesson.model, filename = model.filename;
+    const documentId = state.lesson.documentId;
     const repositoryId = state.contentLibrary.selectedRepositoryId;
-    const scope = document.getElementById('lesson-media-scope')?.value === 'local' ? 'local' : 'shared';
+    const scope = library || byId('lesson-media-scope')?.value === 'local' ? 'local' : 'shared';
     const canUseLocal = Boolean(lessonModelApi.validateFilename(filename) && repositoryId);
     if (scope === 'local' && !canUseLocal) {
-      toast('Uzupełnij nazwę lekcji', 'Wpisz poprawną nazwę pliku .md i wybierz repozytorium. Folder obrazów będzie powiązany z tą nazwą.', 'error');
+      toast('Sprawdź miejsce zapisu', 'Wpisz poprawną nazwę pliku .md i wybierz repozytorium. Folder obrazów będzie powiązany z tą nazwą.', 'error');
+      setLessonView('canvas');
+      elements.lessonFilename.focus();
       return;
     }
+    if (canUseLocal) state.lesson.localFolders.add(`${repositoryId}/${filename}`);
+    const slideNumber = model.slides.indexOf(slide) + 1;
     void window.ChemMediaManager.open({
+      ...(library ? {
+        lockLocal: true, title: 'Obrazy tej lekcji',
+        description: `${filename} · Dodaj pliki do folderu lekcji. Na slajd trafi tylko wybrany obraz.`,
+        selectLabel: `Wstaw na slajd ${slideNumber}`
+      } : { lessonPicker: true }),
       scope,
       materialKind: canUseLocal ? 'lesson' : '',
       materialId: canUseLocal ? filename : '',
       repositoryId,
-      onSelect(asset) {
-        if (state.lesson.documentId !== documentId || state.lesson.model.filename !== filename
-          || state.contentLibrary.selectedRepositoryId !== repositoryId) return;
-        const target = findLessonNode(nodeId);
-        if (!target || target.kind !== 'block' || target.node.type !== 'image') return;
-        commitMutation('lesson', () => {
-          target.node.ref = asset.reference;
-          target.node.repositoryId = asset.repositoryId || repositoryId;
-          target.node.owner = asset.scope === 'local' || String(asset.reference || '').startsWith('photos/')
-            ? (asset.materialId || filename)
-            : '';
-          target.node.url = '';
-          if (!target.node.alt || target.node.alt === 'Ilustracja') {
-            target.node.alt = String(asset.displayName || asset.filename || 'Ilustracja').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 220);
-          }
-        });
-      }
+      draftUsage: lessonImageUsage(filename, repositoryId),
+      onSelect: slide ? asset => {
+        if (state.mode !== 'lesson' || state.lesson.documentId !== documentId || state.lesson.model !== model
+          || model.filename !== filename || state.contentLibrary.selectedRepositoryId !== repositoryId
+          || !model.slides.includes(slide) || (!library && findLessonNode(found.node.id)?.node !== found.node)) {
+          toast('Zmieniono lekcję', 'Otwórz ponownie bibliotekę na właściwym slajdzie.', 'warning');
+          return;
+        }
+        putLessonImage(slide, library ? null : found.node, asset, repositoryId);
+      } : undefined
     });
   }
 
@@ -6760,18 +7265,8 @@
       found.node.progressConfigured = true;
     } else if (found.kind === 'task') {
       const task = found.node;
-      if (fieldName === 'type') {
-        normalizeTaskForType(task, raw);
-      } else if (fieldName === 'optionItem') {
-        const index = Number(target.dataset.optionIndex);
-        if (!Number.isSafeInteger(index) || index < 0 || index >= task.options.length) return;
-        const previous = task.options[index];
-        task.options[index] = raw;
-        if (task.type === 'choice' && task.answers[0] === previous) {
-          task.answers[0] = raw;
-        } else if (task.type === 'gaps') {
-          task.answers = task.answers.map((answer) => answer === previous ? raw : answer);
-        }
+      if (['type', 'optionItem', 'correctOption'].includes(fieldName)) {
+        updateLessonTaskField(task, fieldName, raw, target);
       } else if (fieldName === 'options') {
         const previousOptions = [...task.options];
         const previousAnswer = task.answers[0] || '';
@@ -6780,9 +7275,6 @@
           const oldIndex = previousOptions.indexOf(previousAnswer);
           task.answers = [task.options[Math.max(0, oldIndex)] || task.options[0] || ''];
         }
-      } else if (fieldName === 'correctOption') {
-        const index = Math.max(0, Math.min(task.options.length - 1, Number(raw) || 0));
-        task.answers = [task.type === 'abcd' ? String.fromCharCode(65 + index) : task.options[index]];
       } else if (fieldName === 'gapLabel') {
         const index = Number(target.dataset.gapIndex);
         if (Number.isSafeInteger(index)) replaceTaskGapLabel(task, index, raw);
@@ -6925,6 +7417,7 @@
       updateFormulaComposerPreview(found.node);
     }
     updateLessonNodeSummary();
+    if (found.kind === 'block' && found.node.type === 'ai') refreshLessonAiContextPreview();
     scheduleDraftSave('lesson');
   }
 
@@ -6966,10 +7459,16 @@
     return promptModelApi.serializePrompt(state.prompt.model);
   }
 
+  function promptDraftSource() {
+    return state.prompt.model.format === 'json'
+      ? JSON.stringify({ prompt: state.prompt.model.instruction }, null, 2)
+      : state.prompt.model.points.map(point => `::punkt ${point.number}\n${point.content}`).join('\n\n');
+  }
+
   function openSourceDialog(mode) {
     let source;
     try {
-      source = currentSource(mode);
+      source = mode === 'prompt' ? promptDraftSource() : currentSource(mode);
     } catch (error) {
       toast(
         'Nie można przygotować kodu',
@@ -6995,6 +7494,7 @@
         ? 'Możesz skopiować kod albo wkleić istniejącą lekcję .md i edytować ją graficznie.'
         : 'Możesz skopiować kod albo wkleić prompt zgodny z rozszerzeniem wybranej nazwy pliku.';
     elements.sourceTextarea.value = source;
+    elements.sourceTextarea.setAttribute('aria-label', mode === 'prompt' ? 'Kod instrukcji JSON lub TXT' : 'Kod Markdown');
     elements.sourceStatus.textContent = '';
     elements.sourceStatus.className = 'dialog-status';
     elements.sourceDialog.showModal();
@@ -7063,6 +7563,10 @@
 
   async function importMarkdownFile(file, mode) {
     if (!file) return;
+    if (mode === 'prompt' && !/\.(json|txt)$/i.test(file.name)) {
+      toast('Nieobsługiwany format', 'Wybierz plik instrukcji z rozszerzeniem .json lub .txt.', 'error');
+      return;
+    }
     const maxBytes = mode === 'prompt' ? promptModelApi.MAX_FILE_BYTES : MAX_IMPORT_BYTES;
     if (file.size > maxBytes) {
       toast(
@@ -7072,17 +7576,24 @@
       );
       return;
     }
-    const requestId = mode === 'lesson' ? beginLessonLoad(file.name) : null;
+    const requestId = mode === 'lesson' ? beginLessonLoad(file.name)
+      : mode === 'prompt' ? ++state.prompt.loadRequestId : null;
+    const promptBefore = mode === 'prompt' ? snapshot('prompt') : '';
     let source;
     try {
       source = await file.text();
     } catch (_) {
       if (mode === 'lesson' && !isCurrentLessonLoad(requestId)) return;
+      if (mode === 'prompt' && requestId !== state.prompt.loadRequestId) return;
       if (mode === 'lesson') finishLessonLoad(requestId);
-      toast('Nie udało się odczytać pliku', 'Wybierz tekstowy plik .md.', 'error');
+      toast('Nie udało się odczytać pliku', mode === 'prompt' ? 'Wybierz plik JSON lub TXT.' : 'Wybierz tekstowy plik .md.', 'error');
       return;
     }
     if (mode === 'lesson' && !isCurrentLessonLoad(requestId)) return;
+    if (mode === 'prompt' && (requestId !== state.prompt.loadRequestId || promptBefore !== snapshot('prompt'))) {
+      if (requestId === state.prompt.loadRequestId) toast('Import pominięty', 'Treść zmieniła się podczas odczytu. Wybierz plik ponownie, jeśli chcesz zastąpić bieżącą instrukcję.', 'warning');
+      return;
+    }
     try {
       if (mode === 'dashboard') {
         const model = dashboardModelApi.parseMarkdown(source);
@@ -7114,15 +7625,20 @@
       } else {
         const filename = promptModelApi.validateFilename(file.name)
           ? file.name
-          : state.prompt.model.filename;
+          : `nowy-prompt.${promptModelApi.formatFromFilename(file.name)}`;
         const model = promptModelApi.parsePrompt(source, filename);
         state.prompt.documentId += 1;
-        commitMutation('prompt', () => {
-          state.prompt.model = model;
-        });
         state.prompt.remoteFilename = '';
         state.prompt.remoteSha = '';
         state.prompt.remoteRepositoryId = '';
+        state.prompt.savedSnapshot = '';
+        commitMutation('prompt', () => {
+          state.prompt.model = model;
+        });
+        history.prompt.undo = [];
+        history.prompt.redo = [];
+        updateHistoryButtons();
+        writePromptDraft();
         updateRepositoryButtons();
       }
       toast('Plik zaimportowany', `${file.name} jest gotowy do edycji.`);
@@ -7134,14 +7650,15 @@
   }
 
   function renderPromptPoints() {
-    if (window.NextMedUI?.render('studio-prompt', elements.promptPointsList, { points: state.prompt.model.points, maxLength: promptModelApi.MAX_PROMPT_CHARS })) return;
+    state.prompt.canvasRevision += 1;
+    if (window.NextMedUI?.render('studio-prompt', elements.promptPointsList, { points: state.prompt.model.points, maxLength: promptModelApi.MAX_PROMPT_CHARS, maxPoints: promptModelApi.MAX_POINTS, revision: state.prompt.canvasRevision })) return;
     const fragment = document.createDocumentFragment();
     state.prompt.model.points.forEach((point, index) => {
       const card = create('article', 'prompt-point');
       card.dataset.promptPointId = point.id;
       const header = create('div', 'prompt-point-header');
       const numberLabel = create('label', 'prompt-point-number');
-      numberLabel.append(document.createTextNode('Numer punktu'));
+      numberLabel.append(document.createTextNode('Punkt'));
       const number = document.createElement('input');
       number.type = 'number';
       number.min = '1';
@@ -7163,7 +7680,8 @@
         button.title = label;
         button.setAttribute('aria-label', label);
         button.disabled = (action === 'up' && index === 0)
-          || (action === 'down' && index === state.prompt.model.points.length - 1);
+          || (action === 'down' && index === state.prompt.model.points.length - 1)
+          || (action === 'duplicate' && state.prompt.model.points.length >= promptModelApi.MAX_POINTS);
         actions.append(button);
       });
       header.append(numberLabel, actions);
@@ -7173,30 +7691,33 @@
       textarea.dataset.promptPointField = 'content';
       textarea.placeholder = 'Instrukcja dla tego trybu pracy asystenta…';
       textarea.setAttribute('aria-label', `Treść punktu ${point.number}`);
-      card.append(header, textarea);
+      const count = create('small', 'prompt-point-count');
+      count.dataset.promptPointCount = '';
+      count.textContent = `${point.content.length.toLocaleString('pl-PL')} / 10 000 znaków`;
+      card.append(header, textarea, count);
       fragment.append(card);
     });
     elements.promptPointsList.replaceChildren(fragment);
   }
 
   function renderPromptPreview() {
+    window.clearTimeout(state.prompt.previewTimer);
+    state.prompt.previewTimer = 0;
     const validation = promptModelApi.validatePrompt(state.prompt.model);
     elements.promptValidationStatus.classList.toggle('is-error', !validation.valid);
+    elements.promptFilename.setAttribute('aria-invalid', String(validation.errors.some(error => ['INVALID_FILENAME', 'FORMAT_MISMATCH'].includes(error.code))));
+    const saved = state.prompt.remoteSha && snapshot('prompt') === state.prompt.savedSnapshot;
+    elements.promptSaveStatus.textContent = saved ? 'Zapisano w bibliotece' : state.prompt.remoteSha ? 'Niezapisane zmiany' : 'Szkic na tym urządzeniu';
+    elements.promptSaveStatus.classList.toggle('is-saved', Boolean(saved));
+    elements.promptCharacterCount.textContent = `${state.prompt.model.instruction.length.toLocaleString('pl-PL')} / 10 000`;
     if (validation.valid) {
       const source = promptModelApi.serializePrompt(validation.prompt);
-      const remote = state.prompt.remoteSha
-        ? ` · repo: ${state.prompt.remoteFilename}`
-        : ' · szkic na tym urządzeniu';
       elements.promptValidationStatus.textContent =
-        `Plik poprawny · ${source.length.toLocaleString('pl-PL')} znaków${remote}`;
+        `Plik poprawny · ${source.length.toLocaleString('pl-PL')} znaków`;
       elements.promptSourcePreview.textContent = source;
     } else {
       elements.promptValidationStatus.textContent = validation.errors[0].message;
-      elements.promptSourcePreview.textContent = state.prompt.model.format === 'json'
-        ? JSON.stringify({ prompt: state.prompt.model.instruction }, null, 2)
-        : state.prompt.model.points
-          .map((point) => `::punkt ${point.number}\n${point.content}`)
-          .join('\n\n');
+      elements.promptSourcePreview.textContent = promptDraftSource();
     }
   }
 
@@ -7208,27 +7729,64 @@
     elements.promptJsonEditor.hidden = state.prompt.model.format !== 'json';
     elements.promptPointsEditor.hidden = state.prompt.model.format !== 'txt';
     elements.promptPointCount.textContent = state.prompt.model.format === 'txt'
-      ? String(state.prompt.model.points.length)
+      ? `${state.prompt.model.points.length} / ${promptModelApi.MAX_POINTS}`
       : '1';
+    elements.promptAddPoint.disabled = state.prompt.model.points.length >= promptModelApi.MAX_POINTS;
+    elements.promptAddPoint.title = elements.promptAddPoint.disabled ? 'Osiągnięto limit 100 punktów' : 'Dodaj nowy wariant instrukcji';
     if (state.prompt.model.format === 'txt') renderPromptPoints();
     renderPromptPreview();
     updateRepositoryButtons();
   }
 
   function nextPromptPointNumber() {
-    return state.prompt.model.points.reduce(
-      (maximum, point) => Math.max(maximum, Number(point.number) || 0),
-      0
-    ) + 1;
+    const used = new Set(state.prompt.model.points.map(point => point.number));
+    const afterLast = Math.max(0, ...used) + 1;
+    if (afterLast <= 9999) return afterLast;
+    let number = 1;
+    while (used.has(number)) number += 1;
+    return number;
+  }
+
+  function focusPromptPoint(pointId, action) {
+    const documentId = state.prompt.documentId;
+    window.requestAnimationFrame(() => {
+      if (state.prompt.documentId !== documentId) return;
+      const card = all('[data-prompt-point-id]', elements.promptPointsList).find(node => node.dataset.promptPointId === pointId);
+      if (!card) return;
+      const input = action ? all('[data-prompt-point-action]', card).find(node => node.dataset.promptPointAction === action && !node.disabled) : null;
+      const target = input || card?.querySelector('textarea');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView?.({ block: 'nearest', behavior: 'auto' });
+    });
+  }
+
+  function createNewPrompt() {
+    if (snapshot('prompt') !== state.prompt.savedSnapshot
+      && (state.prompt.model.instruction.trim() || state.prompt.model.points.some(point => point.content.trim()))
+      && !window.confirm('Utworzyć nową instrukcję? Bieżące niezapisane zmiany zostaną zastąpione.')) return;
+    finishEdit();
+    state.prompt.loadRequestId += 1;
+    state.prompt.documentId += 1;
+    state.prompt.model = promptModelApi.createPrompt();
+    state.prompt.remoteFilename = '';
+    state.prompt.remoteSha = '';
+    state.prompt.remoteRepositoryId = '';
+    state.prompt.savedSnapshot = '';
+    history.prompt.undo = [];
+    history.prompt.redo = [];
+    renderPrompt();
+    updateHistoryButtons();
+    writePromptDraft();
+    elements.promptInstruction.focus();
   }
 
   function addPromptPoint() {
+    if (state.prompt.model.points.length >= promptModelApi.MAX_POINTS) return;
+    const point = promptModelApi.createPoint({ number: nextPromptPointNumber(), content: '' });
     commitMutation('prompt', () => {
-      state.prompt.model.points.push(promptModelApi.createPoint({
-        number: nextPromptPointNumber(),
-        content: ''
-      }, state.prompt.model.points.length));
+      state.prompt.model.points.push(point);
     });
+    focusPromptPoint(point.id);
   }
 
   function promptPointAction(action, pointId) {
@@ -7243,15 +7801,16 @@
           state.prompt.model.points.push(promptModelApi.createPoint({ number: 1, content: '' }));
         }
       });
+      focusPromptPoint(state.prompt.model.points[Math.min(index, state.prompt.model.points.length - 1)].id);
       return;
     }
     if (action === 'duplicate') {
+      if (state.prompt.model.points.length >= promptModelApi.MAX_POINTS) return;
+      const copy = promptModelApi.createPoint({ number: nextPromptPointNumber(), content: point.content });
       commitMutation('prompt', () => {
-        state.prompt.model.points.splice(index + 1, 0, promptModelApi.createPoint({
-          number: nextPromptPointNumber(),
-          content: point.content
-        }, index + 1));
+        state.prompt.model.points.splice(index + 1, 0, copy);
       });
+      focusPromptPoint(copy.id);
       return;
     }
     const next = index + (action === 'up' ? -1 : action === 'down' ? 1 : 0);
@@ -7260,24 +7819,31 @@
       const [moving] = state.prompt.model.points.splice(index, 1);
       state.prompt.model.points.splice(next, 0, moving);
     });
+    focusPromptPoint(point.id, action);
   }
 
   function changePromptFormat(nextFormat) {
     const format = nextFormat === 'txt' ? 'txt' : 'json';
     if (state.prompt.model.format === format) return;
+    if (format === 'json' && state.prompt.model.points.length > 1
+      && !window.confirm('Połączyć wszystkie punkty w jedną instrukcję JSON? W tym formacie nie wybiera się osobnego punktu w linku do czatu. Możesz cofnąć tę zmianę.')) {
+      elements.promptFormat.value = state.prompt.model.format;
+      return;
+    }
+    const instruction = state.prompt.model.points.map(point => point.content.trim()).filter(Boolean).join('\n\n');
+    if (format === 'json' && instruction.length > promptModelApi.MAX_PROMPT_CHARS) {
+      elements.promptFormat.value = state.prompt.model.format;
+      toast('Nie można połączyć punktów', 'Łączna instrukcja przekracza 10 000 znaków. Skróć treść lub pozostaw format TXT.', 'error');
+      return;
+    }
     commitMutation('prompt', () => {
-      if (format === 'txt' && !state.prompt.model.points.length) {
+      if (format === 'txt') {
         state.prompt.model.points = [promptModelApi.createPoint({
           number: 1,
           content: state.prompt.model.instruction
         })];
       }
-      if (format === 'json' && !state.prompt.model.instruction.trim()) {
-        state.prompt.model.instruction = state.prompt.model.points
-          .map((point) => point.content.trim())
-          .filter(Boolean)
-          .join('\n\n');
-      }
+      if (format === 'json') state.prompt.model.instruction = instruction;
       state.prompt.model.format = format;
       state.prompt.model.filename = promptModelApi.filenameForFormat(
         state.prompt.model.filename,
@@ -7289,7 +7855,7 @@
   function handlePromptInput(event) {
     if (event.target === elements.promptFilename) {
       beginEdit('prompt');
-      state.prompt.model.filename = event.target.value.trim();
+      state.prompt.model.filename = event.target.value;
     } else if (event.target === elements.promptInstruction) {
       beginEdit('prompt');
       state.prompt.model.instruction = event.target.value;
@@ -7301,8 +7867,13 @@
       if (!point) return;
       beginEdit('prompt');
       point[field] = field === 'number' ? Number(event.target.value) : event.target.value;
+      if (field === 'content') card.querySelector('[data-prompt-point-count]').textContent = `${point.content.length.toLocaleString('pl-PL')} / 10 000 znaków`;
     }
-    renderPromptPreview();
+    elements.promptCharacterCount.textContent = `${state.prompt.model.instruction.length.toLocaleString('pl-PL')} / 10 000`;
+    elements.promptSaveStatus.textContent = state.prompt.remoteSha ? 'Niezapisane zmiany' : 'Szkic na tym urządzeniu';
+    elements.promptSaveStatus.classList.remove('is-saved');
+    window.clearTimeout(state.prompt.previewTimer);
+    state.prompt.previewTimer = window.setTimeout(renderPromptPreview, 160);
     scheduleDraftSave('prompt');
   }
 
@@ -7330,7 +7901,9 @@
   function updateRepositoryButtons() {
     const selectedRepositoryId = state.contentLibrary.selectedRepositoryId;
     if (elements.lessonRepositorySave) {
-      elements.lessonRepositorySave.disabled = state.lesson.saving || state.lesson.loading;
+      elements.lessonRepositorySave.disabled = state.lesson.saving || state.lesson.loading || lessonImageUploading();
+      elements.lessonImages.disabled = elements.lessonRepositorySave.disabled;
+      elements.lessonImages.title = `Biblioteka obrazów · ${state.lesson.model.filename}`;
       const updatesCurrentFile = Boolean(
         state.lesson.remoteFilename
         && state.lesson.remoteSha
@@ -7382,6 +7955,10 @@
   }
 
   async function saveLessonToRepository() {
+    if (lessonImageUploading()) {
+      toast('Trwa dodawanie obrazu', 'Poczekaj na zakończenie wysyłania, a potem opublikuj lekcję.', 'warning');
+      return;
+    }
     if (state.lesson.saving || state.lesson.loading) return;
     finishEdit();
     const documentId = state.lesson.documentId;
@@ -7524,10 +8101,22 @@
     const documentId = state.prompt.documentId;
     const validation = promptModelApi.validatePrompt(state.prompt.model);
     if (!validation.valid) {
+      renderPromptPreview();
+      if (validation.errors.some(error => ['INVALID_FILENAME', 'FORMAT_MISMATCH'].includes(error.code))) elements.promptFilename.focus();
+      else if (state.prompt.model.format === 'json') elements.promptInstruction.focus();
+      else {
+        const seen = new Set();
+        const invalid = state.prompt.model.points.find(point => {
+          const duplicate = seen.has(point.number); seen.add(point.number);
+          return duplicate || !Number.isInteger(point.number) || point.number < 1 || point.number > 9999 || !point.content.trim() || point.content.length > promptModelApi.MAX_PROMPT_CHARS;
+        });
+        if (invalid) focusPromptPoint(invalid.id);
+      }
       toast('Prompt wymaga poprawek', validation.errors[0].message, 'error');
       return;
     }
     const filename = validation.prompt.filename;
+    const savedSnapshot = snapshot('prompt');
     const repositoryId = state.contentLibrary.selectedRepositoryId;
     if (!repositoryId) {
       toast('Wybierz repozytorium', 'Najpierw wybierz docelowe repozytorium materiałów.', 'error');
@@ -7570,6 +8159,7 @@
         state.prompt.remoteFilename = filename;
         state.prompt.remoteSha = result.sha;
         state.prompt.remoteRepositoryId = result.repositoryId || repositoryId;
+        state.prompt.savedSnapshot = savedSnapshot;
         writePromptDraft();
       }
       toast(
@@ -7603,6 +8193,8 @@
     )) return;
     target.saving = true;
     updateRepositoryButtons();
+    const documentId = target.documentId;
+    const repositoryId = target.remoteRepositoryId;
     try {
       const deletedFilename = target.remoteFilename;
       const result = await window.ChemContentLibrary.remove(kind, {
@@ -7610,9 +8202,13 @@
         expectedSha: target.remoteSha,
         repositoryId: target.remoteRepositoryId
       });
-      target.remoteFilename = '';
-      target.remoteSha = '';
-      target.remoteRepositoryId = '';
+      if (target.documentId === documentId && target.remoteFilename === deletedFilename && target.remoteRepositoryId === repositoryId) {
+        target.remoteFilename = '';
+        target.remoteSha = '';
+        target.remoteRepositoryId = '';
+        if (kind === 'prompt') { target.savedSnapshot = ''; writePromptDraft(); }
+        else writeLessonDraft();
+      }
       toast(
         kind === 'lesson' ? 'Lekcja usunięta z biblioteki' : 'Instrukcja AI usunięta z biblioteki',
         'Szkic na tym urządzeniu pozostaje w edytorze.'
@@ -7639,6 +8235,11 @@
     });
     inspector.hidden = panel !== 'inspector';
     preview.hidden = panel !== 'preview';
+    if (mode === 'lesson') {
+      elements.lessonWorkspace.dataset.lessonView = panel;
+      updateLessonViewButtons();
+      if (panel === 'inspector') void showLessonImageThumb();
+    }
     if (panel === 'preview') {
       if (mode === 'dashboard') renderDashboardPreview();
       else renderLessonPreview();
@@ -7669,6 +8270,15 @@
   }
 
   function handleLessonCanvasClick(event) {
+    if (event.target.closest('.lesson-task-inline-editor')) {
+      if (event.target.matches('input[data-lesson-inline-field="correctOption"]')) {
+        handleLessonTaskInlineInput(event);
+        return;
+      }
+      const action = event.target.closest('[data-lesson-task-editor-action]');
+      if (action) lessonTaskEditorAction(action);
+      return;
+    }
     const quickTask = event.target.closest('[data-lesson-quick-task]');
     if (quickTask) {
       addLessonNode(quickTask.dataset.lessonQuickTask, {
@@ -7695,6 +8305,16 @@
     renderLessonCanvas();
     renderLessonInspector();
     renderLessonPreview();
+    if (window.matchMedia?.('(max-width: 1180px)').matches) setLessonView('inspector', true);
+    if (event.target.closest('.lesson-select') && event.detail === 0) {
+      const target = window.matchMedia?.('(max-width: 1180px)').matches
+        ? elements.lessonInspector.querySelector('input:not([readonly]), textarea, select')
+        : all('.lesson-select', elements.lessonCanvas).find((button) =>
+          button.closest('[data-lesson-block-id]')?.dataset.lessonBlockId === id
+          || button.closest('[data-lesson-task-id]')?.dataset.lessonTaskId === id
+          || (!button.closest('[data-lesson-block-id]') && button.closest('.lesson-slide')?.dataset.lessonSlideId === id));
+      target?.focus({ preventScroll: true });
+    }
   }
 
   function handleDashboardDragStart(event) {
@@ -7976,6 +8596,12 @@
       shell.append(create('p', 'content-explorer-media-empty', 'Brak obrazów. Kliknij „Zarządzaj”, aby dodać pierwszy plik.'));
       return shell;
     }
+    if (media.some(item => item.hasThumbnail === null && item.mimeType !== 'image/svg+xml')) {
+      const retry = create('button', 'content-explorer-manage-media', 'Sprawdź ponownie miniatury');
+      retry.type = 'button';
+      retry.addEventListener('click', () => void loadExplorerMedia(kind, asset, true));
+      shell.append(retry);
+    }
     const list = create('div', 'content-explorer-media-list');
     const paged = pagedListApi.page(state.contentLibrary.paging, `media-${key}`, media);
     paged.items.forEach((item) => {
@@ -7983,8 +8609,13 @@
       const copy = create('div', 'content-explorer-media-copy');
       copy.append(
         create('span', 'content-explorer-image-icon', '▧'),
-        create('span', '', item.filename),
-        create('small', '', `${formatExplorerSize(item.size)}${item.usageCount ? ` · używany ${item.usageCount}×` : ' · nieużywany'}`)
+        create('span', '', item.displayName || item.filename),
+        create('small', '', [
+          formatExplorerSize(item.size),
+          item.mimeType === 'image/svg+xml' ? '' : item.hasThumbnail ? 'miniatura'
+            : item.hasThumbnail === false ? 'bez miniatury' : 'stan miniatury nieznany',
+          item.usageCount ? `w pliku ${item.usageCount}×` : ''
+        ].filter(Boolean).join(' · '))
       );
       const remove = create('button', 'content-explorer-media-delete', 'Usuń');
       remove.type = 'button';
@@ -8032,6 +8663,46 @@
     return folder;
   }
 
+  function markExplorerMediaChanged({ detail }) {
+    const { materialKind: kind, materialId: filename, repositoryId } = detail || {};
+    const library = state.contentLibrary;
+    const key = explorerMediaKey(kind, filename, repositoryId);
+    if (!library.mediaByOwner.has(key) && !library.mediaErrors.has(key) && !library.mediaLoading.has(key)) return;
+    library.mediaDirty.set(key, { kind, filename, repositoryId });
+    refreshChangedMedia();
+  }
+
+  // Defer a batch of uploads until the folder is visible. A pending read
+  // must finish before the fresh listing can replace it.
+  function refreshChangedMedia() {
+    const library = state.contentLibrary;
+    if (!library.mediaDirty.size || state.mode !== 'home' || document.querySelector('.chem-media-dialog[open]')) return;
+    for (const [key, asset] of library.mediaDirty) {
+      if (library.mediaLoading.has(key)) continue;
+      library.mediaDirty.delete(key);
+      library.mediaByOwner.delete(key);
+      library.mediaErrors.delete(key);
+      if (library.explorerOpen.has(key)) void loadExplorerMedia(asset.kind, asset, true);
+    }
+  }
+
+  async function refreshExplorerFiles() {
+    const library = state.contentLibrary;
+    await loadRepositoryAssets(true);
+    if (!library.loaded || state.mode !== 'home') return;
+    // Refresh only expanded folders. Other folders will be checked when
+    // opened, without downloading a catalog of images for every lesson.
+    library.mediaByOwner.clear();
+    library.mediaErrors.clear();
+    for (const key of library.explorerOpen) {
+      const [repositoryId, kind, filename] = key.split(':');
+      if (filename && kind !== 'prompt' && repositoryId === library.selectedRepositoryId) {
+        library.mediaDirty.set(key, { kind, filename, repositoryId });
+      }
+    }
+    refreshChangedMedia();
+  }
+
   async function loadExplorerMedia(kind, asset, refresh = false) {
     const library = window.ChemContentLibrary;
     if (!library?.listMedia) return;
@@ -8058,6 +8729,7 @@
       state.contentLibrary.mediaErrors.set(key, error?.message || 'Nie udało się wczytać folderu zdjęć.');
     } finally {
       state.contentLibrary.mediaLoading.delete(key);
+      if (state.contentLibrary.mediaDirty.has(key)) refreshChangedMedia();
       renderContentExplorer();
     }
   }
@@ -8097,6 +8769,7 @@
     state.contentLibrary.presentations = [];
     state.contentLibrary.quizzes = [];
     state.contentLibrary.mediaByOwner.clear();
+    state.contentLibrary.mediaDirty.clear();
     state.contentLibrary.mediaLoading.clear();
     state.contentLibrary.mediaErrors.clear();
     pagedListApi.reset(state.contentLibrary.paging);
@@ -8339,7 +9012,7 @@
       finishEdit();
       state.lesson.model = model;
       state.lesson.previewOpenAnswers.clear();
-      state.lesson.selectedId = sourceWasEmpty && model.slides[0] ? model.slides[0].id : '';
+      state.lesson.selectedId = model.slides[0] ? model.slides[0].id : '';
       state.lesson.previewSlideId = model.slides[0] ? model.slides[0].id : '';
       history.lesson.undo = [];
       history.lesson.redo = [];
@@ -8371,6 +9044,7 @@
           : 'Możesz ją edytować, podejrzeć i pobrać jako Markdown.'
       );
       switchMode('lesson');
+      if (window.matchMedia?.('(max-width: 1180px)').matches) setLessonView('canvas', true);
       const savedLibrary = elements.lessonAssetList.closest('details');
       if (savedLibrary) savedLibrary.open = false;
       if (window.matchMedia?.('(max-width: 760px)').matches) applyStudioLayoutPart(elements.lessonWorkspace, 'palette', true);
@@ -8409,6 +9083,7 @@
       state.prompt.remoteFilename = asset.filename;
       state.prompt.remoteSha = result.sha || asset.sha || '';
       state.prompt.remoteRepositoryId = asset.repositoryId || result.repositoryId || '';
+      state.prompt.savedSnapshot = snapshot('prompt');
       scheduleDraftSave('prompt');
       renderPrompt();
       updateHistoryButtons();
@@ -8627,21 +9302,35 @@
       }
       await library.save(kind, { filename: target, content, repositoryId });
       let media = [];
+      let missingThumbnails = 0;
       if (['lesson', 'exam', 'presentation', 'quiz'].includes(kind)) {
         media = await library.listMedia({ scope: 'local', materialKind: kind, materialId: asset.filename, repositoryId, refresh: true });
         for (let index = 0; index < media.length; index += 1) {
           elements.contentExplorerStatus.textContent = `Kopiowanie obrazu ${index + 1}/${media.length}: ${media[index].filename}…`;
           const blob = await library.readMediaBlob({ scope: 'local', materialKind: kind, materialId: asset.filename, reference: media[index].reference, repositoryId });
-          await library.uploadMedia({ scope: 'local', materialKind: kind, materialId: target, filename: media[index].filename, contentBase64: await blobBase64(blob), mimeType: media[index].mimeType || blob.type, repositoryId });
+          // Recreate only derivatives that belonged to the source. Never save a
+          // full-size WebP returned by the preview fallback as a thumbnail.
+          const withThumbnail = media[index].hasThumbnail === true && media[index].mimeType !== 'image/svg+xml';
+          const preview = withThumbnail ? await window.ChemMediaManager?.prepareThumbnail?.(blob) : null;
+          const saved = await library.uploadMedia({ scope: 'local', materialKind: kind, materialId: target, filename: media[index].filename,
+            contentBase64: await blobBase64(blob), mimeType: media[index].mimeType || blob.type, repositoryId,
+            ...(preview?.thumbnailBase64 ? { thumbnailBase64: preview.thumbnailBase64 } : {}) });
+          if (withThumbnail && !saved?.thumbnailSaved) missingThumbnails++;
         }
       }
-      toast('Kopia utworzona', `${target}${media.length ? ` · skopiowano ${media.length} obrazów lokalnych` : ''}. Referencje wspólne pozostały bez zmian.`);
+      if (missingThumbnails) toast('Kopia utworzona', `${target} · brakujące miniatury (${missingThumbnails}). W bibliotece kopii wybierz „Uzupełnij miniatury”.`, 'warning');
+      else toast('Kopia utworzona', `${target}${media.length ? ` · skopiowano ${media.length} obrazów lokalnych` : ''}. Referencje wspólne pozostały bez zmian.`);
       await loadRepositoryAssets(true);
     } catch (error) {
       elements.contentExplorerStatus.classList.add('is-error');
       elements.contentExplorerStatus.textContent = error?.message || 'Nie udało się utworzyć kopii.';
       toast('Nie udało się utworzyć pełnej kopii', 'Jeśli definicja zdążyła powstać, sprawdź jej folder photos i usuń niepełną kopię albo ponów brakujące pliki.', 'error');
     } finally { button.disabled = false; }
+  }
+
+  function explorerDraftUsage(kind, materialId, repositoryId) {
+    if (kind === 'lesson') return lessonImageUsage(materialId, repositoryId);
+    if (kind === 'exam') return window.ChemExamBuilder?.draftImageUsage?.(materialId, repositoryId);
   }
 
   async function openExplorerMediaManager(button) {
@@ -8658,12 +9347,9 @@
       materialKind: kind,
       materialId,
       repositoryId,
-      onDelete: () => {
-        if (!shared) {
-          const asset = contentExplorerAsset(button);
-          if (asset) void loadExplorerMedia(kind, asset, true);
-        }
-      }
+      lockLocal: ['lesson', 'exam'].includes(kind),
+      draftUsage: explorerDraftUsage(kind, materialId, repositoryId),
+      ...(kind === 'lesson' ? { title: 'Obrazy tej lekcji', description: materialId } : {})
     });
   }
 
@@ -8677,10 +9363,13 @@
       toast('Nie można bezpiecznie usunąć obrazu', 'Odśwież folder photos i spróbuj ponownie.', 'error');
       return;
     }
-    const warning = asset.usageCount > 0
-      ? `Ten obraz jest używany ${asset.usageCount}× w definicji materiału. Po usunięciu pojawi się brak obrazu.\n\n`
-      : '';
-    if (!window.confirm(`${warning}Usunąć obraz „${asset.filename}” z biblioteki? Plik można odzyskać z historii repozytorium.`)) return;
+    const draftCount = explorerDraftUsage(asset.materialKind, asset.materialId, asset.repositoryId || state.contentLibrary.selectedRepositoryId)?.get(reference);
+    const warning = [
+      draftCount ? `W bieżącym szkicu obraz występuje ${draftCount}×. ` : '',
+      asset.usageCount > 0 ? `W zapisanej wersji obraz występuje ${asset.usageCount}×. ` : '',
+      draftCount || asset.usageCount > 0 ? 'Po usunięciu przestanie się wyświetlać.\n\n' : ''
+    ].join('');
+    if (!window.confirm(`${warning}Usunąć obraz „${asset.displayName || asset.filename}”${asset.hasThumbnail ? ' razem z miniaturą' : ''} z biblioteki? Plik można odzyskać z historii repozytorium.`)) return;
     button.disabled = true;
     elements.contentExplorerStatus.textContent = `Usuwanie ${asset.filename}…`;
     try {
@@ -8799,14 +9488,26 @@
     const mediaScopeKey = `chemdisk.studio.lesson-media-scope:${state.currentUser?.id || ''}`;
     if (lessonMediaScope) {
       lessonMediaScope.value = readStorage(mediaScopeKey) === 'local' ? 'local' : 'shared';
-      lessonMediaScope.addEventListener('change', () => writeStorage(mediaScopeKey, lessonMediaScope.value));
+      lessonMediaScope.addEventListener('change', () => {
+        writeStorage(mediaScopeKey, lessonMediaScope.value);
+        const picker = elements.lessonInspector.querySelector('[data-lesson-image-scope]');
+        if (picker) picker.value = lessonMediaScope.value;
+      });
     }
+    document.addEventListener('studio-exam-notice', event => {
+      if (state.mode === 'exam') toast(event.detail.title, event.detail.message, event.detail.type);
+    });
     document.addEventListener('studio-select-mode', (event) => switchMode(event.detail));
     window.addEventListener('popstate', () => switchMode(new URL(window.location.href).searchParams.get('mode') || 'home', false));
+    all('.lesson-view-switch [data-lesson-view]').forEach((button) => {
+      button.addEventListener('click', () => setLessonView(button.dataset.lessonView));
+    });
+    window.matchMedia?.('(max-width: 1180px)').addEventListener?.('change', () => {
+      if (state.lesson.model) renderLessonPreview();
+    });
     document.getElementById('lesson-preview-shortcut')?.addEventListener('click', () => {
-      applyStudioLayoutPart(elements.lessonWorkspace, 'inspector', false);
-      activateInspectorPanel('lesson', 'preview');
-      elements.lessonPreview.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      setLessonView('preview', true);
+      if (!window.matchMedia?.('(max-width: 1180px)').matches) elements.lessonPreview.scrollIntoView({ block: 'nearest' });
     });
     document.addEventListener('click', (event) => {
       all('.toolbar-overflow[open]').forEach((menu) => {
@@ -8819,7 +9520,7 @@
     });
     document.addEventListener('studio-open-media', () => {
       if (!window.ChemMediaManager?.open) { toast('Media Manager jest niedostępny', 'Odśwież Studio i spróbuj ponownie.', 'error'); return; }
-      void window.ChemMediaManager.open({ scope: 'shared', repositoryId: state.contentLibrary.selectedRepositoryId });
+      void window.ChemMediaManager.open({ lessonLibrary: true });
     });
     all('[data-open-mode]').forEach((button) => {
       button.addEventListener('click', (event) => {
@@ -8836,10 +9537,7 @@
           toast('Media Manager jest niedostępny', 'Odśwież Studio i spróbuj ponownie.', 'error');
           return;
         }
-        void window.ChemMediaManager.open({
-          scope: 'shared',
-          repositoryId: state.contentLibrary.selectedRepositoryId
-        });
+        void window.ChemMediaManager.open({ lessonLibrary: true });
       });
     });
     elements.themeToggle.addEventListener('click', toggleTheme);
@@ -8876,8 +9574,12 @@
       renderContentExplorer();
     });
     elements.contentExplorerFolders?.addEventListener('click', handleContentExplorerAction);
-    elements.contentExplorerRefresh?.addEventListener('click', () => loadRepositoryAssets(true));
+    elements.contentExplorerRefresh?.addEventListener('click', refreshExplorerFiles);
     document.addEventListener('chemdisk-content-changed', handleContentLibraryChanged);
+    document.addEventListener('chemdisk-media-changed', markExplorerMediaChanged);
+    document.addEventListener('close', event => {
+      if (event.target.matches?.('.chem-media-dialog')) refreshChangedMedia();
+    }, true);
     [elements.dashboardRepository, elements.lessonRepository, elements.promptRepository, elements.contentExplorerRepository].forEach((select) => {
       if (!select) return;
       select.addEventListener('change', () => selectContentRepository(select.value));
@@ -8900,6 +9602,39 @@
     elements.dashboardCanvas.addEventListener('drop', handleDashboardDrop);
 
     elements.lessonCanvas.addEventListener('click', handleLessonCanvasClick);
+    elements.lessonCanvas.addEventListener('focusin', (event) => {
+      const target = event.target.closest('[data-lesson-inline-field]');
+      const card = target?.closest('[data-lesson-task-id]');
+      const found = findLessonNode(card?.dataset.lessonTaskId);
+      if (!found || found.kind !== 'task') return;
+      if (state.lesson.selectedId !== found.node.id) finishEdit();
+      state.lesson.selectedId = found.node.id;
+      state.lesson.previewSlideId = found.slide.id;
+      all('.is-selected', elements.lessonCanvas).forEach(node => node.classList.remove('is-selected'));
+      card.classList.add('is-selected');
+      renderLessonInspector();
+      beginEdit('lesson');
+    });
+    elements.lessonCanvas.addEventListener('input', handleLessonTaskInlineInput);
+    elements.lessonCanvas.addEventListener('change', (event) => {
+      const target = event.target.closest('[data-lesson-inline-field]');
+      const found = findLessonNode(target?.closest('[data-lesson-task-id]')?.dataset.lessonTaskId);
+      if (!target || !found || found.kind !== 'task') return;
+      if (target.type === 'radio' && taskCorrectOptionIndex(found.node) === Number(target.value)) return;
+      if (target.type === 'radio' || target.tagName === 'SELECT') {
+        beginEdit('lesson');
+        updateLessonTaskField(found.node, target.dataset.lessonInlineField, target.value, target);
+        finishEdit();
+        scheduleDraftSave('lesson');
+        renderLessonCanvas(); renderLessonInspector(); renderLessonPreview();
+      } else { finishEdit(); renderLessonInspector(); }
+    });
+    elements.lessonCanvas.addEventListener('focusout', (event) => {
+      if (event.target.closest('[data-lesson-inline-field]')) finishEdit();
+    });
+    elements.lessonCanvas.addEventListener('dragstart', (event) => {
+      if (event.target.closest('.lesson-task-inline-editor')) { event.preventDefault(); event.stopImmediatePropagation(); }
+    });
     elements.lessonCanvas.addEventListener('dragstart', handleLessonDragStart);
     elements.lessonCanvas.addEventListener('dragend', clearDragClasses);
     elements.lessonCanvas.addEventListener('dragover', (event) => {
@@ -8914,6 +9649,7 @@
       if (zone && !zone.contains(event.relatedTarget)) zone.classList.remove('is-dragover');
     });
     elements.lessonCanvas.addEventListener('drop', handleLessonDrop);
+    bindLessonImageUpload();
 
     [elements.dashboardTitle, elements.dashboardIntro].forEach((input) => {
       input.addEventListener('focus', () => beginEdit('dashboard'));
@@ -8989,11 +9725,12 @@
       handleLessonInspectorInput(event);
       finishEdit();
       if (
-        ['type', 'mode', 'arrow', 'variant', 'repositoryId', 'promptFile', 'examId', 'presentationId', 'quizId', 'protection', 'requirement', 'options', 'optionItem', 'gapLabel', 'gapSegment', 'useColor', 'conditionType', 'slideLayout', 'slideBackground', 'questionId', 'aiEnabled', 'multiline']
+        ['type', 'mode', 'arrow', 'variant', 'repositoryId', 'promptFile', 'examId', 'presentationId', 'quizId', 'protection', 'requirement', 'options', 'gapLabel', 'gapSegment', 'useColor', 'conditionType', 'slideLayout', 'slideBackground', 'questionId', 'aiEnabled', 'multiline']
           .includes(event.target.dataset.lessonField)
     ) {
         renderLessonInspector();
       }
+      if (findLessonNode(state.lesson.selectedId)?.kind === 'task') renderLessonCanvas();
     });
     elements.lessonInspector.addEventListener('focusout', (event) => {
       if (event.target.closest('[data-lesson-field]')) finishEdit();
@@ -9082,6 +9819,7 @@
       });
     });
     elements.lessonNew.addEventListener('click', createNewLessonDraft);
+    elements.lessonImages.addEventListener('click', () => openLessonImageManager({ library: true }));
     elements.lessonSource.addEventListener('click', () => openSourceDialog('lesson'));
     elements.lessonImport.addEventListener('click', () => elements.lessonFile.click());
     elements.lessonFile.addEventListener('change', () => {
@@ -9101,6 +9839,7 @@
       }
     });
     elements.promptSource.addEventListener('click', () => openSourceDialog('prompt'));
+    elements.promptNew.addEventListener('click', createNewPrompt);
     elements.promptImport.addEventListener('click', () => elements.promptFile.click());
     elements.promptFile.addEventListener('change', () => {
       const file = elements.promptFile.files && elements.promptFile.files[0];

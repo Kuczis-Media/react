@@ -130,8 +130,22 @@
   function loadDraft() {
     let value = null;
     try { value = root.localStorage.getItem(DRAFT_KEY); } catch (_) {}
+    state.dirty = Boolean(value);
     try { state.quiz = value ? modelApi.parse(value) : modelApi.createQuiz(); }
-    catch (_) { state.quiz = modelApi.createQuiz(); }
+    catch (_) {
+      try {
+        const draft = JSON.parse(value), schedule = draft?.settings?.studySchedule;
+        if (schedule && typeof schedule === 'object' && !Array.isArray(schedule) && !root.ChemStudyScheduler.validSettings(schedule)) {
+          // Local drafts may contain an unfinished numeric edit. Keep its raw
+          // value visible and invalid instead of replacing the author's deck.
+          state.quiz = modelApi.parse({ ...draft, settings: { ...draft.settings, studySchedule: undefined } });
+          state.quiz.settings.studySchedule = schedule;
+          return;
+        }
+      } catch (_) {}
+      state.quiz = modelApi.createQuiz();
+      state.dirty = false;
+    }
   }
 
   function markChanged(message = 'Niezapisane zmiany zapisano lokalnie.') {
@@ -146,15 +160,104 @@
   }
 
   function questionLabel(count) {
-    if (state.quiz?.mode === 'deck') return `${count} ${count === 1 ? 'karta' : 'kart'}`;
+    const few = count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14);
+    if (state.quiz?.mode === 'deck') return `${count} ${count === 1 ? 'karta' : few ? 'karty' : 'kart'}`;
     if (count === 1) return '1 pytanie';
-    if (count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14)) return `${count} pytania`;
+    if (few) return `${count} pytania`;
     return `${count} pytań`;
+  }
+
+  let schedulePanel = null, schedulePreview = null, scheduleStatus = null;
+  const scheduleInputs = new Map();
+  function createScheduleSettings() {
+    if (schedulePanel || !root.ChemStudyScheduler) return;
+    const scheduler = root.ChemStudyScheduler;
+    schedulePanel = create('details', 'quiz-scheduler-settings');
+    schedulePanel.append(create('summary', '', 'Algorytm powtórek'));
+    schedulePanel.append(create('p', '', 'NextMed dobiera kolejny termin do oceny karty i poprzedniego odstępu. Zmiany zaczną działać po zapisaniu puli, przy następnej ocenie. Zachowają obecne terminy i postęp.'));
+    const grid = create('div', 'quiz-scheduler-grid');
+    const fields = [
+      ['againMinutes', 'Powtórz — odstęp (min)', 'Powrót po zapomnieniu odpowiedzi.'],
+      ['hardMinutes', 'Trudna — minimalny odstęp (min)', 'Dalszy odstęp zależy od poprzednich powtórek, maksymalnie 2 dni.'],
+      ['goodDays', 'Dobra — minimalny odstęp (dni)', 'Wraz z kolejnymi poprawnymi ocenami odstęp rośnie.'],
+      ['easyDays', 'Łatwa — minimalny odstęp (dni)', 'Nie może być krótszy niż dla oceny „Dobra”.'],
+      ['intervalMultiplier', 'Tempo wydłużania odstępów', '1 = standardowo; 0,5 = wolniej; 2 = szybciej. Minimalne odstępy pozostają zachowane.'],
+      ['maxIntervalDays', 'Maksymalny odstęp (dni)', 'Górny limit kolejnego terminu.']
+    ];
+    fields.forEach(([key, title, hint]) => {
+      const input = create('input'); input.type = 'number'; input.dataset.studySetting = key;
+      const [min, max] = scheduler.SETTINGS_LIMITS[key];
+      input.min = String(min); input.max = String(max); input.step = key === 'intervalMultiplier' ? '0.01' : '1';
+      const help = create('small', '', `${hint} Zakres: ${min}–${max}.`); help.id = `quiz-schedule-hint-${key}`;
+      input.setAttribute('aria-describedby', `${help.id} quiz-scheduler-status`);
+      const label = create('label'); label.append(create('span', '', title), input, help);
+      grid.append(label); scheduleInputs.set(key, input);
+      const update = () => {
+        const next = Object.fromEntries([...scheduleInputs].map(([name, field]) => [name, field.valueAsNumber]));
+        if (Object.keys(next).every(key => Object.is(next[key], state.quiz.settings.studySchedule?.[key]))) return;
+        state.quiz.settings.studySchedule = next;
+        markChanged('Zmieniono algorytm powtórek. Zapisz pulę, aby zastosować ustawienia.');
+        scheduleFeedback(); renderSchedulePreview();
+      };
+      input.addEventListener('input', update);
+      input.addEventListener('change', update);
+    });
+    const reset = create('button', 'mini-button', 'Przywróć ustawienia standardowe'); reset.type = 'button';
+    reset.addEventListener('click', () => {
+      state.quiz.settings.studySchedule = scheduler.normalizeSettings();
+      markChanged('Przywrócono standardowy algorytm. Zapisz pulę, aby zastosować ustawienia.');
+      renderScheduleSettings(); scheduleFeedback();
+    });
+    scheduleStatus = create('p', 'quiz-scheduler-status'); scheduleStatus.id = 'quiz-scheduler-status'; scheduleStatus.setAttribute('role', 'status');
+    schedulePreview = create('div', 'quiz-scheduler-preview');
+    schedulePanel.append(grid, reset, scheduleStatus, schedulePreview);
+    elements.workspace.querySelector('.quiz-settings-grid')?.insertAdjacentElement('afterend', schedulePanel);
+  }
+
+  function renderSchedulePreview() {
+    if (!schedulePreview) return;
+    const scheduler = root.ChemStudyScheduler, settings = state.quiz.settings.studySchedule;
+    const valid = settings === undefined || scheduler.validSettings(settings);
+    const values = { ...scheduler.DEFAULT_SETTINGS, ...settings };
+    scheduleInputs.forEach((input, key) => {
+      const number = values[key], [min, max] = scheduler.SETTINGS_LIMITS[key];
+      let invalid = !Number.isFinite(number) || number < min || number > max || (key !== 'intervalMultiplier' && !Number.isInteger(number));
+      if (['againMinutes', 'hardMinutes'].includes(key) && values.againMinutes > values.hardMinutes) invalid = true;
+      if (['goodDays', 'easyDays'].includes(key) && values.goodDays > values.easyDays) invalid = true;
+      if (['easyDays', 'maxIntervalDays'].includes(key) && values.easyDays > values.maxIntervalDays) invalid = true;
+      if (invalid) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    });
+    scheduleStatus.classList.toggle('is-error', !valid);
+    scheduleStatus.textContent = valid ? '' : 'Sprawdź zakresy i kolejność: Powtórz ≤ Trudna ≤ Dobra ≤ Łatwa. Limit dni nie może być krótszy niż odstęp „Łatwa”.';
+    schedulePreview.replaceChildren();
+    if (!valid) return;
+    const table = create('table'), caption = create('caption', '', 'Podgląd kolejnego terminu');
+    const head = create('thead'), headings = create('tr');
+    ['Karta', 'Powtórz', 'Trudna', 'Dobra', 'Łatwa'].forEach(text => headings.append(create('th', '', text)));
+    head.append(headings); const body = create('tbody');
+    for (const [title, previous] of [['Nowa karta', null], ['Poprzedni odstęp: 10 dni', { interval: 10, ease: 1, repetitions: 3 }]]) {
+      const row = create('tr'), predictions = scheduler.predictIntervals(previous, Date.now(), { schedule: settings });
+      const label = create('th', '', title); label.scope = 'row'; row.append(label);
+      [1, 2, 3, 4].forEach(grade => row.append(create('td', '', predictions[grade].timeLabel)));
+      body.append(row);
+    }
+    table.append(caption, head, body); schedulePreview.append(table);
+  }
+
+  function renderScheduleSettings() {
+    createScheduleSettings();
+    if (!schedulePanel) return;
+    schedulePanel.hidden = state.quiz.mode !== 'deck';
+    const settings = state.quiz.settings.studySchedule || root.ChemStudyScheduler.DEFAULT_SETTINGS;
+    scheduleInputs.forEach((input, key) => { input.value = Number.isFinite(settings[key]) ? String(settings[key]) : ''; input.disabled = state.busy; });
+    schedulePanel.querySelector('button').disabled = state.busy;
+    renderSchedulePreview();
   }
 
   function renderSettings() {
     const { quiz } = state;
     const deck = quiz.mode === 'deck';
+    byId('quiz-jump-button').textContent = deck ? 'Znajdź kartę' : 'Znajdź pytanie';
     elements.mode.value = deck ? 'deck' : 'quiz';
     elements.courseField.hidden = !deck; elements.activeField.hidden = !deck;
     elements.active.checked = quiz.metadata.active !== false;
@@ -199,6 +302,7 @@
     elements.badge.textContent = state.dirty ? 'Niezapisane zmiany' : state.remoteSha && state.remoteId === quiz.quizId
       ? quiz.metadata.status === 'published' ? 'Opublikowany' : 'Zapisany szkic'
       : 'Szkic na tym urządzeniu';
+    renderScheduleSettings();
   }
 
   async function loadCourses() {
@@ -374,7 +478,7 @@
   }
 
   function renderQuestions() {
-    if (root.NextMedUI?.render('studio-quiz', elements.questions, { questions: state.quiz.questions, renderOptions, renderFlashcard, renderOcclusion, deck: state.quiz.mode === 'deck', focusQuestionId: state.focusQuestionId, getUrl: previewImageUrl })) {
+    if (root.NextMedUI?.render('studio-quiz', elements.questions, { questions: state.quiz.questions, renderOptions, renderFlashcard, renderOcclusion, renderAiSettings, deck: state.quiz.mode === 'deck', focusQuestionId: state.focusQuestionId, getUrl: previewImageUrl })) {
       elements.questionCount.textContent = questionLabel(state.quiz.questions.length);
       return;
     }
@@ -393,10 +497,10 @@
       actions.append(up, down, duplicate, remove);
       heading.append(title, actions);
       if (question.type === 'flashcard') {
-        card.append(heading, renderFlashcard(question)); fragment.append(card); return;
+        card.append(heading, renderFlashcard(question), renderAiSettings(question)); fragment.append(card); return;
       }
       if (question.type === 'image_occlusion') {
-        card.append(heading, renderOcclusion(question)); fragment.append(card); return;
+        card.append(heading, renderOcclusion(question), renderAiSettings(question)); fragment.append(card); return;
       }
 
       const controls = create('div', 'quiz-question-controls');
@@ -428,7 +532,7 @@
         fieldLabel('Treść pytania', prompt),
         media,
         renderOptions(question, index),
-        fieldLabel('Informacja zwrotna / wyjaśnienie', explanation)
+        fieldLabel('Informacja zwrotna / wyjaśnienie', explanation), renderAiSettings(question)
       );
       fragment.append(card);
     });
@@ -442,6 +546,24 @@
       onImageFile: (file) => uploadOcclusionImage(question, file),
       onChange: () => { markChanged(); scheduleFeedback(); }
     });
+  }
+
+  function renderAiSettings(question) {
+    const section = create('details', 'quiz-flashcard-ai-settings quiz-question-ai-settings');
+    section.open = question.aiHelpEnabled === true;
+    section.append(create('summary', '', 'Pomoc AI'));
+    const enabled = create('input'); enabled.type = 'checkbox'; enabled.checked = question.aiHelpEnabled === true; enabled.dataset.quizField = 'aiHelpEnabled';
+    section.append(fieldLabel('Pozwól uczniowi zadawać pytania AI', enabled, 'quiz-inline-check'));
+    const options = create('div', 'quiz-ai-options'); options.hidden = !enabled.checked;
+    const include = create('input'); include.type = 'checkbox'; include.checked = question.aiIncludeContent !== false; include.dataset.quizField = 'aiIncludeContent';
+    options.append(fieldLabel(question.type === 'flashcard' ? 'Dołącz przód, tył i ilustracje bieżącej fiszki' : question.type === 'image_occlusion' ? 'Dołącz polecenie i opis obrazu bieżącej karty' : 'Dołącz treść i ilustracje bieżącego pytania', include, 'quiz-inline-check'));
+    const notes = create('textarea'); notes.rows = 4; notes.maxLength = 16000; notes.value = question.aiContext || ''; notes.dataset.quizField = 'aiContext';
+    notes.placeholder = 'Np. dodatkowe objaśnienia, zakres materiału lub wskazówki do tego zagadnienia.';
+    options.append(fieldLabel('Własny kontekst dla AI (opcjonalnie)', notes));
+    options.append(create('small', 'quiz-editor-hint', 'Wskazówki otrzyma asystent. Nie pojawią się w treści pytania i nie zmieniają zasad oceniania. Po wyłączeniu dołączania treści AI korzysta z tych wskazówek i rozmowy.'));
+    section.append(options, create('small', 'quiz-editor-hint', 'Ustawienia dotyczą tego pytania i zaczną obowiązywać po zapisaniu. Pomoc AI nie zapisuje odpowiedzi ani ocen. Klucz oceniania pytań otwartych nie jest udostępniany asystentowi.'));
+    enabled.addEventListener('change', () => { options.hidden = !enabled.checked; });
+    return section;
   }
 
   async function uploadOcclusionImage(question, file) {
@@ -484,7 +606,7 @@
     const editor = create('div', 'quiz-flashcard-editor');
     const cleanup = [];
     editor.dispose = () => cleanup.forEach(dispose => dispose());
-    editor.append(create('p', 'quiz-editor-hint', 'Wpisz pytanie i odpowiedź. Zdjęcie możesz wkleić, przeciągnąć na wybraną stronę lub dodać ze wspólnej biblioteki.'));
+    editor.append(create('p', 'quiz-editor-hint', 'Jedna fiszka, jedno zagadnienie. Wpisz pytanie z przodu i odpowiedź z tyłu. Obrazy możesz dodać osobno do każdej strony.'));
     function insertSnippet(textarea, before, after = '', placeholder = '') {
       const start = textarea.selectionStart ?? textarea.value.length;
       const end = textarea.selectionEnd ?? start;
@@ -584,19 +706,21 @@
         row.append(root.ChemQuizFlashcards.image(entry, previewImageUrl));
         const alt = create('input'); alt.value = entry.alt; alt.maxLength = 300;
         alt.dataset.quizField = 'flashcardAlt'; alt.dataset.side = side; alt.dataset.imageIndex = String(index);
-        row.append(fieldLabel('Opis obrazka (opcjonalnie)', alt));
+        row.append(fieldLabel('Opis obrazu (ALT)', alt));
+        alt.placeholder = 'Opisz istotne szczegóły ilustracji';
         for (const [action, title] of [['replace-flashcard-media', 'Podmień obraz'], ['remove-flashcard-media', 'Usuń obraz']]) {
           const button = create('button', 'mini-button', title); button.type = 'button';
           button.dataset.quizAction = action; button.dataset.side = side; button.dataset.imageIndex = String(index); row.append(button);
         }
         section.append(row);
       });
-      const add = create('button', 'mini-button', `Dodaj obraz — ${side === 'front' ? 'przód' : 'tył'}`);
+      const add = create('button', 'mini-button', 'Wybierz z biblioteki');
       add.type = 'button'; add.dataset.quizAction = 'add-flashcard-media'; add.dataset.side = side;
       add.disabled = question[side].images.length >= 8;
-      section.append(add);
+      const mediaTools = create('div', 'quiz-face-media-tools');
+      const mediaButtons = create('div', 'quiz-face-media-buttons');
       const fileInput = create('input'); fileInput.type = 'file'; fileInput.accept = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml'; fileInput.multiple = true; fileInput.hidden = true;
-      const upload = create('button', 'mini-button', 'Dodaj pliki'); upload.type = 'button'; upload.addEventListener('click', () => fileInput.click());
+      const upload = create('button', 'mini-button', 'Prześlij z urządzenia'); upload.type = 'button'; upload.addEventListener('click', () => fileInput.click());
       const status = create('small', 'quiz-face-upload-status'); status.setAttribute('role', 'status');
       const owner = state.quiz, repositoryId = state.repositoryId, quizId = owner.quizId;
       const current = () => state.quiz === owner && state.repositoryId === repositoryId && owner.quizId === quizId && owner.questions.includes(question);
@@ -645,14 +769,16 @@
       section.addEventListener('drop', event => {
         if (!hasFiles(event)) return; event.preventDefault(); event.stopPropagation(); dragDepth = 0; section.classList.remove('is-file-over'); void uploadFiles(event.dataTransfer.files);
       });
-      section.append(upload, fileInput, status); faces.append(section);
+      mediaButtons.append(add, upload);
+      mediaTools.append(mediaButtons, fileInput, create('small', '', 'Możesz też przeciągnąć obraz na tę stronę albo wkleić go ze schowka.'), status);
+      section.append(mediaTools); faces.append(section);
     }
     editor.append(faces);
     const explanation = create('textarea'); explanation.rows = 3; explanation.maxLength = 3000;
     explanation.value = question.explanation; explanation.dataset.quizField = 'explanation';
-    editor.append(fieldLabel('Wyjaśnienie (opcjonalnie)', explanation));
-    const ai = create('input'); ai.type = 'checkbox'; ai.checked = question.aiHelpEnabled === true; ai.dataset.quizField = 'aiHelpEnabled';
-    editor.append(fieldLabel('Pozwól uczniowi pytać AI o tę fiszkę', ai, 'quiz-inline-check'), create('small', 'quiz-editor-hint', 'AI otrzyma obie strony, wyjaśnienie i ilustracje. Domyślnie pomoc jest wyłączona. Zmiana zaczyna obowiązywać po zapisaniu fiszki.'));
+    const notes = create('details', 'quiz-flashcard-notes');
+    notes.append(create('summary', '', 'Wyjaśnienie i wskazówki (opcjonalnie)'), fieldLabel('Wyjaśnienie', explanation));
+    editor.append(notes);
     const preview = create('details'); preview.append(create('summary', '', 'Podgląd tej fiszki i obrazów'));
     preview.className = 'quiz-editor-details';
     const refreshPreview = () => {
@@ -786,7 +912,7 @@
     const feedback = create('p', 'quiz-preview-feedback');
     feedback.hidden = true;
     fieldset.append(feedback);
-    return fieldset;
+    return root.ChemQuizFlashcards.withAi(fieldset, question, previewImageUrl);
   }
 
   function renderPreview() {
@@ -1197,8 +1323,13 @@
     } else if (field === 'flashcardAlt' && question.type === 'flashcard') {
       const image = question[control.dataset.side]?.images?.[Number(control.dataset.imageIndex)];
       if (image) image.alt = control.value.slice(0, 300);
-    } else if (field === 'aiHelpEnabled' && question.type === 'flashcard') {
+    } else if (field === 'aiHelpEnabled') {
       question.aiHelpEnabled = control.checked;
+      rerender = false;
+    } else if (field === 'aiIncludeContent') {
+      question.aiIncludeContent = control.checked; rerender = false;
+    } else if (field === 'aiContext') {
+      question.aiContext = control.value.slice(0, 16000); rerender = false;
     } else if (field === 'prompt') question.prompt = control.value;
     else if (field === 'points') question.points = Math.round(Math.max(0, Math.min(10000, Number(control.value) || 0)) * 100) / 100;
     else if (field === 'required') question.required = control.checked;
@@ -1561,7 +1692,41 @@
     }
   }
 
+  function bindQuestionSearch() {
+    const input = byId('quiz-question-search'), label = byId('quiz-question-found');
+    let position = -1;
+    const normalize = value => String(value).toLocaleLowerCase('pl').normalize('NFD').replace(/\p{M}/gu, '').replace(/ł/g, 'l').trim();
+    function find() {
+      const query = normalize(input.value);
+      if (!query) { input.focus(); return; }
+      const matches = state.quiz.questions.filter((q, index) => {
+        if (/^\d+$/.test(query) && Number(query) > 0) return index + 1 === Number(query);
+        return normalize([q.prompt, q.front?.text, q.back?.text, q.explanation, ...(q.options || []).map(o => o.text),
+          ...(q.acceptedAnswers || []), ...(q.tags || [])].filter(Boolean).join(' ')).includes(query);
+      });
+      if (!matches.length) { label.textContent = 'Brak wyników'; return; }
+      position = (position + 1) % matches.length;
+      const match = matches[position];
+      const card = Array.from(elements.questions.children).find(node => node.dataset.questionId === match.questionId);
+      if (!card) return;
+      card.querySelector('button[aria-expanded="false"]')?.click();
+      label.textContent = 'Wynik ' + (position + 1) + ' z ' + matches.length;
+      elements.questions.querySelector('.is-search-result')?.classList.remove('is-search-result');
+      card.classList.add('is-search-result');
+      root.requestAnimationFrame(() => scrollQuizTarget(card));
+    }
+    input.addEventListener('input', () => {
+      label.textContent = ''; position = -1;
+      elements.questions.querySelector('.is-search-result')?.classList.remove('is-search-result');
+    });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); find(); } });
+    byId('quiz-question-find').addEventListener('click', find);
+    byId('quiz-jump-button').addEventListener('click', () => { scrollQuizTarget(input); input.focus({ preventScroll: true }); input.select(); });
+  }
+
   function bind() {
+    bindQuestionSearch();
+    if (root.matchMedia?.('(max-width: 1000px)').matches) elements.library.closest('details').open = false;
     byId('quiz-library-refresh')?.addEventListener('click', async event => {
       const button = event.currentTarget; button.disabled = true;
       try { await loadLibrary(true); } finally { button.disabled = false; }

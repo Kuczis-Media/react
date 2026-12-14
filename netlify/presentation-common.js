@@ -1,5 +1,6 @@
 'use strict';
 
+const { aiSettings, publicationAiErrors } = require('../public/members/module/studio/presentation-model.js');
 const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const SAFE_ELEMENT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
@@ -184,6 +185,7 @@ function normalizeSlide(value, index) {
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const elements = (Array.isArray(source.elements) ? source.elements : []).slice(0, 100).map(normalizeElement);
   return {
+    ...aiSettings(source, true),
     slideId: stableId(source.slideId, `slide-${index + 1}`),
     title: line(source.title, 180) || `Slajd ${index + 1}`,
     layout: LAYOUTS.has(source.layout) ? source.layout : 'blank',
@@ -217,6 +219,7 @@ function normalizeDefinition(value, requestedId = '') {
       tags: (Array.isArray(metadata.tags) ? metadata.tags : []).map((tag) => line(tag, 60)).filter(Boolean).slice(0, 20)
     },
     settings: {
+      ...aiSettings(settings),
       aspectRatio: ['16:9', '4:3'].includes(settings.aspectRatio) ? settings.aspectRatio : '16:9',
       theme: ['light', 'dark', 'chemistry', 'minimal'].includes(settings.theme) ? settings.theme : 'light',
       fontFamily: FONTS.has(settings.fontFamily) ? settings.fontFamily : 'inter',
@@ -234,7 +237,7 @@ function normalizeDefinition(value, requestedId = '') {
 
 function validateDefinition(value, requestedId = '') {
   const definition = normalizeDefinition(value, requestedId);
-  const errors = [];
+  const errors = publicationAiErrors(definition);
   if (!SAFE_ID.test(definition.presentationId) || (requestedId && definition.presentationId !== requestedId)) {
     errors.push({ code: 'PRESENTATION_ID_INVALID', path: 'presentationId' });
   }
@@ -260,6 +263,11 @@ function validateDefinition(value, requestedId = '') {
 
 function safeStudentDefinition(value, requestedId = '') {
   const definition = normalizeDefinition(value, requestedId);
+  delete definition.settings.aiContext;
+  for (const slide of definition.slides) {
+    delete slide.aiContext;
+    delete slide.notes;
+  }
   return definition;
 }
 

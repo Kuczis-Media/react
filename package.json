@@ -17,6 +17,7 @@
     "start": "npm run dev"
   },
   "devDependencies": {
+    "@jsquash/webp": "1.5.0",
     "esbuild": "0.28.2",
     "jsdom": "26.1.0",
     "netlify-cli": "^26.2.0"

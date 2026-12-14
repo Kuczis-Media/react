@@ -183,7 +183,7 @@
   }
 
   function renderQuestion(question, index) {
-    if (question.type === 'image_occlusion') return window.ChemQuizOcclusion.player(question, reactImageUrl);
+    if (question.type === 'image_occlusion') return window.ChemQuizOcclusion.player(question, reactImageUrl, { askAi: state.askAi });
     if (question.type === 'flashcard') return window.ChemQuizFlashcards.card(question, reactImageUrl, { askAi: state.askAi });
     const fieldset = create('fieldset', 'quiz-player-question');
     fieldset.dataset.questionId = question.questionId;
@@ -227,7 +227,7 @@
     const feedback = create('p', 'quiz-player-feedback');
     feedback.hidden = true;
     fieldset.append(feedback);
-    return fieldset;
+    return window.ChemQuizFlashcards.withAi(fieldset, question, reactImageUrl, { askAi: state.askAi });
   }
 
   function queueQuestionImages() {
@@ -254,14 +254,64 @@
     });
   }
 
+  const progressBar = document.getElementById('quiz-answer-progress');
+  const missingButton = document.getElementById('quiz-next-missing');
+  let progressQuestions = [], firstMissing;
+  const answered = new Set();
+  function updateAnswerProgress() {
+    if (!progressQuestions.length || state.lockedAfterAttempt) { progressBar.hidden = true; return; }
+    progressBar.hidden = false;
+    firstMissing = progressQuestions.find(q => q.required && !answered.has(q.questionId))
+      || progressQuestions.find(q => !answered.has(q.questionId));
+    const total = progressQuestions.length;
+    const label = document.getElementById('quiz-progress-label');
+    label.textContent = 'Udzielone odpowiedzi · ' + answered.size + ' z ' + total;
+    const meter = progressBar.querySelector('progress');
+    meter.max = total; meter.value = answered.size;
+    missingButton.textContent = firstMissing ? 'Przejdź do pytania ' + (state.questions.indexOf(firstMissing) + 1) + ' ↓' : 'Przejdź do sprawdzania ↓';
+    missingButton.disabled = state.controlsLocked;
+  }
+
+  function recordAnswer(id, value) {
+    if (state.controlsLocked) return;
+    state.answers[id] = value;
+    const complete = typeof value === 'string' ? Boolean(value.trim()) : Boolean(value?.length);
+    if (answered.has(id) === complete) return;
+    if (complete) answered.add(id); else answered.delete(id);
+    elements.validation.textContent = '';
+    updateAnswerProgress();
+  }
+
+  function jumpToQuestion(question) {
+    const selector = '[data-question-id="' + question.questionId + '"]';
+    if (elements.form.dataset.reactView && !elements.form.querySelector(selector)) renderReactQuestions(question.questionId);
+    const target = elements.form.querySelector(selector);
+    if (target) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    }
+  }
+
+  missingButton.addEventListener('click', () => {
+    if (firstMissing) jumpToQuestion(firstMissing);
+    else { elements.check.focus({ preventScroll: true }); elements.check.scrollIntoView?.({ block: 'center' }); }
+  });
+  elements.form.addEventListener('input', event => {
+    if (elements.form.dataset.reactView || state.quiz?.mode === 'deck' || event.target.closest('.quiz-flashcard-ai')) return;
+    const field = event.target.closest('[data-question-id]');
+    const question = field && progressQuestions.find(q => q.questionId === field.dataset.questionId);
+    if (question) recordAnswer(question.questionId, answerFor(question));
+  });
+
   function renderQuiz() {
     const quiz = state.quiz;
     elements.title.textContent = quiz.metadata.title;
     elements.description.textContent = quiz.metadata.description;
     elements.description.hidden = !quiz.metadata.description;
     if (elements.checkingMode) elements.checkingMode.textContent = quiz.questions.some((question) => question.type === 'open')
-      ? 'Quiz zawiera pytania otwarte — ich ocenianie zależy od ustawień autora.'
-      : 'Sprawdzanie na Twoim urządzeniu — wynik od razu, bez AI. Po ukończeniu zapisujemy postęp.';
+      ? 'Pytania otwarte są oceniane zgodnie z ustawieniami autora.'
+      : 'Sprawdzanie na Twoim urządzeniu. Wynik zobaczysz od razu.';
     window.NextMedBrand ? window.NextMedBrand.setTitle(quiz.metadata.title) : (document.title = quiz.metadata.title + " — NextMed");
     try {
       localStorage.setItem('chem.last-studied', JSON.stringify({
@@ -271,10 +321,12 @@
         progress: 10
       }));
     } catch (_) {}
+    document.getElementById('quiz-player-kind').textContent = quiz.mode === 'deck' ? 'Fiszki' : 'Quiz';
+    elements.player.classList.toggle('is-deck', quiz.mode === 'deck');
     elements.questionCount.textContent = String(quiz.questions.length);
     elements.threshold.textContent = `${quiz.settings.passingScore}%`;
     elements.points.textContent = String(quiz.questions.reduce((sum, question) => (
-      sum + (question.type === 'open' && question.gradingMode === 'ungraded' ? 0 : question.points)
+      sum + (['flashcard', 'image_occlusion'].includes(question.type) || (question.type === 'open' && question.gradingMode === 'ungraded') ? 0 : question.points)
     ), 0));
     if (quiz.metadata.cover.ref) { elements.cover.dataset.quizMediaRepository = quiz.metadata.cover.repositoryId || ''; void loadImage(elements.cover, quiz.metadata.cover.ref, true); }
     state.questions = quiz.settings.shuffleQuestions ? shuffle(quiz.questions) : quiz.questions.slice();
@@ -288,7 +340,7 @@
       elements.questionCount.previousElementSibling.textContent = 'Karty';
       elements.questionCount.textContent = String(quiz.questions.reduce((count, q) => count + (q.type === 'image_occlusion' && q.occlusion.mode === 'one_per_mask' ? Math.max(1, q.occlusion.masks.length) : 1), 0));
       elements.checkingMode.textContent = state.studyClient
-        ? 'Odsłoń odpowiedź lub rozwiąż pytanie, a potem oceń trudność. Samooceny zapisujemy na Twoim koncie i planujemy kolejne powtórki. Pomoc AI jest dostępna przy fiszkach, dla których autor ją włączył.'
+        ? 'Odsłoń odpowiedź i oceń trudność, aby zaplanować powtórkę.'
         : 'To podgląd nauki: odsłaniaj fiszki i sprawdzaj odpowiedzi. Oceny nie planują tu powtórek.';
       if (state.studyClient) elements.questionCount.textContent = String(window.ChemStudyScheduler.cards(quiz.questions).length);
       const props = {
@@ -302,7 +354,9 @@
       return;
     }
     if (actionsFooter) actionsFooter.hidden = false;
-    if (!renderReactQuestions()) elements.form.replaceChildren(...state.questions.map(renderQuestion));
+    progressQuestions = state.questions.filter(q => !['flashcard', 'image_occlusion'].includes(q.type));
+    updateAnswerProgress();
+    if (!renderReactQuestions()) { window.ChemQuizFlashcards.disposeAi(elements.form); elements.form.replaceChildren(...state.questions.map(renderQuestion)); }
     elements.check.textContent = checkButtonLabel();
     if (!elements.form.dataset.reactView) queueQuestionImages();
   }
@@ -320,7 +374,7 @@
       questions: state.questions, answers: state.answers, results: state.questionResults,
       locked: state.controlsLocked, revealId, getUrl: reactImageUrl,
       showExplanation: state.quiz.settings.showFeedback, askAi: state.askAi,
-      onAnswer: (id, value) => { if (!state.controlsLocked) state.answers[id] = value; }
+      onAnswer: recordAnswer
     });
   }
 
@@ -345,6 +399,7 @@
 
   function lockControls(locked) {
     state.controlsLocked = locked;
+    updateAnswerProgress();
     if (elements.form.dataset.reactView) {
       renderReactQuestions();
       elements.check.disabled = locked;
@@ -516,11 +571,11 @@
     if (state.quiz.mode === 'deck') return;
     if (state.lockedAfterAttempt || state.controlsLocked) return;
     const answers = Object.fromEntries(state.quiz.questions.map((question) => [question.questionId, answerFor(question)]));
-    const unanswered = state.quiz.questions.filter((question) => question.required && !isAnswered(question, answers[question.questionId]));
+    const unanswered = progressQuestions.filter((question) => question.required && !isAnswered(question, answers[question.questionId]));
     if (unanswered.length) {
-      if (elements.form.dataset.reactView) renderReactQuestions(unanswered[0].questionId);
+      jumpToQuestion(unanswered[0]);
       elements.validation.textContent = `Uzupełnij ${unanswered.length === 1 ? 'wymagane pytanie' : `${unanswered.length} wymagane pytania`}.`;
-      elements.form.querySelector(`[data-question-id="${unanswered[0].questionId}"]`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+
       return;
     }
     elements.validation.textContent = '';
@@ -549,7 +604,7 @@
     let earned = 0;
     lockControls(true);
     elements.check.textContent = 'Sprawdzanie na Twoim urządzeniu…';
-    const maximum = state.quiz.questions.reduce((sum, question) => sum + question.points, 0);
+    const maximum = progressQuestions.reduce((sum, question) => sum + question.points, 0);
     for (let index = 0; index < state.quiz.questions.length; index++) {
       // Keep long text quizzes responsive without making grading requests.
       if (index && index % 8 === 0) await new Promise((resolve) => window.setTimeout(resolve, 0));
@@ -593,6 +648,7 @@
     state.answers = {};
     state.questionResults = {};
     state.controlsLocked = false;
+    answered.clear(); updateAnswerProgress();
     if (elements.form.dataset.reactView) renderReactQuestions();
     else {
     elements.form.querySelectorAll('input, textarea').forEach((input) => {
@@ -661,7 +717,8 @@
     try { localStorage.setItem('chem.theme', next); } catch (_) {}
   });
   window.addEventListener('pagehide', (event) => {
-    if (event.persisted) return;
+    if (event.persisted) { window.ChemQuizFlashcards.cancelAi(elements.form); return; }
+    window.ChemQuizFlashcards.disposeAi(elements.form);
     state.imageObserver?.disconnect();
     state.urls.forEach((url) => URL.revokeObjectURL(url));
     state.urls.clear();

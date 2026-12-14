@@ -11,6 +11,7 @@ function fixture(t, options = {}) {
   const dom = new JSDOM(read('members/module/flashcards/index.html'), { url: `https://course.example/members/module/flashcards/?repo=${options.requestRepo || 'glowne'}&quiz=chemia`, runScripts: 'outside-only', pretendToBeVisual: true });
   const w = dom.window; t.after(() => w.close());
   const quiz = model.createQuiz({ mode: 'deck', quizId: 'chemia', metadata: { title: 'Chemia', status: 'published', courseId: 'course' }, questions: [
+    ...(options.extraQuestions || []),
     { questionId: 'io', type: 'image_occlusion', prompt: 'Rozpoznaj narząd', image: { ref: 'photos/source.png' }, occlusion: { mode: 'one_per_mask', masks: [{ maskId: 'a', name: 'Pierwsza', answer: 'Serce', x: .1, y: .1, width: .2, height: .2 }, { maskId: 'b', name: 'Druga', answer: 'Płuco', x: .4, y: .4, width: .2, height: .2 }] } },
     ...Array.from({ length: 35 }, (_, i) => ({ questionId: `f${i}`, type: 'flashcard', aiHelpEnabled: options.aiEnabled && i === 0, front: { text: `Pytanie ${i} **Żółć** $H_2O$` }, back: { text: `Odpowiedź ${i}`, images: [{ ref: 'assets/shared/answer.png' }] } }))
   ] });
@@ -49,11 +50,30 @@ test('manager uses thumbnail loading and author-controlled AI without starting a
   assert.equal(h.images.length, 2); assert.ok(h.images.some(input => input.variant === 'thumbnail'));
   const help = row.querySelector('.quiz-flashcard-ai'); assert.ok(help); help.open = true; await tick();
   help.querySelector('textarea').value = 'Co to znaczy?'; help.querySelector('button').click(); await tick(); await tick();
-  assert.equal(requests.length, 1); assert.equal(requests[0].action, 'flashcard-help'); assert.equal(requests[0].questionId, 'f0');
+  assert.equal(requests.length, 1); assert.equal(requests[0].action, 'question-help'); assert.equal(requests[0].questionId, 'f0');
   assert.equal(requests[0].repositoryId, 'glowne'); assert.match(help.textContent, /Wyjaśnienie tej fiszki/);
   assert.equal(h.requests.filter(request => request.method === 'POST').length, 0, 'Asking AI does not rate or reset the flashcard');
   const next = h.d.querySelector('[data-card-id="f1"]'); next.querySelector('details').open = true; await tick();
   assert.equal(next.querySelector('.quiz-flashcard-ai'), null);
+});
+
+test('manager offers AI for practice questions and mask cards and closing the detail cancels the request without rating', async t => {
+  const h = fixture(t, { extraQuestions: [
+    { questionId: 'practice-ai', type: 'text', prompt: 'Podaj wzór wody.', acceptedAnswers: ['H2O'], aiHelpEnabled: true, aiIncludeContent: false },
+    { questionId: 'mask-ai', type: 'image_occlusion', prompt: 'Rozpoznaj element.', aiHelpEnabled: true, image: { ref: 'photos/source.png' },
+      occlusion: { mode: 'all', masks: [{ maskId: 'one', x: .1, y: .1, width: .2, height: .2 }] } }
+  ] }); await tick(); await tick();
+  let signal, finish;
+  h.w.fetch = async (_, options) => { signal = options.signal; return new Promise(resolve => { finish = () => resolve(new Response(JSON.stringify({ text: 'Spóźniona odpowiedź' }))); }); };
+  const row = h.d.querySelector('[data-card-id="practice-ai"]'), detail = row.querySelector('details'); detail.open = true; await tick();
+  const help = row.querySelector('.quiz-flashcard-ai'); assert.ok(help); assert.match(help.textContent, /Treść karty nie jest dołączana/);
+  help.open = true; help.querySelector('textarea').value = 'Wyjaśnij'; help.querySelector('button').click(); await tick();
+  detail.open = false; await tick(); assert.equal(signal.aborted, true);
+  finish(); await tick(); assert.doesNotMatch(row.textContent, /Spóźniona odpowiedź/);
+  const mask = h.d.querySelector('[data-card-id="mask-ai/all"]'); mask.querySelector('details').open = true; await tick();
+  assert.ok(mask.querySelector('.quiz-flashcard-ai'));
+  assert.match(mask.textContent, /Zasłonięty obraz i odpowiedzi masek nie są udostępniane/);
+  assert.equal(h.requests.filter(request => request.method === 'POST').length, 0);
 });
 
 test('separate manager paginates cards, renders rich media lazily and resets each mask independently', async (t) => {
@@ -101,6 +121,74 @@ test('range, page and filtered selection retain card identity across pagination 
   const posts = h.requests.filter((r) => r.method === 'POST'); assert.deepEqual(posts.map((r) => r.body.reviews.length), [20, 17]);
   assert.equal(new Set(posts.flatMap((r) => r.body.reviews.map((e) => e.cardId))).size, 37);
   assert.equal(Object.keys(h.records).length, 0);
+});
+
+test('selection and session options preserve an expanded card and an unfinished AI question', async t => {
+  const h = fixture(t, { aiEnabled: true }); await tick(); await tick();
+  const row = h.d.querySelector('[data-card-id="f0"]');
+  row.querySelector('details').open = true; await tick();
+  const help = row.querySelector('.quiz-flashcard-ai'); help.open = true; await tick();
+  const question = help.querySelector('textarea'); question.value = 'Dlaczego tak się dzieje?';
+  for (const id of ['btn-select-all', 'btn-clear-selection', 'btn-select-page']) h.d.getElementById(id).click();
+  const limit = h.d.getElementById('session-card-limit'); limit.value = '12'; limit.dispatchEvent(new h.w.Event('change'));
+  h.d.getElementById('btn-study-order-toggle').click();
+  assert.equal(h.d.querySelector('[data-card-id="f0"]'), row);
+  assert.equal(row.querySelector('.quiz-flashcard-ai textarea'), question);
+  assert.equal(question.value, 'Dlaczego tak się dzieje?');
+  assert.equal(row.querySelector('details').open, true);
+  assert.equal(row.querySelector('.quiz-flashcard-ai').open, true);
+  const link = new URL(row.querySelector('.flashcards-row-actions a').href);
+  assert.equal(link.searchParams.get('limit'), '12');
+  assert.equal(link.searchParams.get('order'), 'shuffle');
+  assert.match(h.d.getElementById('session-options-summary').textContent, /Losowo · do 12 kart/);
+  assert.equal(h.requests.some(request => request.method === 'POST'), false);
+});
+
+test('library disclosure and accent-insensitive search retain bounded card rendering', async t => {
+  const h = fixture(t); await tick(); await tick();
+  const toggle = h.d.getElementById('toggle-pools');
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false'); toggle.click();
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(h.d.getElementById('flashcards-workspace').classList.contains('is-library-open'), true);
+  toggle.click(); assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  const input = h.d.getElementById('card-search-input'); input.value = 'zolc'; input.dispatchEvent(new h.w.Event('input'));
+  await new Promise(resolve => setTimeout(resolve, 190));
+  assert.equal(h.d.querySelectorAll('.flashcards-card-row').length, 25);
+  assert.equal(h.d.getElementById('cards-result-count').textContent, '1–25 z 35');
+  assert.equal(h.images.length, 0);
+});
+
+test('pool loading bounds authentication and ignores a late token after its deadline', async t => {
+  const h = fixture(t), timers = new Map(), originalTimeout = h.w.setTimeout.bind(h.w);
+  let resolveToken, reads = 0;
+  h.w.ChemAuth.getAccessToken = () => new Promise(resolve => { resolveToken = resolve; });
+  h.w.setTimeout = (callback, delay, ...args) => {
+    if (delay === 30_000) { const id = originalTimeout(() => {}, 60_000); timers.set(id, callback); return id; }
+    return originalTimeout(callback, delay, ...args);
+  };
+  h.w.fetch = async () => { reads++; return { ok: true, json: async () => ({}) }; };
+  await tick(); assert.equal(timers.size, 1);
+  [...timers.values()][0](); await tick();
+  assert.match(h.d.getElementById('active-pool-desc').textContent, /trwa zbyt długo/);
+  assert.equal(h.d.getElementById('cards-container').getAttribute('aria-busy'), 'false');
+  assert.ok([...h.d.querySelectorAll('#cards-container button')].some(button => button.textContent === 'Spróbuj ponownie'));
+  resolveToken('late'); await tick();
+  assert.equal(reads, 0);
+});
+
+test('a queued disclosure from a closed pool does not load images or access the next pool', async t => {
+  const h = fixture(t, { pools: [
+    { repositoryId: 'glowne', deckId: 'chemia', title: 'Chemia' },
+    { repositoryId: 'glowne', deckId: 'inna', title: 'Inna pula' }
+  ] }); await tick(); await tick();
+  const errors = []; h.w.addEventListener('error', event => { errors.push(event.message); event.preventDefault(); });
+  h.w.ChemAuth.getAccessToken = () => new Promise(() => {});
+  h.d.querySelector('[data-card-id="f0"] details').open = true;
+  h.d.querySelectorAll('.flashcards-pool-item')[1].click();
+  await tick();
+  assert.deepEqual(errors, []);
+  assert.equal(h.images.length, 0);
+  assert.equal(h.d.querySelectorAll('.flashcards-card-row').length, 0);
 });
 
 test('study selection survives first render, mode/order changes and per-mask random selection', async (t) => {
@@ -177,4 +265,76 @@ test('default repository alias resolves to one canonical pool and resets the sam
   let resetId; h.w.ChemProgress.reset = async (id) => { resetId = id; };
   h.d.getElementById('btn-reset-whole-pool').click(); await tick(); await tick();
   assert.equal(resetId, 'quiz:glowne:chemia');
+});
+
+test('sorting and AI filters preserve visible previews and select exactly the displayed page', async t => {
+  const { w, d } = fixture(t, { aiEnabled: true, extraQuestions: [
+    { questionId: 'z', type: 'flashcard', front: { text: 'Zebra' }, back: { text: 'Zwierzę' } }
+  ] });
+  await tick(); await tick();
+  const id = key => d.getElementById(key);
+  const rows = () => [...d.querySelectorAll('.flashcards-card-row')];
+  assert.equal(rows()[0].dataset.cardId, 'z');
+  d.querySelector('[data-card-id="f0"] details').open = true;
+  await tick();
+  const chat = d.querySelector('.quiz-flashcard-ai textarea');
+  chat.value = 'Pytanie w trakcie pisania';
+  id('card-sort').value = 'title';
+  id('card-sort').dispatchEvent(new w.Event('change'));
+  assert.equal(rows()[0].dataset.cardId, 'f0');
+  assert.equal(rows()[2].dataset.cardId, 'f2');
+  const displayed = rows().map(row => row.dataset.cardId);
+  assert.equal(displayed.includes('z'), false);
+  id('btn-select-page').click();
+  assert.ok(rows().every(row => row.querySelector('input').checked));
+  d.querySelector('[data-filter=ai]').click();
+  assert.deepEqual(rows().map(row => row.dataset.cardId), ['f0']);
+  assert.equal(d.querySelector('.quiz-flashcard-ai textarea'), chat);
+  assert.equal(chat.value, 'Pytanie w trakcie pisania');
+  id('card-clear-filters').click();
+  assert.equal(id('card-sort').value, 'original');
+  assert.equal(rows().length, 25);
+  for (const row of rows()) assert.equal(row.querySelector('input').checked, displayed.includes(row.dataset.cardId));
+});
+
+test('manager can narrow search to the back and open an accent-insensitive result with Enter', async t => {
+  const h = fixture(t); await tick(); await tick();
+  const scope = h.d.getElementById('card-search-scope'), input = h.d.getElementById('card-search-input');
+  scope.value = 'front';
+  input.value = 'pluco';
+  input.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'Enter'}));
+  assert.equal(h.d.querySelectorAll('.flashcards-card-row').length, 0);
+  scope.value = 'back';
+  scope.dispatchEvent(new h.w.Event('change'));
+  assert.equal(h.d.querySelectorAll('.flashcards-card-row').length, 1);
+  input.value = 'odpowiedz 34';
+  input.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'Enter'}));
+  assert.match(h.d.querySelector('#cards-container details[open]').textContent, /Pytanie 34/);
+  h.d.getElementById('card-clear-filters').click();
+  assert.equal(scope.value, 'all');
+});
+
+test('finder previews the selected set only without grading a card or advancing the session', async t => {
+  const h = fixture(t); await tick(); await tick();
+  h.w.history.replaceState(null, '', '/members/module/quiz/?repo=glowne&quiz=chemia&cards=a,b,c&limit=2');
+  const questions = ['a','b','c','d'].map(questionId => model.createQuestion({
+    questionId, type:'flashcard', front:{text:'Pytanie ' + questionId}, back:{text:'Żółć ' + questionId}
+  }));
+  h.w.eval(read('assets/js/study-view.js'));
+  const review = {records:{}, onStatus(){}, rate(){ assert.fail('Unexpected rating'); }};
+  const view = h.w.ChemStudyView.study({ questions, review, mode:'all', getUrl:async () => '' });
+  h.d.body.append(view);
+  const position = view.querySelector('.quiz-deck-position').textContent;
+  const finder = view.querySelector('.study-card-finder'), input = finder.querySelector('input');
+  finder.open = true;
+  input.value = 'zolc';
+  input.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'Enter', bubbles:true}));
+  await tick();
+  assert.equal(finder.querySelectorAll('.study-card-results > details').length, 3);
+  assert.match(finder.querySelector('.flashcards-detail-body').textContent, /Żółć a/);
+  input.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'Escape', bubbles:true}));
+  assert.equal(finder.open, false);
+  assert.equal(view.querySelector('.quiz-deck-position').textContent, position);
+  assert.equal(view.querySelector('[data-flashcard-reveal]').getAttribute('aria-expanded'), 'false');
+  view.dispose();
 });

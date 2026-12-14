@@ -16,6 +16,46 @@ const reply = (data, status = 200) => new Response(Buffer.isBuffer(data) ? data 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
+test('admin can add, thumbnail and label a draft lesson image through the Function before publishing any Markdown', async t => {
+  const before = { ...process.env }, previousFetch = global.fetch, files = new Map(), writes = [];
+  t.after(() => {
+    for (const key of ['GITHUB_CONTENT_TOKEN', 'GITHUB_CONTENT_REPOSITORY']) {
+      if (before[key] === undefined) delete process.env[key]; else process.env[key] = before[key];
+    }
+    global.fetch = previousFetch;
+  });
+  process.env.GITHUB_CONTENT_TOKEN = 'fixture';
+  process.env.GITHUB_CONTENT_REPOSITORY = 'school/lessons';
+  let roles = ['admin'];
+  global.fetch = async (url, options) => {
+    if (String(url).includes('/.netlify/identity/user')) return reply({ id: 'author', app_metadata: { roles } });
+    const name = decodeURIComponent(new URL(url).pathname.split('/contents/')[1]);
+    if (options.method === 'PUT') {
+      files.set(name, { sha, content: JSON.parse(options.body).content, encoding: 'base64' });
+      writes.push(name);
+      return reply({ content: { sha } }, 201);
+    }
+    return files.has(name) ? reply(files.get(name)) : reply({}, 404);
+  };
+  const owner = { scope: 'local', materialKind: 'lesson', materialId: 'draft.md' };
+  const post = input => content.handler({
+    httpMethod: 'PUT', headers: { authorization: 'Bearer fixture', 'content-type': 'application/json',
+      origin: 'https://course.example', host: 'course.example', 'x-forwarded-proto': 'https' },
+    body: JSON.stringify({ ...owner, ...input })
+  }, { clientContext: { identity: { url: 'https://course.example/.netlify/identity' }, user: { id: 'author', app_metadata: { roles } } } });
+  const upload = { kind: 'media', filename: 'diagram.png', contentBase64: png.toString('base64'), mimeType: 'image/png' };
+  const saved = await post(upload);
+  assert.equal(saved.statusCode, 201, saved.body);
+  const target = { reference: JSON.parse(saved.body).reference, expectedSha: sha };
+  assert.equal((await post({ ...target, kind: 'media_thumbnail', thumbnailBase64: webp.toString('base64') })).statusCode, 200);
+  assert.equal((await post({ ...target, kind: 'media_name', displayName: 'Model atomu' })).statusCode, 200);
+  assert.equal((await post({ ...upload, materialId: '../draft.md' })).statusCode, 400);
+  assert.equal((await post({ ...upload, materialKind: 'exam', materialId: 'missing' })).statusCode, 404);
+  roles = ['active'];
+  assert.equal((await post(upload)).statusCode, 403);
+  assert.deepEqual(writes, ['lessons/draft/photos/diagram.png', 'lessons/draft/photos/.thumbs/diagram.png.webp', 'lessons/draft/photos/.media-library.json']);
+});
+
 test('original and thumbnail are saved next to the owning presentation or exam, never in shared media', async () => {
   for (const kind of ['presentation', 'exam']) {
     const requests = [];
@@ -35,6 +75,9 @@ test('original and thumbnail are saved next to the owning presentation or exam, 
 
 for (const [name, owner, directory, prefix, providerConfig = config] of [
   ['shared lesson and quiz', ['shared', '', ''], 'course/assets/shared', 'assets/shared/'],
+  ['shared lesson images on Gitea', ['shared', '', ''], 'course/assets/shared', 'assets/shared/', { ...config, provider: 'gitea', baseUrl: 'https://git.example', apiUrl: 'https://git.example/api/v1' }],
+  ['lesson folder', ['local', 'lesson', 'one.md'], 'course/lessons/one/photos', 'photos/'],
+  ['lesson folder on Gitea', ['local', 'lesson', 'one.md'], 'course/lessons/one/photos', 'photos/', { ...config, provider: 'gitea', baseUrl: 'https://git.example', apiUrl: 'https://git.example/api/v1' }],
   ['question bank', ['local', 'question_bank', 'question-bank.json'], 'course/exams/.question-bank/photos', 'bank-photos/'],
   ['question bank on Gitea', ['local', 'question_bank', 'question-bank.json'], 'course/exams/.question-bank/photos', 'bank-photos/', { ...config, provider: 'gitea', baseUrl: 'https://git.example', apiUrl: 'https://git.example/api/v1' }]
 ]) test(`${name} images keep one list entry, support originals without thumbnails, and delete each pair together`, async () => {
@@ -78,6 +121,9 @@ for (const [name, owner, directory, prefix, providerConfig = config] of [
   const before = mutations.length;
   await repository.saveMediaThumbnail(...owner, legacy.reference, legacy.sha, webp.toString('base64'), opts);
   assert.equal(mutations.length, before + 1); assert.equal(mutations.at(-1).name, `${directory}/.thumbs/old.png.webp`);
+  const refreshed = await repository.listMedia(...owner, { ...opts, force: true });
+  assert.equal(refreshed.find(file => file.filename === 'old.png').hasThumbnail, true, 'A saved thumbnail must remain visible after reloading the library');
+  assert.equal(refreshed.length, 2, 'The original and its thumbnail remain one item');
   assert.deepEqual((await repository.readMedia(...owner, legacy.reference, { ...opts, variant: 'thumbnail' })).buffer, webp);
   await repository.deleteMedia(...owner, pair.reference, pair.sha, opts);
   assert.deepEqual(mutations.slice(-2).map(entry => entry.name), [`${directory}/.thumbs/pair.png.webp`, `${directory}/pair.png`]);
@@ -118,7 +164,7 @@ test('failed derivative storage still returns the successfully stored original',
   assert.equal(saved.sha, sha); assert.equal(saved.thumbnailSaved, false); assert.equal(saved.reference, 'photos/a.png');
 });
 
-test('thumbnail reads are isolated by owner and variant, with cached fallback for old images', async () => {
+test('thumbnail reads are isolated by owner and variant, caching the original only under its own key', async () => {
   repository._test.clearCache();
   const calls = [];
   const options = { config, fetchImpl: async url => {
@@ -140,7 +186,7 @@ test('thumbnail reads are isolated by owner and variant, with cached fallback fo
   assert.deepEqual((await repository.readMedia('local', 'exam', 'old', 'photos/a.png', legacy)).buffer, png);
   await repository.readMedia('local', 'exam', 'old', 'photos/a.png', legacy);
   await repository.readMedia('local', 'exam', 'old', 'photos/a.png', { ...legacy, variant: '' });
-  assert.equal(olderCalls, 2);
+  assert.equal(olderCalls, 3, 'Probe the derivative again, but fetch the full image only once');
 });
 
 test('deleting a media file removes its derivative using that derivative SHA', async () => {
@@ -287,4 +333,173 @@ test('creating a thumbnail bypasses a browser-cached full-size fallback on its n
   await api.createMediaThumbnail({ ...media, expectedSha: sha, thumbnailBase64: webp.toString('base64') });
   assert.equal(await (await api.readMediaBlob({ ...media, variant: 'thumbnail' })).text(), 'small');
   assert.deepEqual(reads, ['default', 'reload']);
+});
+
+test('saved media counts distinguish exact filenames, extensions and bank photos', async t => {
+  t.mock.method(repository, 'listMedia', async () => ['photos/a.png', 'photos/a.png.webp', 'photos/b.jpg'].map(reference => ({ reference })));
+  t.mock.method(repository, 'readAsset', async () => ({
+    content: '![A](photos/a.png) ![A](photos/a.png) ![B](photos/a.png.webp) bank-photos/a.png photos/b.jpg.bak'
+  }));
+  const user = { id: 'author', app_metadata: { roles: ['admin'] } };
+  t.mock.method(global, 'fetch', async () => reply(user));
+  const result = await content.handler({
+    httpMethod: 'GET', headers: { authorization: 'Bearer fixture' },
+    queryStringParameters: { action: 'list-media', scope: 'local', materialKind: 'lesson', materialId: 'woda.md', usage: '1' }
+  }, { clientContext: { identity: { url: 'https://course.example/.netlify/identity' }, user } });
+  assert.equal(result.statusCode, 200, result.body);
+  const { assets, references } = JSON.parse(result.body);
+  assert.deepEqual(assets.map(asset => asset.usageCount), [2, 1, 0]);
+  assert.equal(references, 3);
+});
+
+test('lesson folders probe hidden .thumbs on Gitea, keeping names with identical stems distinct', async () => {
+  const provider = { ...config, provider: 'gitea', apiUrl: 'https://git.example/api/v1' };
+  const assets = await repository.listMedia('local', 'lesson', 'one.md', { config: provider, fetchImpl: async url =>
+    reply(String(url).includes('.thumbs')
+      ? [{ name: 'model.png.webp', sha, type: 'file', size: 23 }, { name: 'model.jpg.webp', sha, type: 'file', size: 0 },
+        { name: 'model.webp.webp', sha, type: 'file', size: 23 }]
+      : ['model.png', 'model.jpg', 'model.webp'].map(name => ({ name, type: 'file', sha }))) });
+  assert.deepEqual(Object.fromEntries(assets.map(a => [a.filename, a.hasThumbnail])), {
+    'model.jpg': false, 'model.png': true, 'model.webp': true
+  });
+});
+
+test('a failed .thumbs listing does not mislabel every original as missing a thumbnail', async () => {
+  for (const status of [404, 503]) {
+    const assets = await repository.listMedia('local', 'lesson', 'photo.md', { config, fetchImpl: async url =>
+      String(url).includes('.thumbs') ? reply({}, status) : reply([{ type: 'dir', name: '.thumbs' }, { type: 'file', name: 'a.png', sha }]) });
+    assert.equal(assets.length, 1); assert.equal(assets[0].hasThumbnail, null);
+  }
+});
+
+test('large thumbnail lists are completed through the folder tree even when its parent is truncated', async () => {
+  const files = Array.from({ length: 1000 }, (_, i) => ({ type: 'file', name: 'file-' + i + '.png.webp', sha }));
+  const assets = await repository.listMedia('local', 'lesson', 'many.md', { config, fetchImpl: async url => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/git/trees/' + sha)) return reply({ truncated: false, tree: [{ type: 'blob', path: 'last.png.webp', sha }] });
+    if (path.endsWith('/.thumbs')) return reply(files);
+    return reply([{ type: 'file', name: 'last.png', sha }, { type: 'dir', name: '.thumbs', sha }]);
+  } });
+  assert.equal(assets[0].hasThumbnail, true);
+});
+
+test('racing lesson thumbnail writes reuse the committed file only if the original still matches', async () => {
+  let conflicts = 0, exists = false, originalChanged = false;
+  const opts = { config, fetchImpl: async (url, options) => {
+    if (options.method === 'PUT') { conflicts++; exists = true; return reply({}, 409); }
+    if (String(url).includes('.thumbs')) return exists ? reply({ type: 'file', sha, size: 10 }) : reply({}, 404);
+    return reply({ sha: originalChanged && exists ? 'f'.repeat(40) : sha });
+  } };
+  const save = () => repository.saveMediaThumbnail('local', 'lesson', 'one.md', 'photos/a.png', sha, webp.toString('base64'), opts);
+  assert.equal((await save()).created, false);
+  assert.equal((await save()).created, false);
+  assert.equal(conflicts, 1);
+  exists = false; originalChanged = true;
+  await assert.rejects(save(), { code: 'CONTENT_WRITE_CONFLICT' });
+});
+
+test('a malformed thumbnail lookup cannot report success and a zero-byte WebP is repaired in place', async () => {
+  let existing = {}, writes = 0;
+  const opts = { config, fetchImpl: async (url, options) => {
+    if (options.method === 'PUT') {
+      writes++;
+      assert.equal(JSON.parse(options.body).sha, existing.sha);
+      return reply({ content: { sha } });
+    }
+    return reply(String(url).includes('.thumbs') ? existing : { sha });
+  } };
+  const save = () => repository.saveMediaThumbnail('local', 'lesson', 'one.md', 'photos/a.png', sha, webp.toString('base64'), opts);
+  await assert.rejects(save(), { code: 'CONTENT_REPOSITORY_RESPONSE_INVALID' });
+  assert.equal(writes, 0);
+  existing = { type: 'file', sha: 'b'.repeat(40), size: 0 };
+  assert.equal((await save()).created, true); assert.equal(writes, 1);
+});
+
+test('a separate writer can create a WebP after a fallback without waiting for any cache TTL', async t => {
+  repository._test.clearCache();
+  let exists = false;
+  const opts = { config, variant: 'thumbnail', fetchImpl: async url =>
+    String(url).includes('.thumbs') ? exists ? reply(webp) : reply({}, 404) : reply(png) };
+  const read = () => repository.readMedia('local', 'lesson', 'cache.md', 'photos/a.png', opts);
+  const fallback = await read();
+  assert.equal(fallback.thumbnailFallback, true);
+  exists = true;
+  const ready = await read();
+  assert.deepEqual(ready.buffer, webp); assert.equal(ready.thumbnailFallback, undefined);
+
+  const handler = require('../netlify/functions/content-media.js').handler;
+  const user = { id: 'author', app_metadata: { roles: ['admin'] } };
+  t.mock.method(global, 'fetch', async () => reply(user));
+  let hits = 0;
+  t.mock.method(repository, 'readMedia', async () => ++hits === 1 ? { ...fallback, sha } : ready);
+  const api = client(t, async url => {
+    const result = await handler({
+      httpMethod: 'GET', headers: { authorization: 'Bearer fixture', 'if-none-match': '"' + sha + '"' },
+      queryStringParameters: Object.fromEntries(new URL(url).searchParams)
+    }, { clientContext: { identity: { url: 'https://course.example/.netlify/identity' }, user } });
+    if (hits === 1) {
+      assert.equal(result.statusCode, 200); assert.equal(result.headers.ETag, undefined);
+      assert.match(result.headers['Cache-Control'], /no-store/);
+    }
+    return new Response(Buffer.from(result.body, 'base64'), { status: result.statusCode, headers: result.headers });
+  });
+  const image = { ...media, materialKind: 'lesson', materialId: 'cache.md', variant: 'thumbnail' };
+  assert.equal((await api.readMediaBlob(image)).type, 'image/png');
+  assert.equal((await api.readMediaBlob(image)).type, 'image/webp');
+  assert.equal((await api.readMediaBlob(image)).type, 'image/webp');
+  assert.equal(hits, 2);
+});
+
+test('the service worker respects thumbnail variants, explicit reloads and unrelated caches', async () => {
+  const listeners = {}, deleted = [], fetched = [], stored = [], origin = 'https://course.example';
+  const self = { location: { origin }, addEventListener: (name, fn) => { listeners[name] = fn; }, clients: { claim() {} } };
+  const cache = { match: async () => new Response('old'), put: async key => stored.push(key) };
+  const caches = { keys: async () => ['other', 'nextmed-media-v1', 'nextmed-media-v2'], delete: async k => deleted.push(k), open: async () => cache };
+  const fetch = async req => { fetched.push(req); return new Response('fresh', { headers: { 'cache-control': 'private, no-store' } }); };
+  require('node:vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8'), { self, URL, caches, fetch });
+  let pending;
+  const waitUntil = promise => { pending = promise; };
+  listeners.activate({ waitUntil }); await pending;
+  assert.deepEqual(deleted, ['nextmed-media-v1']);
+  const url = origin + '/.netlify/functions/content-media?ref=photos/a.png';
+  const preview = url + '&variant=thumbnail';
+  const invoke = async request => {
+    let response;
+    listeners.fetch({ request, respondWith(promise) { response = promise; } });
+    return response && (await response).text();
+  };
+  assert.equal(await invoke(new Request(preview)), undefined);
+  assert.equal(await invoke(new Request(url)), 'old');
+  assert.equal(await invoke(new Request(url, { cache: 'reload' })), 'fresh');
+  assert.equal(await invoke(new Request(url, { cache: 'no-store' })), undefined);
+  listeners.message({ waitUntil, data: { type: 'PREFETCH_MEDIA', urls: [preview] } }); await pending;
+  assert.deepEqual(stored, []); assert.equal(fetched.length, 1);
+});
+
+test('a thumbnail uses the catalog version of an original, even if an earlier read is cached', async t => {
+  repository._test.clearCache();
+  const provider = { ...config, provider: 'gitea', apiUrl: 'https://git.example/api/v1' };
+  const old = 'c'.repeat(40), next = 'd'.repeat(40);
+  let current = old, calls = 0;
+  const opts = { config: provider, fetchImpl: async url => {
+    calls++; assert.equal(new URL(url).searchParams.get('ref'), 'main');
+    return reply({ sha: current, encoding: 'base64', content: Buffer.from(current).toString('base64') });
+  } };
+  const read = revision => repository.readMedia('local', 'lesson', 'file.md', 'photos/image.png', { ...opts, revision });
+  assert.equal((await read()).sha, old);
+  current = next;
+  assert.equal((await read(next)).sha, next);
+  assert.equal((await read(next)).sha, next);
+  assert.equal(calls, 2);
+  await assert.rejects(read(old), { code: 'CONTENT_WRITE_CONFLICT' });
+  const urls = [];
+  const api = client(t, async url => {
+    const revision = new URL(url).searchParams.get('revision'); urls.push(revision);
+    return binary(new Blob([revision], { type: 'image/png' }));
+  });
+  await api.readMediaBlob(media, { revision: old });
+  const [previewSource, jobSource] = await Promise.all([api.readMediaBlob(media, { revision: next }), api.readMediaBlob(media, { revision: next })]);
+  assert.equal(previewSource, jobSource);
+  assert.equal(await jobSource.text(), next);
+  assert.deepEqual(urls, [old, next]);
 });

@@ -35,7 +35,7 @@ test('lesson answer AI can only start from the explicit review button', () => {
     player,
     /button\?\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*void analyzeAnswerReview\(card\);\s*\}\)/
   );
-  assert.match(player, /async function analyzeAnswerReview\(card\)[\s\S]*requestAnswerReviewAi\(card, record\)/);
+  assert.match(player, /async function analyzeAnswerReview\(card\)[\s\S]*requestAnswerReviewAi\(card, record, request\.controller\.signal\)/);
   assert.match(player, /AI analizuje Twoją odpowiedź/);
   assert.match(player, /data-answer-review-result/);
   assert.match(player, /INVALID_LESSON_ANSWER_REVIEW/);

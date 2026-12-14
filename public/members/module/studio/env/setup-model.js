@@ -31,10 +31,10 @@
       if (!Array.isArray(parsed) || !parsed.length || parsed.length > MAX_REPOSITORIES || parsed.some((item) => !item || typeof item !== 'object' || Array.isArray(item))) {
         throw new Error(`${key}: potrzebna jest lista od 1 do ${MAX_REPOSITORIES} repozytoriów.`);
       }
-      const allowed = new Set(['id', 'label', 'repository', 'ref', 'root', 'tokenEnv', 'default']);
+      const allowed = new Set(['id', 'label', 'repository', 'ref', 'root', 'tokenEnv', 'default', 'lessonMedia']);
       if (parsed.some((item) => Object.keys(item).some((key) => !allowed.has(key)))) throw new Error(`${key}: nieobsługiwane pola. Token wpisz w osobnej zmiennej, a w JSON tylko jej nazwę w tokenEnv.`);
-      if (parsed.some((item) => (item.default != null && typeof item.default !== 'boolean') || ['id', 'label', 'repository', 'ref', 'root', 'tokenEnv'].some((key) => item[key] != null && typeof item[key] !== 'string'))) {
-        throw new Error(`${key}: pola repozytorium muszą być tekstem, a default wartością true lub false.`);
+      if (parsed.some((item) => (item.default != null && typeof item.default !== 'boolean') || (item.lessonMedia !== undefined && typeof item.lessonMedia !== 'boolean') || ['id', 'label', 'repository', 'ref', 'root', 'tokenEnv'].some((key) => item[key] != null && typeof item[key] !== 'string'))) {
+        throw new Error(`${key}: pola repozytorium muszą być tekstem, a default i lessonMedia wartością true lub false.`);
       }
       return parsed.map((item, index) => ({ ...item, ref: item.ref || 'main', root: item.root || '', tokenEnv: item.tokenEnv || tokenFor(provider), default: item.default === true || (!index && !parsed.some((item) => item.default === true)) }));
     }
@@ -72,12 +72,14 @@
       if (clean(item.root) && !ROOT.test(clean(item.root))) errors.push(`${label}: niepoprawny katalog materiałów (bez spacji i ..).`);
       const tokenEnv = clean(item.tokenEnv) || tokenFor(provider);
       if (!TOKEN.test(tokenEnv) || (provider === 'gitea' ? !tokenEnv.startsWith('GITEA_TOKEN') : tokenEnv.startsWith('GITEA_TOKEN'))) errors.push(`${label}: nazwa zmiennej tokenu musi odpowiadać wybranemu dostawcy.`);
+      if (item.lessonMedia !== undefined && typeof item.lessonMedia !== 'boolean') errors.push(`${label}: lessonMedia musi mieć wartość true lub false.`);
     });
     if (repositories.filter((item) => item.default === true).length !== 1) errors.push('Wybierz dokładnie jedno repozytorium domyślne.');
+    if (repositories.filter(item => item.lessonMedia === true).length > 1) errors.push('Wybierz najwyżej jedną bibliotekę obrazów lekcji.');
     return errors;
   }
   function repositoryJson(repositories, provider, pretty = false) {
-    return JSON.stringify(repositories.map((item) => ({ id: clean(item.id), label: clean(item.label), repository: clean(item.repository), ref: clean(item.ref) || 'main', root: clean(item.root), tokenEnv: clean(item.tokenEnv) || tokenFor(provider), default: item.default === true })), null, pretty ? 2 : undefined);
+    return JSON.stringify(repositories.map((item) => ({ id: clean(item.id), label: clean(item.label), repository: clean(item.repository), ref: clean(item.ref) || 'main', root: clean(item.root), tokenEnv: clean(item.tokenEnv) || tokenFor(provider), default: item.default === true, ...(item.lessonMedia === true ? { lessonMedia: true } : {}) })), null, pretty ? 2 : undefined);
   }
   function selectedEntries(entries, features = {}) {
     const values = valuesOf(entries);

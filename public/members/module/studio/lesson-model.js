@@ -12,7 +12,7 @@
   const SAFE_BOARD_PATH = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.json$/i;
   const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)(?!.*\.\.)[a-z0-9][a-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
   const SAFE_QUESTION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$/;
-  const MAX_AI_AUTHOR_CONTEXT_CHARS = 6000;
+  const MAX_AI_AUTHOR_CONTEXT_CHARS = 16000;
   const MAX_OPEN_QUESTION_CHARS = 8000;
   const MAX_STUDENT_ANSWER_CHARS = 6000;
   const MAX_ANSWER_KEY_CHARS = 10000;
@@ -515,7 +515,10 @@
       const point = Number(source.promptPoint ?? source.point);
       const authorContext = normalizeNewlines(
         source.authorContext ?? source.contextNotes ?? source.context ?? ''
-      ).trim().slice(0, MAX_AI_AUTHOR_CONTEXT_CHARS);
+      ).trim();
+      if (authorContext.length > MAX_AI_AUTHOR_CONTEXT_CHARS) {
+        throw new StudioLessonError('AI_CONTEXT_TOO_LONG', `Dodatkowy kontekst klocka AI może mieć maksymalnie ${MAX_AI_AUTHOR_CONTEXT_CHARS} znaków.`, 'block.authorContext');
+      }
       return {
         ...base,
         title: oneLine(source.title) || 'Masz pytanie do tego slajdu?',
@@ -697,7 +700,9 @@
       throw new StudioLessonError('UNKNOWN_TASK', `Nieznany typ pytania: ${type}.`, 'task.type');
     }
     const multiline = (value) => normalizeNewlines(value).trim();
-    const options = (Array.isArray(source.options) ? source.options : []).map(multiline).filter(Boolean);
+    // Keep unfinished rows in the authoring draft. Validation, rather than silently
+    // dropping an empty row, prevents publishing an incomplete answer list.
+    const options = (Array.isArray(source.options) ? source.options : []).map(multiline);
     const answers = type === 'abcd'
       ? [resolveAbcdAnswer(source, options)].filter(Boolean)
       : (Array.isArray(source.answers) ? source.answers : [source.answer])
@@ -890,8 +895,8 @@
     if ((task.type === 'choice' || task.type === 'gaps') && task.options.length < 2) {
       errors.push({ code: 'MISSING_OPTIONS', path: `${path}.options`, message: 'Pytanie wyboru wymaga co najmniej dwóch odpowiedzi.' });
     }
-    if (task.options.some((option) => option.includes('|'))) {
-      errors.push({ code: 'INVALID_OPTION', path: `${path}.options`, message: 'Odpowiedź nie może zawierać znaku |.' });
+    if (task.options.some((option) => !option.trim() || option.includes('|'))) {
+      errors.push({ code: 'INVALID_OPTION', path: `${path}.options`, message: 'Uzupełnij każdą odpowiedź. Odpowiedź nie może zawierać znaku |.' });
     }
     if ((task.type === 'choice' || task.type === 'abcd' || task.type === 'gaps')) {
       const expectedAnswers = task.type === 'abcd'
@@ -1506,11 +1511,7 @@
 
   function serializeQuestion(value) {
     const question = protectStructuralLines(value);
-    const needsBoundary = /\n\s*\n/.test(question)
-      || /^(?:#{1,3}\s+|\s*```|\s*>\s?|\s*!\[|\s*[-*+]\s+|\s*\d+[.)]\s+)/m.test(question);
-    return needsBoundary
-      ? `:::question\n${question}\n:::`
-      : question;
+    return `:::question\n${question}\n:::`;
   }
 
   function serializeLesson(input) {
@@ -2426,6 +2427,7 @@
     safeMathExpression,
     serializeBlock,
     serializeLesson,
+    serializeQuestion,
     serializeTask,
     validateFilename,
     validateLesson

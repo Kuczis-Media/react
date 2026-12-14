@@ -50,5 +50,6 @@
     return `https://raw.githubusercontent.com/${checked.repository}/${encodeURIComponent(checked.ref)}/${checked.path.split('/').map(encodeURIComponent).join('/')}`;
   }
   const ROUTE_URL = '/.netlify/functions/landing?source=route';
-  return Object.freeze({ DEFAULT_TARGET, ROUTE_PATH, ROUTE_URL, target, externalUrl, normalize, rawUrl });
+  const BOOTSTRAP_URL = '/.netlify/functions/landing?source=bootstrap';
+  return Object.freeze({ DEFAULT_TARGET, ROUTE_PATH, ROUTE_URL, BOOTSTRAP_URL, target, externalUrl, normalize, rawUrl });
 });

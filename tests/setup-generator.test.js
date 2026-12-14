@@ -53,6 +53,24 @@ test('repository validation catches collisions, incompatible token names, unsafe
   assert.ok(errors.some((message) => /dostawcy/.test(message)));
 });
 
+test('lesson image assignment survives ENV import and export and rejects multiple or nonboolean assignments', () => {
+  for (const provider of ['github', 'gitea']) {
+    const { entries, repos, set } = configured(provider); repos[1].lessonMedia = true;
+    set(setupModel.repositoriesKey(provider), setupModel.repositoryJson(repos, provider));
+    const imported = setupModel.readRepositories(entries, provider);
+    assert.equal(imported[1].lessonMedia, true); assert.equal(imported[1].root, 'materialy/chemia');
+    assert.deepEqual(setupModel.validateRepositories(imported, provider), []);
+    const exported = dotenv.parse(envModel.serializeEnv(setupModel.selectedEntries(entries)));
+    assert.equal(repositoryConfigs(exported)[1].lessonMedia, true); assert.equal(repositoryConfigs(exported)[0].lessonMedia, undefined);
+    imported[0].lessonMedia = true;
+    assert.ok(setupModel.validateRepositories(imported, provider).some(message => /najwyżej jedną bibliotekę obrazów lekcji/.test(message)));
+    for (const value of ['true', 1, null]) {
+      set(setupModel.repositoriesKey(provider), JSON.stringify([{ ...repos[0], lessonMedia: value }]));
+      assert.throws(() => setupModel.readRepositories(entries, provider), /lessonMedia/);
+    }
+  }
+});
+
 test('repository import preserves a missing default, custom token variables and legacy GitHub aliases', () => {
   const entries = envModel.mergeEntries(envModel.defaultEntries(), envModel.parseEnv('GITHUB_OWNER=school\nGITHUB_REPO=biology\nGITHUB_BRANCH=2026\nGITHUB_TOKEN=fixture-legacy\n').entries);
   assert.equal(setupModel.valuesOf(entries).GIT_PROVIDER, 'github');
@@ -149,6 +167,20 @@ test('invalid repository drafts block stale downloads and keep editable values',
   assert.equal(h.d.getElementById('env-download').disabled, true); assert.equal(h.d.getElementById('env-output').value, '');
   assert.equal(h.d.querySelector('[data-repository-field="repository"]').value, 'invalid repo');
   assert.equal(h.d.getElementById('setup-download-json').disabled, true);
+});
+
+test('guided repository UI explicitly selects one lesson image library independently of the default', async t => {
+  const h = await harness(t); h.click('[data-setup-provider="github"]');
+  h.input('[data-repository-field="repository"]', 'school/biology'); h.click('#setup-add-repository');
+  h.input('[data-repository-index="1"] [data-repository-field="repository"]', 'school/chemistry');
+  h.click('[data-repository-lesson-media="1"]');
+  let catalog = JSON.parse(h.d.getElementById('setup-repositories-preview').textContent);
+  assert.equal(catalog[0].default, true); assert.equal(catalog[1].lessonMedia, true); assert.equal(catalog[0].lessonMedia, undefined);
+  h.click('[data-repository-lesson-media="0"]');
+  assert.equal(h.d.querySelector('[data-repository-lesson-media="1"]').checked, false);
+  catalog = JSON.parse(h.d.getElementById('setup-repositories-preview').textContent); assert.equal(catalog[0].lessonMedia, true); assert.equal(catalog[1].lessonMedia, undefined);
+  h.click('[data-repository-lesson-media="0"]');
+  catalog = JSON.parse(h.d.getElementById('setup-repositories-preview').textContent); assert.ok(catalog.every(repo => !repo.lessonMedia));
 });
 
 test('import replaces generated catalogs with legacy repository values and switches provider in both directions', async (t) => {

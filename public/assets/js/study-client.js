@@ -6,6 +6,7 @@
     const ownerId = root.ChemAuth?.getUser?.()?.id;
     const query = { view: 'study', repo: repositoryId, deck: deckId };
     let records = Object.create(null), resetVersions = Object.create(null), queue = [], inFlight = null, timer = null, generation = '', enabled = true, error = '', stopped = false, clockOffset = 0;
+    let schedule = root.ChemStudyScheduler.normalizeSettings();
     const listeners = new Set();
     const announce = () => listeners.forEach((fn) => fn({ pending: queue.length, error, enabled }));
     const client = {
@@ -13,11 +14,13 @@
         const result = await api().studyRequest('GET', null, { ...query, ...(inspect ? { inspect: '1' } : {}) });
         if (stopped) throw new Error('Sesja konta się zmieniła. Odśwież stronę.');
         records = Object.assign(Object.create(null), result.records); resetVersions = Object.assign(Object.create(null), result.resetVersions); generation = result.generation; enabled = result.enabled;
+        schedule = root.ChemStudyScheduler.normalizeSettings(result.studySchedule);
         if (Number.isFinite(Date.parse(result.serverNow))) clockOffset = Date.parse(result.serverNow) - Date.now();
         if (result.repositoryId) query.repo = result.repositoryId;
         return client;
       },
       get records() { return records; },
+      get schedule() { return { ...schedule }; },
       now: () => Date.now() + clockOffset,
       get enabled() { return enabled; },
       get canReset() { return enabled && Boolean(generation) && !stopped; },
@@ -26,7 +29,7 @@
         if (stopped) throw new Error('Sesja konta się zmieniła. Odśwież stronę.');
         if (queue.length >= 200) throw new Error('Zapisz oczekujące oceny przed dalszą nauką.');
         const effectiveGrade = correct === false ? 1 : grade;
-        const next = root.ChemStudyScheduler.review(records[card.studyKey], effectiveGrade, client.now(), answer, correct);
+        const next = root.ChemStudyScheduler.review(records[card.studyKey], effectiveGrade, client.now(), answer, correct, { schedule });
         records[card.studyKey] = next;
         if (enabled) {
           queue.push({ eventId: root.crypto.randomUUID(), cardId: card.studyKey, resetVersion: resetVersions[card.studyKey] || 0, grade: effectiveGrade, answer: answer ?? null });
@@ -56,6 +59,7 @@
         inFlight = api().studyRequest('POST', { generation, reviews: batch }, query, keepalive).then((result) => {
           if (stopped) return;
           if (!result.saved) throw new Error('Zapisywanie powtórek jest wyłączone.');
+          if (result.studySchedule) schedule = root.ChemStudyScheduler.normalizeSettings(result.studySchedule);
           queue.splice(0, batch.length);
           for (const [id, value] of Object.entries(result.records || {})) if (!queue.some((event) => event.cardId === id)) {
             if (value == null) delete records[id]; else records[id] = value;

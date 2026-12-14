@@ -8,26 +8,21 @@
   let ownerId, sequence = 0, active = null, data = null, cursor = null, page = 0, filter = 'all', query = '', busy = false, moreBusy = false, searchTimer, lastSelected = '';
   const PAGE_SIZE = 25, POOL_PAGE_SIZE = 12;
   let poolPage = 0, catalogSequence = 0, catalogFailed = false;
+  let poolRequest = null;
+  const normalizeSearch = rich.normalizeSearch;
   const status = (text) => { $('flashcards-sync-status').textContent = text || ''; };
   const key = (repo, id) => `${repo}:${id}`;
   const valid = (repo, id) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(repo) && /^[a-z0-9][a-z0-9-]{0,79}$/.test(id);
   const owned = () => ownerId && ownerId === root.ChemAuth.getUser()?.id;
-  function cardText(c) {
-    return [c.type === 'flashcard' ? c.front.text : c.prompt, c.back?.text, ...(c.acceptedAnswers || []),
-      ...(c.options || []).map((o) => o.text), ...(c.occlusion?.masks || []).filter((m) => c.activeMaskIds?.includes(m.maskId)).map((m) => `${m.name} ${m.answer}`)].filter(Boolean).join(' ');
-  }
   function matches(c) {
     const r = data.client.records[c.studyKey];
+    if (filter === 'ai' && c.aiHelpEnabled !== true) return false;
     if (filter === 'learned' && !(r?.interval >= 3 && r.lastGrade >= 3)) return false;
     if (filter === 'learning' && !(r?.attempts && (r.interval < 3 || r.lastGrade === 1))) return false;
     if (['new', 'hard', 'due'].includes(filter) && !scheduler.matches(r, filter, data.client.now())) return false;
-    return !query || cardText(c).toLocaleLowerCase('pl').includes(query);
+    return rich.cardMatches(c, query, $('card-search-scope').value);
   }
-  function caption(c) {
-    const text = c.type === 'flashcard' ? c.front.text : c.prompt;
-    const masks = (c.occlusion?.masks || []).filter((m) => c.activeMaskIds?.includes(m.maskId));
-    return ((text || 'Fiszka z obrazem').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ')) + (masks.length ? ` · ${masks.map((m) => m.name || `Maska ${c.occlusion.masks.indexOf(m) + 1}`).join(', ')}` : '');
-  }
+  const caption = rich.caption;
   function studyLink(pool, extra = {}) {
     return `/members/module/quiz/?${new URLSearchParams({ repo: pool.repositoryId, quiz: pool.deckId, study: 'all', order: $('btn-study-order-toggle').dataset.order || 'sequential', ...($('session-card-limit').value ? { limit: $('session-card-limit').value } : {}), ...(root.ChemModuleReturn?.url ? { lesson_return: root.ChemModuleReturn.url } : {}), ...extra })}`;
   }
@@ -37,8 +32,13 @@
     const k = key(repo, id); pools.set(k, { ...pools.get(k), ...pool, repositoryId: repo, deckId: id, key: k });
   }
   function filteredPools() {
-    const search = $('pool-search-input').value.trim().toLocaleLowerCase('pl');
-    return [...pools.values()].filter((pool) => !search || `${pool.title} ${pool.deckId} ${pool.repositoryLabel || ''}`.toLocaleLowerCase('pl').includes(search));
+    const search = normalizeSearch($('pool-search-input').value.trim());
+    return [...pools.values()].filter((pool) => !search || normalizeSearch(`${pool.title} ${pool.deckId} ${pool.repositoryLabel || ''}`).includes(search));
+  }
+  function setLibraryOpen(open, focus = false) {
+    $('flashcards-workspace').classList.toggle('is-library-open', open);
+    $('toggle-pools').setAttribute('aria-expanded', String(open));
+    if (focus) $('active-pool-title').focus({ preventScroll: true });
   }
   function renderPools() {
     const filtered = filteredPools();
@@ -81,20 +81,38 @@
     } finally { if (current === catalogSequence && owned()) { moreBusy = false; renderPools(); } }
   }
   function clearCards() { $('cards-container').querySelectorAll('.flashcards-detail-body').forEach(body => body.dispose?.()); root.MathJax?.typesetClear?.([$('cards-container')]); $('cards-container').replaceChildren(); }
+  async function loadPoolDefinition(pool, current) {
+    poolRequest?.abort();
+    const controller = new root.AbortController(); poolRequest = controller;
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = root.setTimeout(() => { reject(new Error('Pobieranie puli trwa zbyt długo. Spróbuj ponownie.')); controller.abort(); }, 30_000);
+      controller.signal.addEventListener('abort', () => reject(new Error('Pobieranie anulowano.')), { once: true });
+    });
+    try {
+      return await Promise.race([deadline, (async () => {
+        const token = await root.ChemAuth.getAccessToken();
+        if (controller.signal.aborted || current !== sequence || !owned()) throw new Error('Pobieranie anulowano.');
+        const response = await root.fetch(`/.netlify/functions/quiz?${new URLSearchParams({ repo: pool.repositoryId, quiz: pool.deckId })}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal, headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error === 'SEQUENCE_LOCKED' ? 'Ta pula wymaga ukończenia wcześniejszych materiałów.' : 'Pula jest niedostępna lub została wyłączona.');
+        return payload;
+      })()]);
+    } finally { root.clearTimeout(timer); if (poolRequest === controller) poolRequest = null; }
+  }
   async function openPool(pool) {
     if (busy || !owned()) return;
     if (data?.client.pending) { status('Najpierw ponów zapis oczekujących zmian.'); return; }
     const current = ++sequence;
+    resetFilters();
     data?.client.dispose(); data?.images.clear(); data = null; active = pool;
     selected.clear(); lastSelected = ''; page = 0; clearCards(); controls(); renderPools();
+    $('cards-result-count').textContent = ''; $('cards-container').setAttribute('aria-busy', 'true');
     $('active-pool-title').textContent = pool.title || pool.deckId; $('active-pool-desc').textContent = 'Wczytywanie puli…';
     $('pool-stats-strip').replaceChildren(); $('btn-study-pool').href = studyLink(pool);
     let client;
     try {
-      const token = await root.ChemAuth.getAccessToken();
-      const response = await root.fetch(`/.netlify/functions/quiz?${new URLSearchParams({ repo: pool.repositoryId, quiz: pool.deckId })}`, { credentials: 'same-origin', cache: 'no-store', headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
-      const payload = await response.json();
-      if (!response.ok) throw new Error(payload.error === 'SEQUENCE_LOCKED' ? 'Ta pula wymaga ukończenia wcześniejszych materiałów.' : 'Pula jest niedostępna lub została wyłączona.');
+      const payload = await loadPoolDefinition(pool, current);
       const quiz = payload.quiz;
       if (quiz?.mode !== 'deck') throw new Error('Ten materiał jest zwykłym quizem. Otwórz go w module Quiz.');
       if (current !== sequence || !owned()) return;
@@ -109,15 +127,17 @@
         scope: reference.startsWith('assets/shared/') ? 'shared' : 'local', materialKind: reference.startsWith('assets/shared/') ? '' : 'quiz', materialId: reference.startsWith('assets/shared/') ? '' : pool.deckId, ...(variant ? { variant } : {}) });
       const images = rich.imageCache(readImage, (ref, repo) => readImage(ref, repo, 'thumbnail'));
       data = { quiz, cards: scheduler.cards(quiz.questions), client, images, askAi: rich.aiClient({ repositoryId: pool.repositoryId, quizId: pool.deckId }) };
-      client.onStatus((s) => { if (current !== sequence) return; status(s.error || (s.pending ? `Oczekuje na zapis: ${s.pending}.` : !s.enabled ? 'Zapisywanie postępu jest wyłączone.' : '')); $('retry-save').hidden = !s.pending; });
-      $('active-pool-title').textContent = quiz.metadata.title; $('active-pool-desc').textContent = quiz.metadata.description || 'Rozwiń kartę, aby zobaczyć treść. Shift + klik zaznacza zakres. Przeglądanie nie rozpoczyna nauki.';
+      client.onStatus((s) => { if (current !== sequence) return; status(s.error || (s.pending ? `Oczekuje na zapis: ${s.pending}.` : !s.enabled ? 'Zapisywanie postępu jest wyłączone.' : '')); $('retry-save').hidden = !s.pending; controls(); });
+      $('filter-pills').querySelector('[data-filter="ai"]').hidden = !data.cards.some(c => c.aiHelpEnabled);
+      $('active-pool-title').textContent = quiz.metadata.title; $('active-pool-desc').textContent = quiz.metadata.description || 'Rozwiń kartę, by zajrzeć do środka. Shift + klik zaznacza zakres.';
       const url = new URL(root.location.href); url.searchParams.set('repo', pool.repositoryId); url.searchParams.set('quiz', pool.deckId); root.history.replaceState(null, '', url);
       $('btn-study-pool').href = studyLink(pool); renderCards();
+      setLibraryOpen(false, root.matchMedia?.('(max-width: 700px)').matches);
     } catch (error) {
       if (current !== sequence || !owned()) return;
       client?.dispose(); $('active-pool-desc').textContent = error.message;
       $('cards-container').append(button('Spróbuj ponownie', () => void openPool(pool)));
-    }
+    } finally { if (current === sequence) $('cards-container').setAttribute('aria-busy', 'false'); }
   }
   function controls() {
     const ready = Boolean(data) && !busy && owned(), pending = data?.client.pending > 0;
@@ -131,6 +151,21 @@
     $('btn-study-pool').setAttribute('aria-disabled', String(!ready || pending));
     $('btn-study-order-toggle').disabled = !ready || pending;
     $('session-card-limit').disabled = $('session-limit-reset').disabled = !ready;
+    $('bulk-bar').classList.toggle('has-selection', selected.size > 0);
+    $('session-options-summary').textContent = `${$('btn-study-order-toggle').dataset.order === 'shuffle' ? 'Losowo' : 'Po kolei'} · ${$('session-card-limit').value ? `do ${$('session-card-limit').value} kart` : 'wszystkie karty'}`;
+  }
+  function syncSelection() {
+    for (const row of $('cards-container').querySelectorAll('.flashcards-card-row')) row.querySelector('input').checked = selected.has(row.dataset.cardId);
+    const filtered = data?.cards.filter(matches) || [];
+    $('btn-select-all').textContent = filtered.length && filtered.every(c => selected.has(c.studyKey)) ? 'Odznacz pasujące' : `Zaznacz pasujące (${filtered.length})`;
+    controls();
+  }
+  function refreshSessionLinks() {
+    if (active) {
+      $('btn-study-pool').href = studyLink(active);
+      for (const row of $('cards-container').querySelectorAll('.flashcards-card-row')) row.querySelector('.flashcards-row-actions a').href = studyLink(active, { cards: row.dataset.cardId });
+    }
+    controls();
   }
   function badge(c) {
     const r = data.client.records[c.studyKey];
@@ -140,34 +175,58 @@
     if (scheduler.matches(r, 'due', data.client.now())) return ['Do powtórki', 'due'];
     return r.interval >= 3 ? ['Zapamiętana', 'learned'] : ['W nauce', 'learning'];
   }
-  function detail(c) {
-    if (c.type === 'image_occlusion') return root.ChemQuizOcclusion.card(c, data.images.get);
-    const host = node('div', null, 'flashcards-detail-body');
-    if (c.type === 'flashcard') host.append(node('h4', 'Przód'), rich.face(c.front, data.images.get), node('h4', 'Tył'), rich.face(c.back, data.images.get));
-    else {
-      host.append(rich.text(c.prompt, data.images.get));
-      if (c.image?.ref) host.append(rich.image(c.image, data.images.get));
-      for (const o of c.options || []) {
-        const item = node('div', null, o.correct ? 'flashcards-correct-option' : '');
-        item.append(node('span', o.correct ? '✓ Poprawna: ' : ''), rich.text(o.text, data.images.get));
-        if (o.image?.ref) item.append(rich.image(o.image, data.images.get)); host.append(item);
-      }
-      for (const answer of c.acceptedAnswers || []) host.append(rich.text(answer, data.images.get));
+  const detail = c => rich.cardDetail(c, data.images.get, data.askAi);
+  const collator = new Intl.Collator('pl', { numeric: true, sensitivity: 'base' });
+  function resetFilters() {
+    root.clearTimeout(searchTimer);
+    page = 0; query = ''; filter = 'all'; lastSelected = '';
+    $('card-search-scope').value = 'all';
+    $('card-sort').value = 'original'; $('card-search-input').value = '';
+    for (const pill of $('filter-pills').children) {
+      pill.classList.toggle('is-active', pill.dataset.filter === 'all');
+      pill.setAttribute('aria-pressed', String(pill.dataset.filter === 'all'));
     }
-    if (c.explanation) host.append(node('h4', 'Wyjaśnienie'), rich.text(c.explanation, data.images.get));
-    if (c.type === 'flashcard' && c.aiHelpEnabled === true) {
-      const help = rich.aiHelp(c, data.images.get, { askAi: data.askAi }); host.append(help); host.dispose = () => help.dispose?.();
-    }
-    return host;
+    $('card-clear-filters').hidden = true;
+  }
+  function orderedCards() {
+    const cards = data.cards.filter(matches), order = $('card-sort').value;
+    if (order === 'original') return cards;
+    const value = card => {
+      const record = data.client.records[card.studyKey];
+      if (order === 'title') return caption(card);
+      if (order === 'attempts') return -(record?.attempts || 0);
+      const time = Date.parse(record?.dueAt);
+      return Number.isFinite(time) ? time : Infinity;
+    };
+    return cards.map(card => ({ card, key: value(card) }))
+      .sort((a, b) => order === 'title' ? collator.compare(a.key, b.key) : a.key - b.key)
+      .map(item => item.card);
   }
   function renderCards() {
     if (!data || !owned()) return;
+    const owner = data;
+    const filtered = orderedCards();
+    page = Math.min(page, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1));
+    const visible = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+    // Keep open previews, in-flight images and AI conversations on cards that stay visible.
+    const retained = new Map();
+    const ids = new Set(visible.map(card => card.studyKey));
+    for (const row of $('cards-container').querySelectorAll('.flashcards-card-row')) {
+      const body = row.querySelector('details[open] > .flashcards-detail-body');
+      if (body && ids.has(row.dataset.cardId)) {
+        retained.set(row.dataset.cardId, body);
+        body.remove();
+      }
+    }
     clearCards();
     const totals = scheduler.stats(data.cards, data.client.records, data.client.now());
-    $('pool-stats-strip').replaceChildren(...[['Razem', totals.total], ['Nowe', totals.new], ['Do powtórki', totals.due], ['Trudne', totals.hard], ['Poprawne', `${totals.correct}/${totals.attempts}`]].map(([label, value]) => node('span', `${label}: ${value}`, 'flashcards-stat-badge')));
-    const filtered = data.cards.filter(matches); page = Math.min(page, Math.max(0, Math.ceil(filtered.length / PAGE_SIZE) - 1));
+    $('pool-stats-strip').replaceChildren(...[['Wszystkie karty', totals.total], ['Do powtórki', totals.due], ['Nowe', totals.new], ['Trudne', totals.hard], ['Poprawne próby', `${totals.correct}/${totals.attempts}`]].map(([label, value]) => {
+      const metric = node('span', null, 'flashcards-stat'); metric.append(node('strong', value), node('small', label)); return metric;
+    }));
+    $('card-clear-filters').hidden = !query && filter === 'all' && $('card-search-scope').value === 'all' && $('card-sort').value === 'original';
+    $('cards-result-count').textContent = filtered.length ? `${page * PAGE_SIZE + 1}–${Math.min((page + 1) * PAGE_SIZE, filtered.length)} z ${filtered.length}` : 'Brak wyników';
     $('btn-select-all').textContent = filtered.length && filtered.every((c) => selected.has(c.studyKey)) ? 'Odznacz pasujące' : `Zaznacz pasujące (${filtered.length})`;
-    for (const c of filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)) {
+    for (const c of visible) {
       const row = node('article', null, 'flashcards-card-row'); row.dataset.cardId = c.studyKey;
       const check = node('input'); check.type = 'checkbox'; check.checked = selected.has(c.studyKey); check.disabled = busy;
       check.setAttribute('aria-label', `Zaznacz: ${caption(c)}`);
@@ -175,12 +234,17 @@
         const from = filtered.findIndex((q) => q.studyKey === lastSelected), to = filtered.indexOf(c);
         const targets = event.shiftKey && from >= 0 ? filtered.slice(Math.min(from, to), Math.max(from, to) + 1) : [c];
         targets.forEach((q) => check.checked ? selected.add(q.studyKey) : selected.delete(q.studyKey)); lastSelected = c.studyKey;
-        for (const r of $('cards-container').querySelectorAll('.flashcards-card-row')) r.querySelector('input').checked = selected.has(r.dataset.cardId);
-        controls();
+        syncSelection();
       });
       const details = node('details'), summary = node('summary'); const [label, cls] = badge(c);
       summary.append(node('span', caption(c), 'flashcards-row-title'), node('span', label, `flashcards-stat-badge flashcards-badge-${cls}`)); details.append(summary);
+      if (c.aiHelpEnabled === true) summary.querySelector('.flashcards-row-title').append(node('small', 'AI', 'flashcards-ai-label'));
+      if (retained.has(c.studyKey)) {
+        details.open = true;
+        details.append(retained.get(c.studyKey));
+      }
       details.addEventListener('toggle', () => {
+        if (!details.isConnected || data !== owner || !owned()) return;
         if (details.open && details.children.length === 1) details.append(detail(c));
         else if (!details.open && details.children.length > 1) { details.lastElementChild.dispose?.(); root.MathJax?.typesetClear?.([details]); details.lastElementChild.remove(); }
       });
@@ -218,10 +282,10 @@
   $('retry-save').addEventListener('click', async () => { if (busy || !data || !owned()) return; busy = true; controls(); try { await data.client.flush(); } catch (_) {} finally { busy = false; renderCards(); } });
   $('btn-select-all').addEventListener('click', () => {
     if (!data) return; const filtered = data.cards.filter(matches), all = filtered.every((c) => selected.has(c.studyKey));
-    filtered.forEach((c) => all ? selected.delete(c.studyKey) : selected.add(c.studyKey)); renderCards();
+    filtered.forEach((c) => all ? selected.delete(c.studyKey) : selected.add(c.studyKey)); syncSelection();
   });
-  $('btn-select-page').addEventListener('click', () => { if (data) { data.cards.filter(matches).slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).forEach((c) => selected.add(c.studyKey)); renderCards(); } });
-  $('btn-clear-selection').addEventListener('click', () => { selected.clear(); lastSelected = ''; renderCards(); });
+  $('btn-select-page').addEventListener('click', () => { if (data) { orderedCards().slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).forEach((c) => selected.add(c.studyKey)); syncSelection(); } });
+  $('btn-clear-selection').addEventListener('click', () => { selected.clear(); lastSelected = ''; syncSelection(); });
   $('btn-study-selected').addEventListener('click', () => {
     if (!selected.size || !owned() || busy || data.client.pending) return;
     try {
@@ -231,23 +295,43 @@
     } catch (_) { status('Nie można zapisać wyboru kart w przeglądarce. Włącz pamięć sesji i spróbuj ponownie.'); }
   });
   $('btn-study-pool').addEventListener('click', (event) => { if (!data || busy || data.client.pending) event.preventDefault(); });
-  $('btn-study-order-toggle').addEventListener('click', () => { const b = $('btn-study-order-toggle'); b.dataset.order = b.dataset.order === 'shuffle' ? 'sequential' : 'shuffle'; b.textContent = b.dataset.order === 'shuffle' ? 'Losowo' : 'Po kolei'; b.setAttribute('aria-pressed', String(b.dataset.order === 'shuffle')); if (active) $('btn-study-pool').href = studyLink(active); });
+  $('btn-study-order-toggle').addEventListener('click', () => { const b = $('btn-study-order-toggle'); b.dataset.order = b.dataset.order === 'shuffle' ? 'sequential' : 'shuffle'; b.textContent = b.dataset.order === 'shuffle' ? 'Losowo' : 'Po kolei'; b.setAttribute('aria-pressed', String(b.dataset.order === 'shuffle')); refreshSessionLinks(); });
   $('session-card-limit').addEventListener('change', () => {
     const input = $('session-card-limit');
     if (input.value && (!Number.isInteger(Number(input.value)) || Number(input.value) < 1 || Number(input.value) > 10000)) { input.value = ''; status('Wpisz liczbę od 1 do 10 000; puste pole oznacza brak limitu.'); }
-    if (active) $('btn-study-pool').href = studyLink(active); renderCards();
+    refreshSessionLinks();
   });
-  $('session-limit-reset').addEventListener('click', () => { $('session-card-limit').value = ''; if (active) $('btn-study-pool').href = studyLink(active); renderCards(); });
+  $('session-limit-reset').addEventListener('click', () => { $('session-card-limit').value = ''; refreshSessionLinks(); });
+  $('toggle-pools').addEventListener('click', () => setLibraryOpen(!$('flashcards-workspace').classList.contains('is-library-open')));
   $('pool-search-input').addEventListener('input', () => { poolPage = 0; renderPools(); });
   $('pool-repository').addEventListener('change', () => void loadMore(true));
   $('pools-previous').addEventListener('click', () => { if (!moreBusy && poolPage > 0) { poolPage--; renderPools(); } });
-  $('card-search-input').addEventListener('input', () => { root.clearTimeout(searchTimer); searchTimer = root.setTimeout(() => { query = $('card-search-input').value.trim().toLocaleLowerCase('pl'); page = 0; renderCards(); }, 150); });
+  $('card-sort').addEventListener('change', () => { page = 0; lastSelected = ''; renderCards(); });
+  $('card-clear-filters').addEventListener('click', () => { resetFilters(); renderCards(); $('card-search-input').focus(); });
+  function searchCards() {
+    root.clearTimeout(searchTimer);
+    query = normalizeSearch($('card-search-input').value);
+    page = 0;
+    renderCards();
+  }
+  $('card-search-scope').addEventListener('change', searchCards);
+  $('card-search-input').addEventListener('input', () => {
+    root.clearTimeout(searchTimer);
+    searchTimer = root.setTimeout(searchCards, 150);
+  });
+  $('card-search-input').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' || event.isComposing || !data) return;
+    event.preventDefault();
+    searchCards();
+    const first = $('cards-container').querySelector('.flashcards-card-row details');
+    if (first) { first.open = true; first.querySelector('summary').focus(); }
+  });
   $('filter-pills').addEventListener('click', (event) => { const pill = event.target.closest('[data-filter]'); if (!pill) return; filter = pill.dataset.filter; page = 0; for (const b of $('filter-pills').children) { b.classList.toggle('is-active', b === pill); b.setAttribute('aria-pressed', String(b === pill)); } renderCards(); });
   $('pools-more').addEventListener('click', () => void loadMore());
   $('theme-toggle').addEventListener('click', () => { const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'; document.documentElement.dataset.theme = next; try { root.localStorage.setItem('chem.theme', next); } catch (_) {} });
   root.addEventListener('chem-auth-user-changed', (event) => {
     if (!ownerId || (event.detail?.authenticated === true && owned())) return;
-    sequence++; catalogSequence++; data?.client.stop(); data?.images.clear(); data = null; pools.clear(); selected.clear(); clearCards(); $('pools-list').replaceChildren();
+    sequence++; catalogSequence++; poolRequest?.abort(); data?.client.stop(); data?.images.clear(); data = null; pools.clear(); selected.clear(); clearCards(); $('pools-list').replaceChildren();
     $('flashcards-workspace').hidden = true; $('flashcards-error').hidden = false; $('flashcards-error-message').textContent = 'Sesja konta się zmieniła. Zaloguj się i odśwież stronę.';
   });
   async function init() {
@@ -259,7 +343,7 @@
     if (requested) addPool({ repositoryId: repo, deckId: requested, title: pools.get(key(repo, requested))?.title || requested });
     $('flashcards-loading').hidden = true; $('flashcards-error').hidden = true; $('flashcards-workspace').hidden = false; renderPools(); controls();
     const first = pools.get(key(repo, requested)) || pools.values().next().value;
-    if (first) await openPool(first); else { $('active-pool-title').textContent = 'Wybierz pulę do nauki'; $('active-pool-desc').textContent = 'Wybierz bibliotekę lub wczytaj kolejną stronę pul. Dostępne są opublikowane, aktywne pule z Twoich kursów.'; }
+    if (first) await openPool(first); else { setLibraryOpen(true); $('active-pool-title').textContent = 'Wybierz pulę do nauki'; $('active-pool-desc').textContent = 'Wybierz bibliotekę lub wczytaj kolejną stronę pul. Dostępne są opublikowane, aktywne pule z Twoich kursów.'; }
   }
   init().catch((error) => { $('flashcards-loading').hidden = true; $('flashcards-workspace').hidden = true; $('flashcards-error').hidden = false; $('flashcards-error-message').textContent = error.message; });
 })(window);

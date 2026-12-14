@@ -14,6 +14,7 @@
   <script src="/members/module/theme.js"></script>
   <link rel="stylesheet" href="/members/module/theme.css">
   <link rel="stylesheet" href="/assets/css/assessment-text.css">
+  <link rel="stylesheet" href="/assets/css/quiz-flashcards.css">
   <link rel="stylesheet" href="style.css">
   <script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>
   <script src="/assets/js/auth.js"></script>
@@ -21,9 +22,11 @@
   <script src="/assets/js/content-library.js"></script>
   <script src="/assets/js/progressive-image.js"></script>
   <script src="/assets/js/assessment-text.js"></script>
+  <script src="/assets/js/study-search.js"></script>
   <script src="/members/module/studio/presentation-model.js"></script>
   <script src="/assets/js/presentation-layout.js"></script>
   <script src="/assets/js/presentation-preview.js"></script>
+  <script src="/assets/js/quiz-flashcards.js" defer></script>
   <script src="script.js" defer></script>
   <script defer src="/assets/js/landing-delivery-model.js"></script>
   <script defer src="/assets/js/landing-source.js"></script>
@@ -31,13 +34,14 @@
   <script defer src="/assets/js/site-brand.js"></script>
   <script defer src="/assets/js/sw-register.js"></script>
   <link rel="stylesheet" href="/assets/css/module-brand.css">
+  <link rel="stylesheet" href="/assets/css/study-search.css">
 </head>
 <body>
   <header class="presentation-player-topbar">
     <a href="/members/" data-brand-home aria-label="Wróć do panelu kursu"><span data-brand-logo-slot aria-hidden="true">N</span><strong><span data-brand-name>NextMed</span> · Prezentacja</strong></a>
     <div>
-      <a id="presentation-player-edit" href="#" class="presentation-player-edit-link" hidden title="Edytuj prezentację w Studio (tylko administrator)">✏ Edytuj w Studio</a>
-      <button id="presentation-player-presenter" type="button" class="presentation-player-presenter-link" hidden title="Otwórz tryb prelegenta w osobnym oknie (ze stoperem i notatkami)">🖥 Widok prelegenta</button>
+      <a id="presentation-player-edit" href="#" class="presentation-player-edit-link" hidden title="Edytuj prezentację w Studio (tylko administrator)">Edytuj w Studio</a>
+      <button id="presentation-player-presenter" type="button" class="presentation-player-presenter-link" hidden title="Otwórz tryb prelegenta w osobnym oknie (ze stoperem i notatkami)">Widok prelegenta</button>
       <button id="presentation-player-pdf" type="button" class="presentation-player-pdf-link" title="Eksportuj slajdy do formatu PDF (Drukuj)">PDF</button>
       <span id="presentation-player-save">Gotowe</span>
       <button id="presentation-player-theme" type="button" aria-label="Zmień motyw">◐</button>
@@ -56,9 +60,28 @@
       </div>
     </section>
     <section class="presentation-player" id="presentation-player" hidden>
-      <div class="presentation-player-heading"><div><small>Prezentacja</small><h1 id="presentation-player-title"></h1></div><button id="presentation-player-outline-toggle" type="button">Lista slajdów</button></div>
+      <div class="presentation-player-heading"><div><small>Prezentacja</small><h1 id="presentation-player-title"></h1></div><div class="presentation-heading-actions">
+          <button type="button" class="study-bookmark" id="presentation-bookmark" aria-label="Dodaj zakładkę" aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
+          </button>
+          <button id="presentation-player-outline-toggle" type="button" aria-controls="presentation-outline-panel">Szukaj slajdu</button>
+          <button id="presentation-ask" type="button" hidden aria-expanded="false" aria-controls="presentation-help">Zapytaj AI</button>
+        </div></div>
       <div class="presentation-player-layout">
-        <aside class="presentation-player-outline" id="presentation-player-outline" aria-label="Slajdy"></aside>
+        <aside class="presentation-player-outline" id="presentation-outline-panel" aria-label="Slajdy">
+          <div class="study-search" id="presentation-search">
+            <input type="search" id="presentation-slide-search" placeholder="Treść lub numer slajdu…" aria-label="Znajdź slajd po numerze, tytule lub treści" aria-keyshortcuts="/" autocomplete="off">
+            <div class="study-search-tools">
+              <button type="button" data-saved aria-pressed="false">Zakładki (0)</button>
+              <button type="button" data-reset hidden>Wyczyść</button>
+              <button type="button" data-prev title="Poprzedni wynik (Shift + Enter)" aria-label="Poprzedni wynik" hidden>↑</button>
+              <button type="button" data-next title="Następny wynik (Enter)" aria-label="Następny wynik" hidden>↓</button>
+            </div>
+            <small id="presentation-search-status" aria-live="polite"></small>
+          </div>
+
+          <div id="presentation-player-outline"></div>
+        </aside>
         <div class="presentation-player-stage-shell">
           <div class="presentation-player-stage" id="presentation-player-stage" tabindex="0">
             <canvas id="presentation-annotation-canvas" class="presentation-annotation-canvas"></canvas>
@@ -95,6 +118,11 @@
             </div>
           </footer>
         </div>
+        <aside class="presentation-help" id="presentation-help" hidden aria-labelledby="presentation-help-title">
+          <header><div><small>Pomoc AI</small><h2 id="presentation-help-title"></h2></div>
+            <button type="button" id="presentation-help-close" aria-label="Zamknij pomoc AI">×</button></header>
+          <div id="presentation-help-content"></div>
+        </aside>
       </div>
     </section>
     <section class="presentation-presenter-view" id="presentation-presenter-view" hidden>

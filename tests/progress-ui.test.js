@@ -30,13 +30,13 @@ function loadProgressApi() {
   return window.ChemProgress;
 }
 
-function progressClient({ fail = false } = {}) {
+function progressClient({ fail = false, tokenProvider, fetchResult } = {}) {
   let now = 1_700_000_000_000, nextTimer = 0;
   const timers = new Map(), requests = [], windowEvents = {}, documentEvents = {};
   const document = { hidden: false, addEventListener(name, handler) { documentEvents[name] = handler; } };
   const window = {
     location: { href: 'https://course.example/members/' },
-    ChemAuth: { ready: Promise.resolve({ authenticated: true, session: { ok: true } }), getAccessToken: async () => 'student-token' },
+    ChemAuth: { ready: Promise.resolve({ authenticated: true, session: { ok: true } }), getAccessToken: tokenProvider || (async () => 'student-token') },
     addEventListener(name, handler) { windowEvents[name] = handler; }, dispatchEvent() {},
     setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, at: now + delay }); return id; },
     clearTimeout(id) { timers.delete(id); }
@@ -46,6 +46,7 @@ function progressClient({ fail = false } = {}) {
     console: { warn() {} }, localStorage: { getItem() { return null; }, setItem() {} },
     fetch: async (url, options) => {
       requests.push({ url, options, body: JSON.parse(options.body) });
+      if (fetchResult) return fetchResult(url, options);
       return { ok: !fail, status: fail ? 503 : 200, json: async () => fail ? { error: 'OFFLINE' } : { saved: true } };
     }
   });
@@ -64,6 +65,43 @@ function progressClient({ fail = false } = {}) {
 }
 
 const lessonEvent = (question, answer) => ({ materialId: 'lesson-1', materialType: 'lesson', action: 'lesson_step', details: { lessonAnswers: { [question]: answer } } });
+const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('progress deadline includes a stalled authentication refresh and never sends its late write', async () => {
+  const gate = deferred(), client = progressClient({ tokenProvider: () => gate.promise });
+  const pending = client.api.update(lessonEvent('q1', 'answer'), { immediate: true, throwOnError: true });
+  const rejected = assert.rejects(pending, { code: 'PROGRESS_TIMEOUT' });
+  await tick(); await client.advance(12_000); await rejected;
+  assert.equal(client.requests.length, 0); assert.equal(client.timers.size, 0);
+  gate.resolve('late-token'); await tick();
+  assert.equal(client.requests.length, 0);
+  const retry = await client.api.update(lessonEvent('q1', 'answer'), { immediate: true, throwOnError: true });
+  assert.equal(retry.saved, true); assert.equal(client.requests.length, 1);
+});
+
+test('the progress deadline also bounds a response body that ignores AbortController', async () => {
+  const gate = deferred(), client = progressClient({ fetchResult: () => ({ ok: true, status: 200, json: () => gate.promise }) });
+  const pending = client.api.update(lessonEvent('q1', 'answer'), { immediate: true, throwOnError: true });
+  const rejected = assert.rejects(pending, { code: 'PROGRESS_TIMEOUT' });
+  await tick(); assert.equal(client.requests.length, 1);
+  await client.advance(12_000); await rejected;
+  assert.equal(client.requests[0].options.signal.aborted, true);
+  gate.resolve({ saved: true }); await tick();
+  assert.equal(client.timers.size, 0);
+});
+
+test('the one allowed progress auth retry shares the original deadline instead of starting another wait', async () => {
+  const gate = deferred(); let tokens = 0;
+  const client = progressClient({ tokenProvider: () => ++tokens === 1 ? Promise.resolve('expired') : gate.promise,
+    fetchResult: () => ({ ok: false, status: 401, json: async () => ({ error: 'AUTH_REQUIRED' }) }) });
+  const pending = client.api.update(lessonEvent('q1', 'answer'), { immediate: true, throwOnError: true });
+  const rejected = assert.rejects(pending, { code: 'PROGRESS_TIMEOUT' });
+  await tick(); assert.equal(tokens, 2);
+  await client.advance(12_000); await rejected;
+  gate.resolve('late-refreshed-token'); await tick();
+  assert.equal(client.requests.length, 1); assert.equal(client.timers.size, 0);
+});
 
 test('lesson background writes wait five seconds, merge answers and settle every caller with one request', async () => {
   const client = progressClient();

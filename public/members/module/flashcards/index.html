@@ -68,7 +68,8 @@
     </section>
 
     <div class="flashcards-workspace" id="flashcards-workspace" hidden>
-      <aside class="flashcards-sidebar" aria-label="Lista pul fiszek">
+      <button type="button" class="flashcards-library-toggle flashcards-action-btn" id="toggle-pools" aria-expanded="false" aria-controls="pools-sidebar">Wybierz inną pulę <span aria-hidden="true">⌄</span></button>
+      <aside class="flashcards-sidebar" id="pools-sidebar" aria-label="Lista pul fiszek">
         <div class="flashcards-sidebar-header">
           <h2>Pule fiszek</h2>
           <span class="flashcards-pools-count" id="pools-count">0 pul</span>
@@ -89,38 +90,56 @@
         <header class="flashcards-pool-hero" id="pool-hero">
           <div class="flashcards-hero-title-row">
             <div>
-              <span class="flashcards-pool-eyebrow">Zestaw fiszek</span>
-              <h1 id="active-pool-title" class="flashcards-pool-title">Wybierz pulę</h1>
+              <span class="flashcards-pool-eyebrow">Twoja biblioteka fiszek</span>
+              <h1 id="active-pool-title" class="flashcards-pool-title" tabindex="-1">Wybierz pulę</h1>
               <p id="active-pool-desc" class="flashcards-pool-desc"></p>
             </div>
             <div class="flashcards-hero-quick-actions">
-              <a id="btn-study-pool" href="#" class="flashcards-action-btn flashcards-action-primary">▶ Ucz się całej puli</a>
-              <button id="btn-study-order-toggle" type="button" class="flashcards-action-btn flashcards-action-ghost" title="Zmień kolejność kart" aria-pressed="false">Po kolei</button>
+              <a id="btn-study-pool" href="#" class="flashcards-action-btn flashcards-action-primary">Rozpocznij naukę <span aria-hidden="true">→</span></a>
             </div>
           </div>
 
           <div class="flashcards-stats-strip" id="pool-stats-strip"></div>
 
           <div class="flashcards-controls-bar">
-            <div class="flashcards-filter-pills" id="filter-pills" role="group" aria-label="Filtruj karty według statusu">
-              <button type="button" class="flashcards-filter-pill is-active" data-filter="all">Wszystkie</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="learned">Zapamiętane</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="learning">W nauce</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="new">Nowe</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="hard">Trudne</button>
-              <button type="button" class="flashcards-filter-pill" data-filter="due">Do powtórki</button>
-            </div>
             <div class="flashcards-card-search-wrap">
               <input type="search" id="card-search-input" class="flashcards-search-input" placeholder="Szukaj pytań i odpowiedzi…" aria-label="Filtruj karty w puli">
+              <select id="card-search-scope" aria-label="Gdzie szukać">
+                <option value="all">Wszędzie</option>
+                <option value="front">W pytaniach</option>
+                <option value="back">W odpowiedziach</option>
+                <option value="tags">W tagach</option>
+              </select>
+              <select id="card-sort" aria-label="Kolejność kart na liście">
+                <option value="original">Kolejność autora</option>
+                <option value="due">Najbliższa powtórka</option>
+                <option value="title">Alfabetycznie A–Z</option>
+                <option value="attempts">Najwięcej prób</option>
+              </select>
+              <button id="card-clear-filters" type="button" class="flashcards-action-btn" hidden>Wyczyść filtry</button>
+            </div>
+            <div class="flashcards-filter-pills" id="filter-pills" role="group" aria-label="Filtruj karty według statusu">
+              <button type="button" class="flashcards-filter-pill is-active" data-filter="all" aria-pressed="true">Wszystkie</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="due" aria-pressed="false">Do powtórki</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="new" aria-pressed="false">Nowe</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="learning" aria-pressed="false">W nauce</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="hard" aria-pressed="false">Trudne</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="learned" aria-pressed="false">Zapamiętane</button>
+              <button type="button" class="flashcards-filter-pill" data-filter="ai" aria-pressed="false">Z pomocą AI</button>
             </div>
           </div>
 
-          <div class="flashcards-session-limit">
+          <details class="flashcards-session-options">
+            <summary>Ustawienia sesji <span id="session-options-summary">Po kolei · wszystkie karty</span></summary>
+            <div class="flashcards-session-limit">
+            <span>Kolejność</span>
+            <button id="btn-study-order-toggle" type="button" class="flashcards-action-btn flashcards-action-ghost" title="Zmień kolejność kart" aria-pressed="false">Po kolei</button>
             <label for="session-card-limit">Limit kart w jednej sesji</label>
             <input type="number" id="session-card-limit" min="1" max="10000" step="1" inputmode="numeric" placeholder="Wszystkie">
             <button type="button" id="session-limit-reset" class="flashcards-action-btn">Bez limitu</button>
             <small>Dotyczy całej puli lub zaznaczonego zestawu; nie zmienia postępu ani terminów.</small>
-          </div>
+            </div>
+          </details>
 
           <div class="flashcards-bulk-bar" id="bulk-bar">
             <div class="flashcards-bulk-info">
@@ -130,13 +149,17 @@
               <span id="bulk-selected-label">Zaznaczono: 0 kart</span>
             </div>
             <div class="flashcards-bulk-actions">
-              <button type="button" id="btn-study-selected" class="flashcards-action-btn flashcards-action-primary mini" disabled>▶ Ucz się wybranych (0)</button>
-              <button type="button" id="btn-reset-selected" class="flashcards-action-btn flashcards-action-danger mini" disabled>↺ Resetuj zaznaczone</button>
-              <button type="button" id="btn-reset-whole-pool" class="flashcards-action-btn flashcards-action-danger mini">↺ Resetuj całą pulę</button>
+              <button type="button" id="btn-study-selected" class="flashcards-action-btn flashcards-action-primary mini" disabled>Ucz się wybranych (0)</button>
+              <details class="flashcards-reset-options"><summary>Zarządzaj postępem</summary><div>
+                <p>Reset usuwa zapisane powtórki. Przed zmianą poprosimy o potwierdzenie.</p>
+                <button type="button" id="btn-reset-selected" class="flashcards-action-btn flashcards-action-danger mini" disabled>Resetuj zaznaczone</button>
+                <button type="button" id="btn-reset-whole-pool" class="flashcards-action-btn flashcards-action-danger mini">Resetuj całą pulę</button>
+              </div></details>
             </div>
           </div>
         </header>
 
+        <div class="flashcards-list-heading"><h2>Karty w puli</h2><span id="cards-result-count" role="status" aria-live="polite"></span></div>
         <div class="flashcards-cards-container" id="cards-container" aria-live="polite"></div>
       </section>
     </div>

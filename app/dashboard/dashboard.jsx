@@ -64,7 +64,7 @@ const Card = memo(function Card({ item, sequence, parentId }) {
   }
 
   return <article className={`resource-card${locked ? ' is-sequence-locked' : ''}`} data-kind={item.resource.kind}
-    data-progress-id={item.id || ''} data-search={item.search}
+    data-progress-id={item.id || ''} data-material-type={item.type} data-search={item.search}
     data-sequence-parent={sequence ? parentId : undefined} data-sequence-index={sequence?.index}
     data-sequence-title={sequence ? item.title : undefined} data-sequence-locked={sequence ? String(Boolean(locked)) : undefined}
     title={locked ? blockedMessage : undefined}>
@@ -174,9 +174,9 @@ export function mountDashboard(container, model, adapters) {
   return {
     sections: compiled.sections.map((node) => ({ id: node.anchor, title: node.title, cardCount: node.total })),
     total: compiled.total,
-    search(query, immediate = false) {
+    search(query, immediate = false, type = 'all') {
       clearTimeout(timer);
-      const apply = () => { if (!destroyed) { view = filterDashboard(compiled, query); render(immediate); } };
+      const apply = () => { if (!destroyed) { view = filterDashboard(compiled, query, type); render(immediate); } };
       // Clearing must be synchronous for sidebar/hash navigation. Typing is
       // coalesced and queries run on the complete index, not the mounted DOM.
       if (immediate || !query.trim()) apply(); else timer = setTimeout(apply, 120);

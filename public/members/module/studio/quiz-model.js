@@ -1,10 +1,11 @@
 (function exposeQuizModel(root, factory) {
   const api = factory(typeof module === 'object' && module.exports ? require('../../../assets/js/quiz-practice.js') : root.ChemQuizPractice,
     typeof module === 'object' && module.exports ? require('../../../assets/js/quiz-occlusion-model.js') : root.ChemQuizOcclusionModel,
-    typeof module === 'object' && module.exports ? require('./quiz-csv.js') : root.ChemQuizCsv);
+    typeof module === 'object' && module.exports ? require('./quiz-csv.js') : root.ChemQuizCsv,
+    typeof module === 'object' && module.exports ? require('../../../assets/js/study-scheduler.js') : root.ChemStudyScheduler);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.ChemQuizStudioModel = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function createQuizModel(practice, occlusion, csv) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function createQuizModel(practice, occlusion, csv, scheduler) {
   'use strict';
 
   const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -74,9 +75,10 @@
 
   function createQuestion(seed = {}) {
     const tags = Array.isArray(seed.tags) ? { tags: seed.tags.map((tag) => line(tag, 60)).filter(Boolean).slice(0, 20) } : {};
+    const aiHelp = { aiHelpEnabled: seed.aiHelpEnabled === true, aiContext: text(seed.aiContext, 16000), aiIncludeContent: seed.aiIncludeContent !== false };
     const type = QUESTION_TYPES.includes(seed.type) ? seed.type : 'single';
     if (type === 'image_occlusion') return {
-      questionId: stable(seed.questionId, 'question'), ...tags, type, prompt: text(seed.prompt, 3000) || 'Co kryje zaznaczony fragment?',
+      questionId: stable(seed.questionId, 'question'), ...tags, ...aiHelp, type, prompt: text(seed.prompt, 3000) || 'Co kryje zaznaczony fragment?',
       points: 0, required: false, image: image(seed.image), options: [], acceptedAnswers: [],
       explanation: text(seed.explanation, 3000), occlusion: occlusion.normalize(seed.occlusion, (value) => stable(value, 'mask'))
     };
@@ -89,7 +91,7 @@
       return {
         questionId: stable(seed.questionId, 'question'), ...tags, type, prompt: front.text.slice(0, 3000),
         points: 0, required: false, image: image(), options: [], acceptedAnswers: [],
-        front, back: face(seed.back), explanation: text(seed.explanation, 3000), aiHelpEnabled: seed.aiHelpEnabled === true
+        front, back: face(seed.back), explanation: text(seed.explanation, 3000), ...aiHelp
       };
     }
     let options = (Array.isArray(seed.options) ? seed.options : defaultOptions())
@@ -118,7 +120,7 @@
     const gradingMode = ['ai', 'manual', 'ungraded'].includes(seed.gradingMode) ? seed.gradingMode : 'manual';
     return {
       questionId: stable(seed.questionId, 'question'),
-      ...tags, type,
+      ...tags, ...aiHelp, type,
       prompt: text(seed.prompt, 3000) || 'Wpisz treść pytania.',
       points: Math.round(clamp(seed.points, 1, 0, 10_000) * 100) / 100,
       required: seed.required !== false,
@@ -164,7 +166,8 @@
         passingScore: Math.round(clamp(settings.passingScore, 60, 0, 100)),
         shuffleQuestions: settings.shuffleQuestions === true,
         showFeedback: settings.showFeedback !== false,
-        allowRetry: settings.allowRetry !== false
+        allowRetry: settings.allowRetry !== false,
+        ...(seed.mode === 'deck' || settings.studySchedule !== undefined ? { studySchedule: scheduler.normalizeSettings(settings.studySchedule) } : {})
       },
       questions
     };
@@ -173,6 +176,10 @@
   function validate(value) {
     const quiz = createQuiz(value);
     const errors = [];
+    if (value?.questions?.some(question => !validAiHelp(question))) errors.push({ code: 'QUIZ_AI_SETTINGS_INVALID', message: 'Sprawdź pomoc AI: ustawienia muszą być przełącznikami, a własny kontekst tekstem do 16 000 znaków.' });
+    if (value?.settings?.studySchedule !== undefined && !scheduler.validSettings(value.settings.studySchedule)) {
+      errors.push({ code: 'QUIZ_STUDY_SCHEDULE_INVALID', message: 'Sprawdź odstępy powtórek: poprawne zakresy i kolejność Powtórz ≤ Trudna ≤ Dobra ≤ Łatwa oraz limit dni.' });
+    }
     if (!Array.isArray(value?.questions) || !value.questions.length || value.questions.length > 200) errors.push({ code: 'QUIZ_QUESTIONS_LIMIT', message: 'Pula wymaga od 1 do 200 pytań.' });
     for (const question of value?.questions || []) if (question.type === 'image_occlusion' && !occlusion.valid(question.occlusion, value.metadata?.status === 'published')) {
       errors.push({ code: 'QUIZ_OCCLUSION_INVALID', message: 'Sprawdź maski: położenie musi mieścić się na obrazie, a publikacja wymaga co najmniej jednej maski.' });
@@ -244,6 +251,8 @@
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.version !== 1) {
       throw new Error('Nieobsługiwany format quizu.');
     }
+    if (parsed.settings?.studySchedule !== undefined && !scheduler.validSettings(parsed.settings.studySchedule)) throw new Error('Nieprawidłowe ustawienia algorytmu powtórek.');
+    if (parsed.questions?.some(question => !validAiHelp(question))) throw new Error('Nieprawidłowe ustawienia pomocy AI lub kontekst dłuższy niż 16 000 znaków.');
     const quiz = createQuiz(parsed);
     if (parsed.questions?.some((question) => !QUESTION_TYPES.includes(question.type))) throw new Error('Nieobsługiwany rodzaj pytania. Zaktualizuj aplikację przed edycją.');
     if (parsed.questions?.some((q) => q.type === 'image_occlusion' && !occlusion.valid(q.occlusion))) throw new Error('Nieprawidłowe współrzędne lub dane masek.');
@@ -257,6 +266,13 @@
     copy.options.forEach((option) => { option.optionId = id('option'); });
     if (copy.type !== 'flashcard') copy.prompt = `${question.prompt} — kopia`;
     return copy;
+  }
+
+  function validAiHelp(question) {
+    return question && typeof question === 'object'
+      && (question.aiHelpEnabled === undefined || typeof question.aiHelpEnabled === 'boolean')
+      && (question.aiIncludeContent === undefined || typeof question.aiIncludeContent === 'boolean')
+      && (question.aiContext === undefined || typeof question.aiContext === 'string' && question.aiContext.length <= 16000 && !question.aiContext.includes('\0'));
   }
 
   function normalizeAnswer(value) {

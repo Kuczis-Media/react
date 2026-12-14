@@ -14,6 +14,49 @@
   let frame = 0;
   let revealObserver;
   let parallaxNodes = [];
+  let sections = [];
+  let currentLink = null;
+  const syncNavigation = () => {
+    if (!menu) return;
+    const links = new Map(Array.from(menu.querySelectorAll('li:not([hidden]) a[href^="#"]'),
+      link => [link.getAttribute('href').slice(1), link]));
+    sections = Array.from(document.querySelectorAll('main > section[id]:not([hidden])'),
+      node => ({ node, link: links.get(node.id) }));
+    const first = sections[0]?.node;
+    const home = sections.findIndex(item => item.node.id === 'home');
+    const next = home < 0 ? null : sections[home + 1]?.node;
+    const jump = document.querySelector('.hero-bottom a');
+    if (jump) {
+      jump.hidden = !next;
+      if (next) jump.setAttribute('href', '#' + next.id);
+    }
+    const packages = document.querySelector('.hero-secondary');
+    const primary = document.getElementById('login-cta');
+    if (packages) packages.hidden = !sections.some(item => item.node.id === 'pricing')
+      || (primary && !primary.hidden && primary.getAttribute('href') === '#pricing');
+    document.querySelectorAll('.skip-link, .footer-bottom a[href^="#"]').forEach(link => {
+      link.hidden = !first;
+      if (first) link.setAttribute('href', '#' + first.id);
+    });
+    const brand = document.querySelector('.navbar .logo a');
+    if (brand?.dataset.logoFallbackName) brand.setAttribute('aria-label', brand.dataset.logoFallbackName + ' — strona główna');
+  };
+  // Sections are already in the order chosen in Studio. Only read their
+  // positions inside the scheduled frame, including after layout changes.
+  const markCurrentSection = (atEnd) => {
+    const marker = Math.max(100, window.innerHeight * .24);
+    let low = 0, high = sections.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (sections[middle].node.getBoundingClientRect().top <= marker) low = middle + 1;
+      else high = middle;
+    }
+    const link = sections[atEnd ? sections.length - 1 : Math.max(0, low - 1)]?.link;
+    if (currentLink === link) return;
+    currentLink?.removeAttribute('aria-current');
+    link?.setAttribute('aria-current', 'location');
+    currentLink = link;
+  };
   const typingLine = document.querySelector('.hero-typewriter');
   const typingCopy = typingLine?.querySelector('.typewriter-copy');
   const typingInk = typingLine?.querySelector('.typewriter-ink');
@@ -50,6 +93,7 @@
     scrollButton?.classList.toggle('show', y > 500);
     if (scrollButton) scrollButton.tabIndex = y > 500 ? 0 : -1;
     const range = document.documentElement.scrollHeight - window.innerHeight;
+    markCurrentSection(range > 0 && y >= range - 1);
     if (progress) progress.style.transform = `scaleX(${range > 0 ? Math.min(1, Math.max(0, y / range)) : 0})`;
     if (!motionEnabled) return;
     const height = window.innerHeight;
@@ -68,6 +112,7 @@
     if (!frame && !document.hidden) frame = window.requestAnimationFrame(updateScrollState);
   };
   const configureMotion = () => {
+    syncNavigation();
     motionEnabled = !motionPreference.matches && !userMotionOff && document.documentElement.dataset.motion !== 'off';
     document.documentElement.classList.toggle('motion-enabled', motionEnabled);
     revealObserver?.disconnect();
@@ -124,26 +169,30 @@
     window.scrollTo({ top: 0, behavior: motionEnabled ? 'smooth' : 'auto' });
   });
 
-  menuToggle?.addEventListener('click', () => {
-    const open = menu?.classList.toggle('active') || false;
+  const setMenu = (open) => {
+    if (!menu || !menuToggle) return;
+    menu.classList.toggle('active', open);
     menuToggle.setAttribute('aria-expanded', String(open));
     menuToggle.setAttribute('aria-label', open ? 'Zamknij menu' : 'Otwórz menu');
-  });
+    if (open) menu.querySelector('li:not([hidden]) a:not([hidden])')?.focus({ preventScroll: true });
+  };
+  menuToggle?.addEventListener('click', () => setMenu(!menu?.classList.contains('active')));
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape' || !menu?.classList.contains('active')) return;
-    menu.classList.remove('active');
-    menuToggle?.setAttribute('aria-expanded', 'false');
-    menuToggle?.setAttribute('aria-label', 'Otwórz menu');
+    setMenu(false);
     menuToggle?.focus();
   });
 
-  document.querySelectorAll('.navbar .menu a').forEach((link) => {
-    link.addEventListener('click', () => {
-      menu?.classList.remove('active');
-      menuToggle?.setAttribute('aria-expanded', 'false');
-    });
+  menu?.addEventListener('click', (event) => {
+    if (event.target.closest('a')) setMenu(false);
   });
+  const closeOutside = event => {
+    if (menu?.classList.contains('active') && !navbar.contains(event.target)) setMenu(false);
+  };
+  document.addEventListener('click', closeOutside);
+  document.addEventListener('focusin', closeOutside);
+  if (menu) window.matchMedia('(max-width: 1050px)').addEventListener?.('change', () => setMenu(false));
 
   const year = document.getElementById('current-year');
   if (year) year.textContent = String(new Date().getFullYear());
@@ -154,6 +203,7 @@
   const offerStatus = document.getElementById('offer-status');
   let offerLoading = false;
   let offerAllowed = false;
+  let offerObserver = null;
   const loadOffer = () => {
     if (preview || exported) {
       if (offerStatus) offerStatus.textContent = preview
@@ -162,10 +212,16 @@
       return;
     }
     if (!offerAllowed || offerLoading || !offerButton) return;
+    if (document.getElementById('pricing')?.hidden) return;
     offerLoading = true;
+    offerObserver?.disconnect();
     offerButton.disabled = true;
     offerButton.hidden = true;
     if (offerStatus) offerStatus.textContent = 'Wczytuję aktualne ceny i dostępne pakiety…';
+    if (!document.querySelector('link[data-landing-pricing-style]')) {
+      const style = document.createElement('link'); style.rel = 'stylesheet'; style.href = '/assets/payments/payments.css';
+      style.dataset.landingPricingStyle = ''; document.head.append(style);
+    }
     const script = document.createElement('script');
     script.src = '/assets/payments/payments.js';
     script.async = true;
@@ -189,7 +245,13 @@
       try { if (new URL(route.externalUrl).hostname !== location.hostname) return; } catch { return; }
     }
     offerAllowed = true;
-    loadOffer();
+    const pricing = document.getElementById('pricing');
+    if (pricing && 'IntersectionObserver' in window) {
+      offerObserver = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) loadOffer();
+      }, { rootMargin: '300px' });
+      offerObserver.observe(pricing);
+    } else loadOffer();
   };
   if (window.NextMedLandingSource?.ready) {
     window.NextMedLandingSource.ready.then(startOffer).catch(() => startOffer(null));

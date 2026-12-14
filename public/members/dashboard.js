@@ -11,6 +11,7 @@
   const PAYMENT_ADMIN_URL = '/.netlify/functions/payment-admin';
   const ADMIN_PROGRESS_URL = '/.netlify/functions/admin-progress';
   const ADMIN_AI_URL = '/.netlify/functions/admin-ai';
+  const LANDING_PUBLICATION_URL = '/members/module/studio/landing/?tab=publication';
   const THEME_STORAGE_KEY = 'chem.theme';
   const SIDEBAR_STORAGE_KEY = 'chem.sidebar';
   const MOBILE_SIDEBAR_QUERY = '(max-width: 920px)';
@@ -99,6 +100,7 @@
     CONTENT_REPOSITORY_BRANCH_NOT_FOUND: 'Nie znaleziono wskazanej gałęzi. Sprawdź pole „Gałąź” (np. main); nowe repozytorium musi mieć pierwszy commit, np. plik README.',
     CONTENT_REPOSITORY_CONFIG_PENDING_DEPLOY: 'W Netlify jest już nowsza konfiguracja oczekująca na deploy. Uruchom deploy, poczekaj na jego zakończenie i odśwież stronę.',
     CONTENT_REPOSITORY_DEFAULT_REQUIRED: 'Wybierz dokładnie jedno repozytorium domyślne.',
+    CONTENT_REPOSITORY_LESSON_MEDIA_CONFLICT: 'Wybierz najwyżej jedną bibliotekę obrazów lekcji.',
     CONTENT_REPOSITORY_DEFAULT_ID_RESERVED: 'ID „default” jest zarezerwowane dla repozytorium domyślnego. Zaznacz ten wpis jako domyślny albo nadaj mu inne ID.',
     CONTENT_REPOSITORY_PRODUCTION_REQUIRED: 'Repozytoria można zmieniać tylko z produkcyjnego wdrożenia platformy. Otwórz główny adres witryny Netlify.',
     CONTENT_REPOSITORY_ROOT_NOT_DIRECTORY: 'Wskazany katalog główny jest plikiem, a nie folderem. Popraw pole „Katalog główny”.',
@@ -534,10 +536,11 @@
     const card = document.createElement('article');
     card.className = 'resource-card';
     card.dataset.kind = resource.kind;
+    card.dataset.materialType = item.type;
     card.dataset.progressId = item.id || '';
     card.dataset.search = normalizeText(
       `${sectionTitle} ${groupTitle || ''} ${item.title} ${item.description} ${item.searchText || ''}`
-    );
+    ).replace(/ł/g, 'l').replace(/\s+/g, ' ');
 
     const icon = document.createElement('span');
     icon.className = 'card-icon';
@@ -670,12 +673,11 @@
     details.open = sequential;
     details.dataset.progressId = group.id || '';
     details.dataset.accordionDepth = String(depth);
-    details.addEventListener('toggle', () => {
-      if (!details.open || !group.id) return;
-      window.ChemProgress?.open({ materialId: group.id, materialType: group.type || 'other' }).catch(() => {});
-    });
-
     const summary = document.createElement('summary');
+    summary.addEventListener('click', event => {
+      if (details.open || !group.id || event.defaultPrevented) return;
+      Promise.resolve(window.ChemProgress?.open({ materialId: group.id, materialType: group.type || 'other' })).catch(() => {});
+    });
     const copy = document.createElement('span');
     copy.className = 'accordion-copy';
     const title = document.createElement('strong');
@@ -897,6 +899,7 @@
   function renderDashboard(model, forceProgress = false) {
     if (STUDIO_ADMIN) return;
     model = ensureRequiredDashboardModel(model);
+    configureMaterialTypes(model);
     const viewVersion = ++dashboardViewVersion;
     reactDashboard?.destroy();
     reactDashboard = null;
@@ -946,7 +949,7 @@
         elements.content.dataset.renderer = 'react';
         elements.content.setAttribute('aria-busy', 'false');
         renderNavigation(reactDashboard.sections);
-        reactDashboard.search(elements.search.value, true);
+        reactDashboard.search(elements.search.value, true, selectedType);
         setupSectionTracking();
         hydrateDashboardProgress(model, forceProgress);
         return;
@@ -1195,7 +1198,87 @@
     }
   }
 
+  const courseTools = document.getElementById('course-tools');
+  const materialTypes = document.getElementById('material-types');
+  const materialView = document.getElementById('material-view');
+  const viewKey = 'chem.dashboard.compact.v1';
+  let selectedType = 'all';
+
+  function updateMaterialView(compact) {
+    elements.content.classList.toggle('is-compact', compact);
+    materialView.setAttribute('aria-pressed', String(compact));
+    materialView.title = compact ? 'Wróć do kafelków' : 'Pokaż jako listę';
+  }
+
+  function selectMaterialType(type) {
+    selectedType = type;
+    for (const button of materialTypes?.children || []) {
+      button.setAttribute('aria-pressed', String(button.dataset.materialType === type));
+    }
+  }
+
+  function configureMaterialTypes(model) {
+    if (!courseTools) return;
+    const labels = {
+      all: 'Wszystkie', lesson: 'Lekcje', presentation: 'Prezentacje', quiz: 'Quizy i fiszki',
+      exam: 'Egzaminy', video: 'Filmy', pdf: 'PDF', script: 'Asystenci AI', embed: 'Linki i dokumenty', other: 'Inne'
+    };
+    const types = new Set(['all']);
+    function collect(nodes) {
+      for (const node of nodes || []) {
+        for (const item of node.items || []) types.add(item.type);
+        collect(node.groups);
+      }
+    }
+    collect(model.sections);
+    const buttons = [];
+    for (const [type, name] of Object.entries(labels)) {
+      if (!types.has(type)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.materialType = type;
+      button.textContent = name;
+      buttons.push(button);
+    }
+    materialTypes.replaceChildren(...buttons);
+    materialTypes.hidden = buttons.length < 3;
+    selectMaterialType(!materialTypes.hidden && types.has(selectedType) ? selectedType : 'all');
+    courseTools.hidden = false;
+  }
+
+  function clearMaterialFilters() {
+    selectMaterialType('all');
+    elements.search.value = '';
+    filterResources();
+  }
+
+  function bindMaterialTools() {
+    if (!courseTools) return;
+    try { updateMaterialView(localStorage.getItem(viewKey) === '1'); } catch { updateMaterialView(false); }
+    materialTypes.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      selectMaterialType(button.dataset.materialType);
+      filterResources();
+      button.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
+    document.getElementById('material-clear').addEventListener('click', () => {
+      clearMaterialFilters();
+      elements.search.focus({ preventScroll: true });
+    });
+    materialView.addEventListener('click', () => {
+      const compact = !elements.content.classList.contains('is-compact');
+      updateMaterialView(compact);
+      try { localStorage.setItem(viewKey, compact ? '1' : '0'); } catch {}
+    });
+  }
+
   function updateResourceCount(visible, total, filtering) {
+    if (courseTools) {
+      document.getElementById('material-count').textContent = filtering ? visible + ' z ' + total : String(total);
+      document.getElementById('material-clear').hidden = !filtering;
+      document.getElementById('dashboard-content').classList.toggle('is-filtering-materials', filtering);
+    }
     if (!elements.resourceCount) return;
     elements.resourceCount.textContent = filtering
       ? `${resourceLabel(visible)} z ${total}`
@@ -1204,38 +1287,46 @@
 
   function filterResources() {
     if (reactDashboard) {
-      reactDashboard.search(elements.search.value, !elements.search.value.trim());
+      reactDashboard.search(elements.search.value, !elements.search.value.trim(), selectedType);
       return;
     }
-    const query = normalizeText(elements.search.value);
+    const query = normalizeText(elements.search.value).replace(/ł/g, 'l').replace(/\s+/g, ' ');
+    const filtering = Boolean(query) || selectedType !== 'all';
     let visibleCards = 0;
 
     document.querySelectorAll('.course-section').forEach((section) => {
       let sectionMatches = 0;
       section.querySelectorAll('.resource-card').forEach((card) => {
-        const matches = !query || card.dataset.search.includes(query);
+        const matches = (selectedType === 'all' || card.dataset.materialType === selectedType)
+          && (!query || card.dataset.search.includes(query));
         card.hidden = !matches;
         if (matches) sectionMatches += 1;
       });
       section.querySelectorAll('.resource-accordion').forEach((accordion) => {
         const matchingCards = Array.from(accordion.querySelectorAll('.resource-card'))
           .filter((card) => !card.hidden).length;
-        accordion.hidden = Boolean(query) && matchingCards === 0;
-        if (query && matchingCards > 0) accordion.open = true;
+        accordion.hidden = filtering && matchingCards === 0;
+        if (filtering) {
+          if (!('beforeFilter' in accordion.dataset)) accordion.dataset.beforeFilter = String(accordion.open);
+          if (matchingCards > 0) accordion.open = true;
+        } else if ('beforeFilter' in accordion.dataset) {
+          accordion.open = accordion.dataset.beforeFilter === 'true';
+          delete accordion.dataset.beforeFilter;
+        }
         const total = accordion.querySelector('[data-accordion-total]');
-        if (total && query) total.textContent = `${matchingCards} z ${total.dataset.accordionTotal}`;
+        if (total && filtering) total.textContent = `${matchingCards} z ${total.dataset.accordionTotal}`;
         else if (total) total.textContent = resourceLabel(Number(total.dataset.accordionTotal));
       });
-      section.hidden = Boolean(query) && sectionMatches === 0;
+      section.hidden = filtering && sectionMatches === 0;
       visibleCards += sectionMatches;
       const total = section.querySelector('[data-section-total]');
-      if (total && query) total.textContent = `${sectionMatches} z ${total.dataset.sectionTotal}`;
+      if (total && filtering) total.textContent = `${sectionMatches} z ${total.dataset.sectionTotal}`;
       else if (total) total.textContent = resourceLabel(Number(total.dataset.sectionTotal));
     });
 
-    elements.emptySearch.hidden = !query || visibleCards > 0;
-    elements.content.hidden = Boolean(query) && visibleCards === 0;
-    updateResourceCount(visibleCards, totalResources, Boolean(query));
+    elements.emptySearch.hidden = !filtering || visibleCards > 0;
+    elements.content.hidden = filtering && visibleCards === 0;
+    updateResourceCount(visibleCards, totalResources, filtering);
     requestNavigationSync();
   }
 
@@ -1367,10 +1458,8 @@
 
   function revealNavigationTarget(id) {
     const target = document.getElementById(id);
-    if (!target || !target.hidden) return target;
-    if (elements.search.value) {
-      elements.search.value = '';
-      filterResources();
+    if (target && (id === 'start' || target.hidden) && (elements.search.value || selectedType !== 'all')) {
+      clearMaterialFilters();
     }
     return target;
   }
@@ -3332,6 +3421,7 @@
       ref: typeof value?.ref === 'string' && value.ref ? value.ref : 'main',
       root: typeof value?.root === 'string' ? value.root : '',
       default: Boolean(value?.default),
+      lessonMedia: value?.lessonMedia === true,
       tokenConfigured: Boolean(value?.tokenConfigured),
       tokenEnv: typeof value?.tokenEnv === 'string' ? value.tokenEnv : '',
       secret: typeof value?.secret === 'string' ? value.secret : ''
@@ -3420,6 +3510,10 @@
       defaultInput.checked = draft.default;
       defaultInput.dataset.contentField = 'default';
       defaultLabel.append(defaultInput, document.createTextNode(' Repozytorium domyślne'));
+      const lessonLabel = document.createElement('label'); lessonLabel.className = 'admin-content-default';
+      const lessonInput = document.createElement('input'); lessonInput.type = 'checkbox'; lessonInput.checked = draft.lessonMedia;
+      lessonInput.dataset.contentField = 'lessonMedia';
+      lessonLabel.append(lessonInput, document.createTextNode(' Biblioteka obrazów lekcji'));
       const buttonGroup = document.createElement('div');
       buttonGroup.className = 'admin-content-config-button-group';
       const testButton = document.createElement('button');
@@ -3434,7 +3528,7 @@
       removeButton.disabled = adminContentConfigDrafts.length === 1;
       removeButton.textContent = 'Usuń z konfiguracji';
       buttonGroup.append(testButton, removeButton);
-      actions.append(defaultLabel, buttonGroup);
+      actions.append(defaultLabel, lessonLabel, buttonGroup);
       row.append(legend, heading, grid, actions);
       fragment.append(row);
     });
@@ -3457,6 +3551,7 @@
         ref: value('ref') || 'main',
         root: value('root').replace(/^\/+|\/+$/g, ''),
         default: Boolean(row.querySelector('[data-content-field="default"]')?.checked),
+        lessonMedia: Boolean(row.querySelector('[data-content-field="lessonMedia"]')?.checked),
         tokenConfigured: sameIdentity && Boolean(previous.tokenConfigured),
         tokenEnv: sameIdentity ? previous.tokenEnv || '' : '',
         secret: rawValue('secret')
@@ -3471,7 +3566,8 @@
       repository: String(entry.repository || '').trim(),
       ref: String(entry.ref || 'main').trim() || 'main',
       root: String(entry.root || '').trim().replace(/^\/+|\/+$/g, ''),
-      default: Boolean(entry.default)
+      default: Boolean(entry.default),
+      lessonMedia: entry.lessonMedia === true
     })));
   }
 
@@ -3520,14 +3616,22 @@
       firstInvalid = rows[0]?.querySelector('[data-content-field="default"]') || null;
       firstInvalid?.setAttribute('aria-invalid', 'true');
     }
+    if (!Number.isInteger(onlyIndex) && drafts.filter(entry => entry.lessonMedia).length > 1) {
+      message = 'Wybierz najwyżej jedną bibliotekę obrazów lekcji.';
+      firstInvalid = rows[0]?.querySelector('[data-content-field="lessonMedia"]') || null;
+      firstInvalid?.setAttribute('aria-invalid', 'true');
+    }
     if (!firstInvalid && !message) return true;
     setPanelStatus(elements.adminContentConfigStatus, message || 'Popraw konfigurację repozytoriów.', 'error');
     firstInvalid?.focus();
     return false;
   }
 
-  function markAdminContentDraftDirty() {
+  function markAdminContentDraftDirty(event) {
     if (adminContentConfigBusy || adminContentConfigPendingDeploy) return;
+    if (event?.target?.dataset.contentField === 'lessonMedia' && event.target.checked) {
+      elements.adminContentConfigList.querySelectorAll('[data-content-field="lessonMedia"]').forEach(input => { if (input !== event.target) input.checked = false; });
+    }
     setPanelStatus(
       elements.adminContentConfigStatus,
       contentConfigHasUnsavedChanges() ? 'Masz niezapisane zmiany.' : 'Brak niezapisanych zmian.',
@@ -3646,6 +3750,7 @@
         ref: repository.ref,
         root: repository.root,
         default: repository.default,
+        lessonMedia: repository.lessonMedia,
         secret: repository.secret
       } });
       setPanelStatus(elements.adminContentConfigStatus, `Odczyt repozytorium, gałęzi i katalogu ${repository.repository} działa.`, 'info');
@@ -3681,8 +3786,8 @@
     try {
       const payload = await contentConfiguratorRequest({
         action: deploy ? 'save-and-deploy' : 'save',
-        repositories: adminContentConfigDrafts.map(({ id, label, repository, ref, root, default: isDefault, secret }) => ({
-          id, label, repository, ref, root, default: isDefault, secret
+        repositories: adminContentConfigDrafts.map(({ id, label, repository, ref, root, default: isDefault, lessonMedia, secret }) => ({
+          id, label, repository, ref, root, default: isDefault, lessonMedia, secret
         }))
       });
       adminContentConfigDrafts = (payload.repositories || []).map(contentRepositoryDraft);
@@ -4191,8 +4296,13 @@
     finally { setAdminAiBusy(false); }
   }
 
+  function adminTabUrl(name) {
+    return name === 'landing' ? LANDING_PUBLICATION_URL : `/members/module/studio/admin/?tab=${encodeURIComponent(name || 'users')}`;
+  }
+
   function activateAdminTab(name, focusTab, updateUrl = true) {
-    const allowed = new Set(['users', 'forms', 'dashboard', 'content', 'ai', 'landing']);
+    if (name === 'landing') { window.location.replace(LANDING_PUBLICATION_URL); return 'landing'; }
+    const allowed = new Set(['users', 'forms', 'dashboard', 'content', 'ai']);
     const activeName = allowed.has(name) ? name : 'users';
     elements.adminTabs.forEach((tab) => {
       const active = tab.dataset.adminTab === activeName;
@@ -4203,8 +4313,8 @@
     });
     elements.adminPanels.forEach((panel) => { panel.hidden = panel.dataset.adminPanel !== activeName; });
     if (STUDIO_ADMIN) {
-      const titles = { users: 'Użytkownicy i dostęp', forms: 'Formularze i wiadomości', dashboard: 'Ustawienia panelu kursanta', content: 'Biblioteki materiałów', ai: 'Konfiguracja AI', landing: 'Publikacja strony głównej' };
-      const descriptions = { users: 'Zaproś uczestników i zarządzaj ich dostępem do kursu.', forms: 'Przeglądaj zgłoszenia i odpowiedzi uczestników.', dashboard: 'Edytuj źródło i ustawienia panelu kursanta. Graficzny edytor znajdziesz w Studio.', content: 'Połącz repozytoria i sprawdź dostęp do materiałów.', ai: 'Dodawaj modele i wybierz asystenta dla poszczególnych części platformy.', landing: 'Wybierz, skąd platforma wczytuje publiczną stronę główną.' };
+      const titles = { users: 'Użytkownicy i dostęp', forms: 'Formularze i wiadomości', dashboard: 'Ustawienia panelu kursanta', content: 'Biblioteki materiałów', ai: 'Konfiguracja AI' };
+      const descriptions = { users: 'Zaproś uczestników i zarządzaj ich dostępem do kursu.', forms: 'Przeglądaj zgłoszenia i odpowiedzi uczestników.', dashboard: 'Edytuj źródło i ustawienia panelu kursanta. Graficzny edytor znajdziesz w Studio.', content: 'Połącz repozytoria i sprawdź dostęp do materiałów.', ai: 'Dodawaj modele i wybierz asystenta dla poszczególnych części platformy.' };
       document.getElementById('studio-admin-title').textContent = titles[activeName];
       document.getElementById('studio-admin-description').textContent = descriptions[activeName];
       if (updateUrl) {
@@ -4221,7 +4331,6 @@
       if (!adminContentConfigLoaded) loadAdminContentConfigurator(false);
     }
     if (activeName === 'ai' && !adminAiLoaded) loadAdminAi(false);
-    if (activeName === 'landing') void window.NextMedAdminLanding?.load();
     return activeName;
   }
 
@@ -4233,7 +4342,7 @@
       || (identity && typeof identity.currentUser === 'function' ? identity.currentUser() : null);
     if (!isAdminUser(user)) return;
     if (!STUDIO_ADMIN) {
-      window.location.assign(`/members/module/studio/admin/?tab=${encodeURIComponent(event?.adminTab || 'users')}`);
+      window.location.assign(adminTabUrl(event?.adminTab));
       return;
     }
     lastAdminTrigger = event && event.currentTarget ? event.currentTarget : elements.adminButton;
@@ -4341,10 +4450,13 @@
         sidebarMedia.addListener(handleSidebarBreakpoint);
       }
     }
-    elements.search.addEventListener('input', filterResources);
-    elements.clearSearch.addEventListener('click', () => {
-      elements.search.value = '';
+    bindMaterialTools();
+    elements.search.addEventListener('input', () => {
       filterResources();
+      if (courseTools && window.scrollY > 100) window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    elements.clearSearch.addEventListener('click', () => {
+      clearMaterialFilters();
       elements.search.focus();
     });
     elements.profileButtons.forEach((button) => button.addEventListener('click', openProfile));
@@ -4421,7 +4533,7 @@
       const contentDirty = adminContentConfigLoaded && !adminContentConfigBusy && !adminContentConfigPendingDeploy && contentConfigHasUnsavedChanges();
       const dashboardDirty = adminDashboardLoaded && elements.adminDashboardSource.value !== adminDashboardBaseline;
       const invitationDirty = [elements.adminInviteEmail, elements.adminInviteFirstName, elements.adminInviteLastName].some((input) => input?.value.trim());
-      if (!contentDirty && !dashboardDirty && !invitationDirty && !adminAiHasUnsavedChanges() && !window.NextMedAdminLanding?.hasUnsavedChanges?.()) return;
+      if (!contentDirty && !dashboardDirty && !invitationDirty && !adminAiHasUnsavedChanges()) return;
       event.preventDefault();
       event.returnValue = '';
     });
@@ -4485,7 +4597,9 @@
       if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key) && !isTyping) {
         cancelNavigationIntent();
       }
-      if (!STUDIO_ADMIN && event.key === '/' && !isTyping && !elements.profileDialog.open && !elements.adminDialog?.open) {
+      if (!STUDIO_ADMIN && event.key === '/' && !event.defaultPrevented && !event.isComposing
+        && !event.altKey && !event.ctrlKey && !event.metaKey && !isTyping && !(target instanceof HTMLSelectElement)
+        && !document.body.classList.contains('command-palette-open') && !elements.profileDialog.open && !elements.adminDialog?.open) {
         event.preventDefault();
         elements.search.focus();
       }
@@ -4532,7 +4646,7 @@
       return;
     }
     if (requestedAdminTab && isAdminUser(activeUser)) {
-      window.location.replace(`/members/module/studio/admin/?tab=${encodeURIComponent(requestedAdminTab)}`);
+      window.location.replace(adminTabUrl(requestedAdminTab));
       return;
     }
     loadDashboard();

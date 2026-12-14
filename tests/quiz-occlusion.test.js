@@ -55,7 +55,8 @@ test('occlusion saves masks, edits, order, source image and LaTeX through the ex
   assert.equal(model.CARD_TYPES.IMAGE_OCCLUSION, 'image_occlusion');
   assert.equal(model.score(value).percent, null);
   assert.equal(common.gradeQuiz(value).gradingStatus, 'not_scored');
-  assert.deepEqual(common.publicDefinition(value), value, 'Practice cards carry their answers without changing exam key policy');
+  const expectedPublic = structuredClone(value); expectedPublic.questions.forEach(question => { delete question.aiContext; });
+  assert.deepEqual(common.publicDefinition(value), expectedPublic, 'Practice cards carry their answers while author AI notes remain private');
   const old = model.createQuiz({ questions: [{ type: 'true_false', questionId: 'old', points: 2 }] });
   old.questions.push(value.questions[0]);
   const answers = { old: [old.questions[0].options[0].optionId] };

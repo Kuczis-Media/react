@@ -31,6 +31,7 @@
   const state = {
     presentation: null,
     selectedSlideId: '',
+    renderedSlideId: '',
     selectedElementId: '',
     selectedElementIds: new Set(),
     repositoryId: '',
@@ -206,12 +207,18 @@
 
   function render() {
     if (!state.presentation) return;
+    if (state.renderedSlideId !== state.selectedSlideId) state.selectedElementIds.clear();
+    state.renderedSlideId = state.selectedSlideId;
     elements.title.value = state.presentation.metadata.title;
     const slide = selectedSlide();
     if (slide) {
       state.selectedSlideId = slide.slideId;
       elements.layout.value = slide.layout;
       elements.notes.value = slide.notes;
+      const ai = byId('presentation-ai-button');
+      const scope = modelApi.aiScope(state.presentation.settings, slide);
+      ai.classList.toggle('is-enabled', scope !== 'off');
+      ai.title = scope === 'off' ? 'Pomoc AI wyłączona na tym slajdzie' : 'Pomoc AI włączona na tym slajdzie';
     }
     fitStage();
     elements.canvas.dataset.aspect = state.presentation.settings.aspectRatio;
@@ -219,6 +226,9 @@
     renderCanvas();
     renderProperties();
     updateToolbar();
+    const index = state.presentation.slides.findIndex(item => item.slideId === state.selectedSlideId);
+    if (byId('presentation-slide-position')) byId('presentation-slide-position').textContent = `Slajd ${index + 1} z ${state.presentation.slides.length}`;
+    if (byId('presentation-slide-count')) byId('presentation-slide-count').textContent = state.presentation.slides.length;
   }
 
   function renderFormattedText(container, text) {
@@ -262,6 +272,16 @@
     const element = selectedElement();
     const isText = Boolean(element && (element.type === 'text' || element.type === 'heading'));
     const isShape = Boolean(element && element.type === 'shape');
+    elements.workspace.querySelectorAll('[data-presentation-format]').forEach(group => {
+      const visible = group.dataset.presentationFormat === 'text' ? isText : group.dataset.presentationFormat === 'shape' ? isShape : Boolean(element);
+      group.hidden = !visible;
+      if (!visible) { if (group.matches('details')) group.open = false; group.querySelectorAll('details').forEach(menu => { menu.open = false; }); }
+    });
+    const selectionLabel = byId('presentation-selection-label');
+    if (selectionLabel) {
+      selectionLabel.hidden = isText || isShape;
+      selectionLabel.textContent = element ? ({ image: 'Obraz', quiz: 'Quiz', formula: 'Wzór', table: 'Tabela', icon: 'Ikona', button: 'Przycisk', code: 'Kod', embed: 'Osadzony materiał' }[element.type] || 'Element') : 'Zaznacz element, aby go sformatować';
+    }
 
     if (fontSelect) fontSelect.value = isText ? (element.fontFamily || 'inter') : (state.presentation?.settings?.bodyFont || 'inter');
 
@@ -288,7 +308,7 @@
 
     const toggle = (id, active) => {
       const node = byId(id);
-      if (node) node.classList.toggle('is-active', Boolean(active));
+      if (node) { node.classList.toggle('is-active', Boolean(active)); node.setAttribute('aria-pressed', String(Boolean(active))); }
     };
     toggle('presentation-btn-bold', isText && element.bold);
     toggle('presentation-btn-italic', isText && element.italic);
@@ -374,8 +394,9 @@
         }
         previewBox.append(item);
       });
-      const titleSpan = create('span', 'presentation-slide-thumb-title', slide.title);
-      thumb.append(previewBox, titleSpan);
+      thumb.append(previewBox);
+      thumb.setAttribute('aria-label', `Slajd ${index + 1}: ${slide.title}`);
+      if (slide.slideId === state.selectedSlideId) thumb.setAttribute('aria-current', 'step');
 
       thumb.addEventListener('click', () => {
         state.selectedSlideId = slide.slideId;
@@ -405,7 +426,7 @@
         });
       });
       actions.append(up, down, duplicate, remove);
-      row.append(number, thumb, actions);
+      row.append(number, thumb, create('span', 'presentation-slide-caption', slide.title), actions);
 
       row.addEventListener('dragstart', (event) => {
         event.dataTransfer.setData('text/presentation-slide', slide.slideId);
@@ -680,17 +701,7 @@
       node.append(shape);
     } else if (element.type === 'formula') {
       const formula = create('div', 'presentation-formula');
-      formula.style.color = element.color;
-      formula.style.fontSize = window.ChemPresentationLayout.length(element.fontSize);
-      if (window.ChemAssessmentText) {
-        let expr = String(element.expression || 'H2O').trim();
-        if (!expr.startsWith('\\(') && !expr.startsWith('\\[') && !expr.startsWith('$$')) {
-          expr = element.mode === 'chemistry' && !expr.startsWith('\\ce{') ? `\\[\\ce{${expr}}\\]` : `\\[${expr}\\]`;
-        }
-        window.ChemAssessmentText.render(formula, expr);
-      } else {
-        formula.textContent = element.expression || 'H2O';
-      }
+      window.ChemPresentationLayout.renderFormula(formula, element);
       node.append(formula);
     } else if (element.type === 'image') {
       node.classList.toggle('is-cropping', element.cropMode === true);
@@ -1089,8 +1100,8 @@
     const section = create('div', 'presentation-theme-presets-section');
     const header = create('div', 'presentation-theme-presets-header');
     header.append(
-      create('span', 'presentation-theme-presets-title', '🎨 Gotowe motywy tła'),
-      create('small', 'presentation-theme-presets-hint', 'Nowoczesne presety tła dopasowane do slajdów.')
+      create('span', 'presentation-theme-presets-title', 'Palety tła'),
+      create('small', 'presentation-theme-presets-hint', 'Wybierz kolory slajdu.')
     );
     section.append(header);
 
@@ -1193,6 +1204,15 @@
     return section;
   }
 
+  const propertySections = new Map();
+  function propertySection(title, key, ...children) {
+    const section = create('details', 'presentation-property-section'); section.dataset.propertySection = key;
+    section.open = propertySections.get(key) === true;
+    section.append(create('summary', '', title), ...children);
+    section.addEventListener('toggle', () => { if (section.isConnected) propertySections.set(key, section.open); });
+    return section;
+  }
+
   function renderProperties() {
     const slide = selectedSlide();
     const element = selectedElement();
@@ -1200,27 +1220,27 @@
     if (element) {
       const labels = { text: 'Pole tekstowe', heading: 'Nagłówek', image: 'Obraz', shape: 'Kształt / linia', formula: 'Wzór', icon: 'Ikona', table: 'Tabela', button: 'Przycisk', code: 'Blok kodu', embed: 'Bezpieczny embed', quiz: 'Interaktywny quiz' };
       elements.propertiesTitle.textContent = labels[element.type] || 'Element';
-      if (element.type !== 'quiz') form.append(field('elementId', input(element.elementId, 'elementId', { readOnly: true })));
       if (element.type === 'text' || element.type === 'heading') form.append(
         field('Treść', textarea(element.content, 'content')),
         field('Krój pisma', select(element.fontFamily, 'fontFamily', fontOptions())),
         field('Rozmiar', input(element.fontSize, 'fontSize', { type: 'number', min: 8, max: 160 })),
+        field('Kolor', input(element.color, 'color', { type: 'color' })),
+        propertySection('Więcej ustawień tekstu', 'typography',
         field('Grubość', select(String(element.fontWeight || 400), 'fontWeight', [['100', '100 — cienka'], ['300', '300 — lekka'], ['400', '400 — normalna'], ['500', '500 — średnia'], ['600', '600 — półgruba'], ['700', '700 — gruba'], ['800', '800 — bardzo gruba'], ['900', '900 — czarna']])),
         field('Interlinia', input(element.lineHeight, 'lineHeight', { type: 'number', min: .8, max: 3, step: .05 })),
         field('Odstępy liter', input(element.letterSpacing, 'letterSpacing', { type: 'number', min: -5, max: 20, step: .1 })),
-        field('Kolor', input(element.color, 'color', { type: 'color' })),
         field('Wyrównanie', select(element.align, 'align', [['left', 'Do lewej'], ['center', 'Środek'], ['right', 'Do prawej'], ['justify', 'Wyjustuj']])),
         field('Pogrubienie', check(element.bold, 'bold')),
         field('Kursywa', check(element.italic, 'italic')),
         field('Podkreślenie', check(element.underline, 'underline')),
-        field('Przekreślenie', check(element.strikethrough, 'strikethrough'))
+        field('Przekreślenie', check(element.strikethrough, 'strikethrough')))
       );
       if (element.type === 'image') form.append(
         field('Plik', input(element.ref, 'ref', { readOnly: true })),
         field('ALT', input(element.alt, 'alt')),
         field('Dopasowanie', select(element.fit, 'fit', [['contain', 'Pokaż cały'], ['cover', 'Wypełnij / przytnij']])),
-        field('Zachowaj proporcje przy resize', check(element.aspectLocked, 'aspectLocked')),
-        field('Tryb Przytnij', check(element.cropMode, 'cropMode'), 'W trybie Przytnij przeciągnij wewnątrz obrazu, aby ustawić widoczny fragment.'),
+        field('Zachowaj proporcje', check(element.aspectLocked, 'aspectLocked')),
+        field('Kadrowanie obrazu', check(element.cropMode, 'cropMode'), 'Przeciągnij wewnątrz obrazu, aby ustawić widoczny fragment.'),
         field('Punkt kadrowania X', input(element.focalX, 'focalX', { type: 'range', min: 0, max: 100 })),
         field('Punkt kadrowania Y', input(element.focalY, 'focalY', { type: 'range', min: 0, max: 100 })),
         field('Zaokrąglenie', input(element.borderRadius, 'borderRadius', { type: 'range', min: 0, max: 80 })),
@@ -1269,8 +1289,8 @@
         field('Dozwolony URL iframe', input(element.url, 'url', { placeholder: 'https://www.youtube-nocookie.com/embed/…' }), 'YouTube embed, Dokumenty Google albo podgląd pliku Google Drive.')
       );
       if (element.type === 'quiz') form.append(renderQuizProperties(element));
-      const controls = element.type === 'quiz' ? create('details', 'presentation-element-advanced') : form;
-      if (element.type === 'quiz') controls.append(create('summary', '', 'Pozycja, animacja i warstwy'));
+      const controls = propertySection('Pozycja, animacja i warstwy', 'geometry');
+      controls.classList.add('presentation-element-advanced');
       controls.append(
         field('Animacja wejścia', select(element.animationType || 'none', 'animationType', [
           ['none', 'Brak animacji'],
@@ -1299,19 +1319,14 @@
       );
       const layersSection = create('div', 'presentation-layers-inspector');
       const layersHeading = create('strong', '', 'Warstwy slajdu');
-      Object.assign(layersHeading.style, { display: 'block', margin: '10px 0 6px', fontSize: '0.62rem', color: 'var(--chem-muted)' });
       layersSection.append(layersHeading);
       const layersList = create('div', 'presentation-layers-list');
-      Object.assign(layersList.style, { display: 'grid', gap: '3px', maxHeight: '180px', overflowY: 'auto' });
       slide.elements.slice().sort((a, b) => b.z - a.z).forEach((item) => {
-        const itemRow = create('div', `presentation-layer-row${item.elementId === state.selectedElementId || state.selectedElementIds?.has(item.elementId) ? ' is-active' : ''}`);
-        Object.assign(itemRow.style, {
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: '4px 8px', borderRadius: '6px', fontSize: '0.6rem',
-          background: item.elementId === state.selectedElementId ? 'var(--chem-primary-soft, #e6f4f1)' : 'var(--chem-bg, #f4f7fb)',
-          cursor: 'pointer'
-        });
-        const nameSpan = create('span', '', `${item.type}${item.groupId ? ' (Grupa)' : ''} [z:${item.z}]`);
+        const itemRow = create('button', `presentation-layer-row${item.elementId === state.selectedElementId || state.selectedElementIds?.has(item.elementId) ? ' is-active' : ''}`);
+        itemRow.type = 'button'; itemRow.setAttribute('aria-pressed', String(itemRow.classList.contains('is-active')));
+        const name = String(item.content || item.alt || item.label || item.question || labels[item.type] || 'Element').replace(/\s+/g, ' ').slice(0, 65);
+        const nameSpan = create('span', '', name);
+        itemRow.title = `${labels[item.type] || 'Element'}${item.groupId ? ' · grupa' : ''}`;
         itemRow.append(nameSpan);
         itemRow.addEventListener('click', (e) => {
           e.stopPropagation();
@@ -1329,10 +1344,11 @@
       });
       layersSection.append(layersList);
       controls.append(layersSection);
-      if (element.type === 'quiz') form.append(controls);
+      controls.append(field('Identyfikator elementu', input(element.elementId, 'elementId', { readOnly: true })));
+      form.append(controls);
     } else {
       elements.propertiesTitle.textContent = 'Slajd i prezentacja';
-      form.append(
+      const settings = propertySection('Ustawienia prezentacji', 'presentation',
         field('Identyfikator prezentacji', input(state.presentation.presentationId, 'presentation.presentationId'), 'Krótka, unikalna nazwa używana w linku do prezentacji.'),
         field('Opis', textarea(state.presentation.metadata.description, 'presentation.metadata.description')),
         field('Tagi', input(state.presentation.metadata.tags.join(', '), 'presentation.metadata.tags')),
@@ -1340,23 +1356,25 @@
         field('Motyw', select(state.presentation.settings.theme, 'presentation.settings.theme', [['light', 'Jasny'], ['dark', 'Ciemny'], ['chemistry', 'Chemiczny'], ['minimal', 'Minimalny']])),
         field('Czcionka nagłówków', select(state.presentation.settings.headingFont, 'presentation.settings.headingFont', fontOptions())),
         field('Czcionka treści', select(state.presentation.settings.bodyFont, 'presentation.settings.bodyFont', fontOptions())),
-        field('Liczenie postępu', select(state.presentation.progress.mode, 'presentation.progress.mode', [['highest', 'Najwyższy slajd'], ['visited', 'Odwiedzone slajdy'], ['all_required', 'Wszystkie wymagane']])),
-        create('hr'),
-        field('slideId', input(slide.slideId, 'slideId', { readOnly: true })),
+        field('Pokaż numer slajdu', check(state.presentation.settings.showSlideNumbers, 'presentation.settings.showSlideNumbers')),
+        field('Zezwól na pełny ekran', check(state.presentation.settings.allowFullscreen, 'presentation.settings.allowFullscreen')),
+        field('Liczenie postępu', select(state.presentation.progress.mode, 'presentation.progress.mode', [['highest', 'Najwyższy slajd'], ['visited', 'Odwiedzone slajdy'], ['all_required', 'Wszystkie wymagane']]))
+      );
+      form.append(
         field('Nazwa slajdu', input(slide.title, 'title')),
-        renderThemePresetPicker(slide),
-        create('hr'),
-        field('Rodzaj tła (ręcznie)', select(slide.backgroundType, 'backgroundType', [['solid', 'Jednolity kolor'], ['gradient', 'Gradient'], ['image', 'Obraz'], ['theme', 'Z motywu']])),
+        field('Rodzaj tła', select(slide.backgroundType, 'backgroundType', [['solid', 'Jednolity kolor'], ['gradient', 'Gradient'], ['image', 'Obraz'], ['theme', 'Z motywu']])),
         field('Kolor tła', input(slide.background, 'background', { type: 'color' })),
         ...(slide.backgroundType === 'gradient' ? [
           field('Gradient — początek', input(slide.gradientFrom, 'gradientFrom', { type: 'color' })),
           field('Gradient — koniec', input(slide.gradientTo, 'gradientTo', { type: 'color' })),
           field('Kąt gradientu', input(slide.gradientAngle, 'gradientAngle', { type: 'range', min: 0, max: 360 }))
         ] : []),
-        field('Wymagany w postępie', (() => { const check = input('', 'required', { type: 'checkbox' }); check.checked = slide.required; return check; })()),
         button('Ustaw obraz tła', 'background-image'),
-        button('Zastosuj tło do wszystkich slajdów', 'background-all'),
-        ...(slide.backgroundRef ? [button('Usuń obraz tła', 'clear-background')] : [])
+        ...(slide.backgroundRef ? [button('Usuń obraz tła', 'clear-background')] : []),
+        propertySection('Gotowe tła', 'background-presets', renderThemePresetPicker(slide)),
+        propertySection('Opcje slajdu', 'slide', field('Wymagany w postępie', (() => { const check = input('', 'required', { type: 'checkbox' }); check.checked = slide.required; return check; })()),
+          button('Zastosuj tło do wszystkich slajdów', 'background-all'), field('Identyfikator slajdu', input(slide.slideId, 'slideId', { readOnly: true }))),
+        settings
       );
     }
     elements.properties.replaceChildren(form);
@@ -1377,6 +1395,8 @@
       else if (clean === 'settings.theme') applyTheme(raw);
       else if (clean === 'settings.headingFont') state.presentation.settings.headingFont = raw;
       else if (clean === 'settings.bodyFont') state.presentation.settings.bodyFont = raw;
+      else if (clean === 'settings.showSlideNumbers') state.presentation.settings.showSlideNumbers = Boolean(raw);
+      else if (clean === 'settings.allowFullscreen') state.presentation.settings.allowFullscreen = Boolean(raw);
       else if (clean === 'progress.mode') state.presentation.progress.mode = raw;
     } else if (element) {
       const numeric = new Set(['fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'focalX', 'focalY', 'borderRadius', 'opacity', 'borderWidth', 'x', 'y', 'width', 'height', 'rotation', 'animationOrder']);
@@ -1748,6 +1768,7 @@
   function newPresentation() {
     if (!root.confirm('Utworzyć nową prezentację? Bieżący szkic na tym urządzeniu zostanie zastąpiony. Zapisz go najpierw, jeśli chcesz zachować zmiany.')) return;
     state.openRequest = (state.openRequest || 0) + 1; cleanupUrls();
+    clearSlideSearch();
     state.presentation = modelApi.createPresentation({ presentationId: newPresentationId() }); state.selectedSlideId = state.presentation.slides[0].slideId; state.selectedElementId = '';
     state.remoteId = ''; state.remoteSha = ''; state.undo = []; state.redo = []; saveLocal(); render(); setStatus('Nowa prezentacja jest gotowa.');
   }
@@ -1803,6 +1824,7 @@
     if (request !== state.openRequest) return;
     cleanupUrls();
     state.presentation = modelApi.parse(result.content, asset.filename);
+    clearSlideSearch();
     state.repositoryId = asset.repositoryId || result.repositoryId || state.repositoryId;
     state.remoteId = asset.filename; state.remoteSha = result.sha || asset.sha;
     state.selectedSlideId = state.presentation.slides[0].slideId; state.selectedElementId = ''; state.undo = []; state.redo = [];
@@ -2115,12 +2137,164 @@
     if (handle.includes('n')) { const nextY = Math.max(0, Math.min(original.y + original.height - min, original.y + dy)); element.height = original.height + original.y - nextY; element.y = nextY; }
   }
 
+  function bindAiSettings() {
+    const dialog = byId('presentation-ai-settings'), form = byId('presentation-ai-form');
+    const trigger = byId('presentation-ai-button'), fields = form.elements;
+    const preview = byId('presentation-ai-preview'), status = byId('presentation-ai-status');
+    let slide, presentation, timer;
+    function values() {
+      const settings = { aiHelpEnabled: fields.enabled.checked, aiScope: fields.scope.value, aiContext: fields.context.value.trim() };
+      const local = { aiScope: fields.slideScope.value, aiContext: fields.slideContext.value.trim() };
+      return { settings, local };
+    }
+    function refresh() {
+      clearTimeout(timer);
+      if (!slide || !dialog.open) return;
+      const { settings, local } = values();
+      const slides = presentation.slides.slice(), index = slides.indexOf(slide);
+      if (index < 0) return;
+      slides[index] = { ...slide, ...local };
+      const context = modelApi.aiContext({ ...presentation, slides, settings }, index);
+      fields.slideContext.disabled = local.aiScope === 'off';
+      const warning = context?.tooLong || context?.empty;
+      status.classList.toggle('is-error', Boolean(warning));
+      status.textContent = !context ? 'Na tym slajdzie pomoc AI jest wyłączona.'
+        : context.empty ? 'Uzupełnij kontekst autora. Bez niego uczeń nie będzie mógł zadać pytania.'
+        : context.tooLong ? 'Bieżący slajd przekracza limit 80 000 znaków. Skróć treść lub wybierz sam kontekst autora.'
+        : context.omitted ? 'Pominięte slajdy z powodu limitu długości — ' + context.omitted + '. Dołączono najbliższe slajdy.'
+        : 'Kontekst zajmuje ' + context.text.length.toLocaleString('pl') + ' z 80 000 znaków.';
+      const content = preview.querySelector('pre');
+      content.textContent = '';
+      if (preview.open && context && !warning) {
+        const data = JSON.parse(context.text);
+        content.textContent = [data.authorContext, data.slideContext, data.presentation, data.description,
+          ...(data.slides || []).map(item => item.number + '. ' + item.title + '\n' + item.text)].filter(Boolean).join('\n\n');
+      }
+      preview.hidden = !context || Boolean(warning);
+      return context;
+    }
+    trigger.addEventListener('click', () => {
+      slide = selectedSlide(); presentation = state.presentation;
+      if (!slide) return;
+      fields.enabled.checked = presentation.settings.aiHelpEnabled === true;
+      fields.scope.value = presentation.settings.aiScope || 'slide';
+      fields.context.value = presentation.settings.aiContext || '';
+      fields.slideScope.value = slide.aiScope || 'inherit';
+      fields.slideContext.value = slide.aiContext || '';
+      byId('presentation-ai-slide-label').textContent = modelApi.slideLabel(slide, presentation.slides.indexOf(slide));
+      preview.open = false;
+      dialog.showModal();
+      form.querySelector('.presentation-ai-fields').scrollTop = 0;
+      refresh();
+    });
+    form.addEventListener('input', event => {
+      clearTimeout(timer);
+      if (event.target.tagName === 'TEXTAREA') timer = setTimeout(refresh, 180);
+      else refresh();
+    });
+    preview.addEventListener('toggle', refresh);
+    form.querySelectorAll('[data-ai-dismiss]').forEach(button => button.addEventListener('click', () => dialog.close()));
+    dialog.addEventListener('close', () => { if (dialog.open) return; clearTimeout(timer); slide = presentation = null; });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (presentation !== state.presentation || selectedSlide() !== slide) { dialog.close(); return; }
+      const { settings, local } = values();
+      const context = refresh();
+      if (context?.tooLong) { fields.slideScope.focus(); return; }
+      if (context?.empty) {
+        fields.slideContext.focus(); return;
+      }
+      if (settings.aiHelpEnabled && !settings.aiContext && presentation.slides.some(item => {
+        const current = item === slide ? local : item;
+        return modelApi.aiScope(settings, current) === 'author' && !current.aiContext;
+      })) {
+        status.textContent = 'Dodaj wspólny kontekst autora dla slajdów bez własnych wskazówek.';
+        fields.context.focus(); return;
+      }
+      mutate(() => { Object.assign(presentation.settings, settings); Object.assign(slide, local); },
+        'Zastosowano ustawienia AI. Zapisz szkic lub opublikuj zmiany.');
+      dialog.close();
+    });
+  }
+
+  function clearSlideSearch() {
+    byId('presentation-slide-find').value = '';
+    byId('presentation-slide-result').textContent = '';
+  }
+  function bindSlideSearch() {
+    const toggle = byId('presentation-slides-toggle');
+    toggle.addEventListener('click', () => {
+      const expand = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(expand));
+      toggle.textContent = expand ? 'Zwiń' : 'Pokaż slajdy';
+    });
+    const input = byId('presentation-slide-find');
+    const result = byId('presentation-slide-result');
+    let previous = '', index = -1;
+    function find(next) {
+      const query = modelApi.normalizeSearch(input.value);
+      if (!query) { result.textContent = ''; previous = ''; return; }
+      if (query !== previous || !next) index = -1;
+      previous = query;
+      const matches = state.presentation.slides.filter((slide, i) => modelApi.matchesSlide(query, slide, i));
+      if (next && matches.length) {
+        index = (index + 1) % matches.length;
+        state.selectedSlideId = matches[index].slideId;
+        state.selectedElementId = ''; state.selectedElementIds.clear();
+        render();
+        elements.slides.querySelector('.is-selected')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
+      result.textContent = !matches.length ? 'Brak wyników' : (index >= 0 ? (index + 1) + ' z ' : 'Wyniki · ') + matches.length;
+    }
+    let timer;
+    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => find(false), 130); });
+    input.addEventListener('focus', () => { previous = ''; });
+    const advance = () => { clearTimeout(timer); find(true); };
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); advance(); } });
+    byId('presentation-slide-find-next').addEventListener('click', advance);
+  }
+
   function bind() {
+    bindAiSettings();
+    bindSlideSearch();
+    function placeMenu(menu) {
+      const popup = menu.querySelector('.presentation-menu-items');
+      if (!popup || !menu.open) return;
+      const anchor = menu.getBoundingClientRect(), stage = menu.closest('.presentation-stage-panel')?.getBoundingClientRect();
+      const left = Math.max(8, stage?.left || 0), right = Math.min(root.innerWidth - 8, stage?.right || root.innerWidth);
+      const width = Math.min(208, Math.max(100, right - left - 8));
+      popup.style.width = `${width}px`;
+      popup.style.left = `${Math.max(left, Math.min(anchor.left, right - width)) - anchor.left}px`;
+      popup.style.right = 'auto';
+      const below = Math.min(root.innerHeight - 12, stage?.bottom || root.innerHeight) - anchor.bottom - 8;
+      const above = anchor.top - Math.max(12, stage?.top || 0) - 8;
+      const upwards = below < 180 && above > below;
+      popup.style.top = upwards ? 'auto' : 'calc(100% + 6px)';
+      popup.style.bottom = upwards ? 'calc(100% + 6px)' : 'auto';
+      popup.style.maxHeight = `${Math.max(100, Math.min(360, upwards ? above : below))}px`;
+    }
+    elements.workspace.querySelectorAll('button[title]').forEach(node => { if (!node.getAttribute('aria-label')) node.setAttribute('aria-label', node.title); });
+    elements.workspace.querySelectorAll('.presentation-tool-menu').forEach(menu => {
+      menu.addEventListener('toggle', () => {
+        if (menu.open) { elements.workspace.querySelectorAll('.presentation-tool-menu[open]').forEach(other => { if (other !== menu) other.open = false; }); placeMenu(menu); }
+      });
+    });
+    root.addEventListener('resize', () => elements.workspace.querySelectorAll('.presentation-tool-menu[open]').forEach(placeMenu));
+    root.document.addEventListener('click', event => {
+      elements.workspace.querySelectorAll('.presentation-tool-menu[open]').forEach(menu => { if (!menu.contains(event.target)) menu.open = false; });
+    });
+    root.document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      const menu = elements.workspace.querySelector('.presentation-tool-menu[open]');
+      if (menu) { menu.open = false; menu.querySelector('summary').focus(); event.preventDefault(); event.stopImmediatePropagation(); }
+    });
     byId('presentation-library-refresh')?.addEventListener('click', async event => {
       const button = event.currentTarget; button.disabled = true;
       try { await loadLibrary(true); } finally { button.disabled = false; }
     });
     elements.workspace.addEventListener('click', (event) => {
+      const menu = event.target.closest('.presentation-tool-menu');
+      if (menu && event.target.closest('button')) menu.open = false;
       const add = event.target.closest('[data-presentation-add]'); if (add) return addElement(add.dataset.presentationAdd);
       const property = event.target.closest('[data-presentation-property-action]'); if (property) return propertyAction(property.dataset.presentationPropertyAction);
       const actionButton = event.target.closest('[data-presentation-action]');

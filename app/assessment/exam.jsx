@@ -15,9 +15,12 @@ function Answer({ question: q, value, change, disabled, getUrl }) {
   if (['short_text', 'number', 'open_answer'].includes(q.type)) {
     const multiline = q.type === 'open_answer' && q.multiline !== false;
     const Tag = multiline ? 'textarea' : 'input';
-    return <Tag {...common} className={`exam-text-answer${q.type === 'open_answer' ? ' exam-open-answer' : ''}`} type={multiline ? undefined : 'text'}
+    const limit = q.type === 'open_answer' ? 8000 : 10000;
+    return <><Tag {...common} className={`exam-text-answer${q.type === 'open_answer' ? ' exam-open-answer' : ''}`} type={multiline ? undefined : 'text'}
       rows={multiline ? 7 : undefined} inputMode={q.type === 'number' ? 'decimal' : 'text'} autoComplete="off" value={value ?? ''}
-      maxLength={q.type === 'open_answer' ? 8000 : undefined} aria-label="Twoja odpowiedź" onChange={(e) => change(e.target.value)} />;
+      maxLength={limit} aria-label="Twoja odpowiedź" aria-invalid={String(value ?? '').length > limit || undefined}
+      aria-describedby={q.type === 'open_answer' ? `answer-count-${q.questionId}` : undefined} onChange={(e) => change(e.target.value)} />
+      {q.type === 'open_answer' && <small id={`answer-count-${q.questionId}`} className="exam-answer-count" aria-live="off">{String(value ?? '').length} / {limit} znaków</small>}</>;
   }
   if (q.type === 'matching') return <div className="exam-matching">
     <div className="exam-matching-answer-legend">{q.right.filter((item) => item.images?.length).map((item) => <div key={item.answerId}><strong>{item.text}</strong><Images images={item.images} getUrl={getUrl} className="exam-answer-images" /></div>)}</div>
@@ -41,7 +44,7 @@ function Answer({ question: q, value, change, disabled, getUrl }) {
   return <div className="exam-blanks"><p className="exam-blank-sentence">{String(q.template || '').split(/(\{\{[^{}]*\}\})/).map((part, index) => {
     if (!/^\{\{[^{}]*\}\}$/.test(part)) return part;
     const blank = q.blanks[blankIndex++];
-    return blank ? <input {...common} key={index} className="exam-text-answer" data-blank-id={blank.blankId} value={value?.[blank.blankId] || ''}
+    return blank ? <input {...common} key={index} className="exam-text-answer" data-blank-id={blank.blankId} maxLength={2000} value={value?.[blank.blankId] || ''}
       placeholder={part.slice(2, -2)} aria-label={`Luka ${blankIndex}`} onChange={(e) => change({ ...(value || {}), [blank.blankId]: e.target.value })} /> : null;
   })}</p></div>;
 }
@@ -64,7 +67,9 @@ function Question({ question, index, attempt, getUrl, onAnswer, onConfirm, typeL
   const timedOut = attempt.timedOutQuestionIds?.includes(question.questionId);
   const immediate = attempt.exam.resultVisibility?.feedbackMode === 'immediate';
   const hasSource = Boolean(question.sourceText);
-  const useSplit = hasSource || splitScreen || question.splitScreen;
+  const useSplit = splitScreen ?? (hasSource || question.splitScreen);
+  const source = hasSource && <><small className="exam-source-eyebrow">Tekst źródłowy / Doświadczenie CKE</small>
+    <RichText className="exam-source-content" value={question.sourceText} format={question.promptFormat} /></>;
   function change(next) { if (confirmed || timedOut) return; setValue(next); onAnswer(question.questionId, next); }
   const prompt = <><small>{index + 1}. {typeLabel(question.type)}</small>
     <RichText as="h2" value={question.prompt || question.template} format={question.promptFormat} />
@@ -77,18 +82,24 @@ function Question({ question, index, attempt, getUrl, onAnswer, onConfirm, typeL
   return <article className={`exam-question${useSplit ? ' is-splitscreen' : ''}`} data-question-id={question.questionId} data-question-index={index}>
     {useSplit ? <div className="exam-splitscreen-layout">
       <aside className={`exam-splitscreen-col is-source${hasSource ? '' : ' is-prompt-col'}`}>
-        {hasSource ? <><small className="exam-source-eyebrow">Tekst źródłowy / Doświadczenie CKE</small>
-          <RichText className="exam-source-content" value={question.sourceText} format={question.promptFormat} /></> : prompt}
+        {hasSource ? source : prompt}
       </aside>
       <div className="exam-splitscreen-col is-interactive">{hasSource && prompt}{answer}</div>
-    </div> : <>{prompt}{answer}</>}
+    </div> : <>{hasSource && <aside className="exam-source-stacked">{source}</aside>}{prompt}{answer}</>}
   </article>;
 }
 register('exam-questions', ({ indices, attempt, ...adapters }) => <>{indices.map((index) => <Question key={`${attempt.attemptId}:${attempt.questions[index].questionId}`} question={attempt.questions[index]} index={index} attempt={attempt} {...adapters} />)}</>);
-register('exam-navigator', ({ attempt, visible, blocked, answerPresent, onNavigate }) => <>{attempt.questions.map((q, index) => <button type="button" key={q.questionId} data-question-index={index}
-  aria-label={`Pytanie ${index + 1}`} aria-current={visible.includes(index) ? 'step' : 'false'}
-  className={[visible.includes(index) && 'is-current', answerPresent(attempt.answers[q.questionId]) && 'is-answered', attempt.flags.includes(q.questionId) && 'is-flagged'].filter(Boolean).join(' ')}
-  disabled={blocked || (!attempt.exam.navigation.allowFreeNavigation && index > attempt.highestReachedIndex + 1)} onClick={() => onNavigate(index)}>{index + 1}</button>)}</>);
+register('exam-navigator', ({ attempt, currentIndex, blocked, answerPresent, onNavigate }) => {
+  const flagged = new Set(attempt.flags);
+  return <>{attempt.questions.map((q, index) => {
+    const answered = answerPresent(attempt.answers[q.questionId]);
+    return <button type="button" key={q.questionId} data-question-index={index}
+      aria-label={`Pytanie ${index + 1}, ${answered ? 'z odpowiedzią' : 'bez odpowiedzi'}${flagged.has(q.questionId) ? ', oznaczone' : ''}`}
+      aria-current={index === currentIndex ? 'step' : 'false'}
+      className={[index === currentIndex && 'is-current', answered && 'is-answered', flagged.has(q.questionId) && 'is-flagged'].filter(Boolean).join(' ')}
+      disabled={blocked || (!attempt.exam.navigation.allowFreeNavigation && index > attempt.highestReachedIndex + 1)} onClick={() => onNavigate(index)}>{index + 1}</button>;
+  })}</>;
+});
 register('exam-results', ({ questions }) => <LimitedList items={questions} label="pytań" renderItem={(q, index) => <article className="exam-result-question" key={q.questionId || index}>
   <RichText as="strong" value={`${index + 1}. ${q.prompt}`} format={q.promptFormat} />
   {Object.hasOwn(q, 'correct') && <small>{q.correct ? 'Odpowiedź poprawna' : 'Odpowiedź niepoprawna'}</small>}

@@ -26,7 +26,19 @@
     }
     return output;
   }
-  const api = { fit, length, editableText };
+  function renderFormula(node, item) {
+    const source = String(item.expression || 'H2O').trim();
+    if (root.ChemAssessmentText) {
+      const wrapped = /^(?:\\\(|\\\[|\$\$)/.test(source);
+      const expression = item.mode === 'chemistry' && !source.startsWith('\\ce{') ? `\\ce{${source}}` : source;
+      root.ChemAssessmentText.render(node, wrapped ? source : `\\[${expression}\\]`, { align: 'center', color: item.color });
+    } else node.textContent = source;
+    // The rich text renderer sets its own typography. Keep the slide's authored scale and palette.
+    node.style.color = item.color;
+    node.style.fontSize = length(item.fontSize);
+    node.style.lineHeight = '1.2';
+  }
+  const api = { fit, length, editableText, renderFormula };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ChemPresentationLayout = api;
 })(typeof window !== 'undefined' ? window : globalThis);

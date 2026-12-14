@@ -38,6 +38,7 @@ test('flashcard AI permission is opt-in, persists through publication and reject
 test('flashcard help uses the stored full card, both image owners and bounded conversation without grading', async t => {
   const h = fixture(t);
   h.definition.questions[0].front.text += 'x'.repeat(6500);
+  h.definition.questions[0].back.text += `${'x'.repeat(9000)} OSTATNIA INFORMACJA Z TYŁU`;
   const history = [{ role: 'user', content: 'Co to atom?' }, { role: 'assistant', content: 'Wyjaśnienie atomu.' }];
   const response = await h.send({ history });
   assert.equal(response.statusCode, 200, response.body);
@@ -46,11 +47,56 @@ test('flashcard help uses the stored full card, both image owners and bounded co
   assert.equal(request.module, 'chat'); assert.equal(request.userId, 'student-test'); assert.equal(runtime.timeoutMs, 25000);
   assert.ok(request.system.includes(h.definition.questions[0].front.text));
   assert.ok(request.system.includes('H2O')); assert.match(request.system, /Dwa atomy wodoru i jeden tlenu/);
+  assert.match(request.system, /OSTATNIA INFORMACJA Z TYŁU/);
   assert.deepEqual(request.messages, [...history, { role: 'user', content: 'Wyjaśnij wiązania.' }]);
   assert.equal(request.attachments.length, 2);
   assert.deepEqual(h.reads.map(args => [args[0], args[1], args[2], args[3], args[4].repositoryId, args[4].variant]), [
     ['local', 'quiz', 'chemia', 'photos/front.png', 'glowne', 'thumbnail'], ['shared', '', '', 'assets/shared/back.webp', 'druga', 'thumbnail']
   ]);
+});
+
+test('one reused image keeps captions from both sides while repository owners remain separate', async t => {
+  const h = fixture(t), question = h.definition.questions[0];
+  question.front.images = [{ ref: 'photos/diagram.png', alt: 'Schemat z przodu' }];
+  question.back.images = [
+    { ref: 'photos/diagram.png', repositoryId: 'glowne', alt: 'Dokładny opis odpowiedzi' },
+    { ref: 'photos/diagram.png', repositoryId: 'druga', alt: 'Inny obraz w innej bibliotece' }
+  ];
+  question.explanation += '\n![Podpis w omówieniu](photos/diagram.png)';
+  const response = await h.send();
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(h.reads.length, 2);
+  assert.deepEqual(h.reads.map(args => args[4].repositoryId), ['glowne', 'druga']);
+  assert.equal(h.requests[0][0].attachments.length, 2);
+  for (const text of ['Schemat z przodu', 'Dokładny opis odpowiedzi', 'Podpis w omówieniu', 'Inny obraz w innej bibliotece']) assert.ok(h.requests[0][0].system.includes(text));
+});
+
+test('large illustrated cards limit media reads to 24 and two at a time without dropping text descriptions', async t => {
+  const h = fixture(t), question = h.definition.questions[0];
+  question.front.images = []; question.back.images = [];
+  question.front.text = Array.from({ length: 30 }, (_, i) => `![Ilustracja ${i + 1}](photos/diagram-${i + 1}.png)`).join('\n');
+  let active = 0, maximum = 0, reads = 0;
+  t.mock.method(repository, 'readMedia', async () => {
+    reads++; active++; maximum = Math.max(maximum, active);
+    await new Promise(resolve => setImmediate(resolve)); active--;
+    return { buffer: Buffer.from('image'), mimeType: 'image/png' };
+  });
+  const response = await h.send();
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(reads, 24); assert.equal(maximum, 2);
+  assert.equal(h.requests[0][0].attachments.length, 24);
+  assert.match(h.requests[0][0].system, /Ilustracja 30/);
+  assert.match(h.requests[0][0].system, /Nie otrzymujesz obrazów 25, 26, 27, 28, 29, 30/);
+  assert.match(JSON.parse(response.body).warning, /opis/);
+});
+
+test('turning author permission off also blocks follow-ups from an already open conversation', async t => {
+  const h = fixture(t);
+  assert.equal((await h.send()).statusCode, 200);
+  h.definition.questions[0].aiHelpEnabled = false;
+  const response = await h.send({ history: [{ role: 'user', content: 'Wyjaśnij wiązania.' }, { role: 'assistant', content: 'Odpowiedź' }] });
+  assert.equal(response.statusCode, 403);
+  assert.equal(h.requests.length, 1);
 });
 
 test('AI is never called for disabled, unpublished, inactive, locked or forged flashcards', async t => {

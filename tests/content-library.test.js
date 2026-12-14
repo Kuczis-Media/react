@@ -43,6 +43,27 @@ test('content repository configuration never exposes the GitHub token', () => {
   assert.doesNotMatch(JSON.stringify(visible), /github_pat_secret/);
 });
 
+test('lesson media assignment is explicit, optional and bound to an existing repository and root for both providers', () => {
+  for (const provider of ['github', 'gitea']) {
+    const key = provider === 'github' ? 'GITHUB_CONTENT_REPOSITORIES' : 'GITEA_CONTENT_REPOSITORIES';
+    const env = { GIT_PROVIDER: provider, GITEA_BASE_URL: 'https://git.example', GITEA_TOKEN: 'fixture-gitea', GITHUB_CONTENT_TOKEN: 'fixture-github' };
+    const entries = [{ id: 'default', label: 'Materiały lekcji', repository: 'school/exams', default: true }, { id: 'lessons', label: 'Lekcje', repository: 'school/materials', root: 'kursy/medycyna', lessonMedia: true }];
+    env[key] = JSON.stringify(entries);
+    const internal = repository.repositoryConfigs(env), visible = repository.publicConfigurations(env);
+    assert.equal(internal[1].lessonMedia, true); assert.equal(visible[1].lessonMedia, true); assert.equal(visible[1].root, 'kursy/medycyna');
+    assert.equal(Object.hasOwn(visible[0], 'lessonMedia'), false, 'A label or default flag never implies ownership');
+    assert.doesNotMatch(JSON.stringify(visible), /fixture-/);
+    for (const value of ['true', 1, null]) {
+      env[key] = JSON.stringify([{ ...entries[0], lessonMedia: value }]);
+      assert.throws(() => repository.repositoryConfigs(env), { code: 'CONTENT_REPOSITORIES_INVALID' });
+    }
+    env[key] = JSON.stringify(entries.map(entry => ({ ...entry, lessonMedia: true })));
+    assert.throws(() => repository.repositoryConfigs(env), { code: 'CONTENT_REPOSITORIES_INVALID' });
+    env[key] = JSON.stringify(entries.map(({ lessonMedia, ...entry }) => entry));
+    assert.ok(repository.repositoryConfigs(env).every(entry => !entry.lessonMedia));
+  }
+});
+
 test('content repository selects one of several allowlisted repositories without exposing tokens', () => {
   const env = {
     GITHUB_CONTENT_TOKEN: 'github_pat_shared',

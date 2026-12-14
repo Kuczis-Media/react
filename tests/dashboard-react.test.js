@@ -314,3 +314,40 @@ test('a slow initial progress response cannot overwrite a fresher back-navigatio
   await tick();
   assert.match(host.textContent, /75%/);
 });
+
+test('filtering by type and Polish text keeps the original sequence gate', t => {
+  const model = parser.parse('# Kurs\n## Dział\n### Grupa\n- [Start](/members/module/lesson/?file=demo.md)\n- [Łączniki](/members/module/presentation/?presentation=test)');
+  model.sections[0].groups[0].navigation = 'sequential';
+  const h = harness(t, model);
+  h.controller.search('laczniki', true, 'presentation');
+  const found = h.content.querySelector('.resource-card');
+  assert.equal(found.dataset.sequenceIndex, '1');
+  assert.equal(found.querySelector('a').hasAttribute('href'), false);
+  h.controller.search('laczniki', true, 'lesson');
+  assert.equal(h.content.querySelectorAll('.resource-card').length, 0);
+});
+
+for (const renderer of ['react','legacy']) {
+  test('dashboard type buttons, compact view and keyboard palette cooperate in ' + renderer, async t => {
+    const h = await bootDashboard(t, { renderer, markdown: '# Kurs\n## Dział\n- [Lekcja](/members/module/lesson/?file=demo.md)\n- [Slajdy](/members/module/presentation/?presentation=test)' });
+    const {document:d,window:w} = h;
+    w.eval(fs.readFileSync(path.join(project, 'public/assets/js/command-palette.js'), 'utf8'));
+    d.querySelector('#material-types [data-material-type="presentation"]').click();
+    assert.equal(d.getElementById('material-count').textContent, '1 z 4');
+    d.getElementById('material-view').click();
+    assert.equal(d.getElementById('markdown-sections').classList.contains('is-compact'), true);
+    d.getElementById('resource-search').focus();
+    assert.equal(d.getElementById('command-palette-modal').hidden, true);
+    d.getElementById('course-shortcuts').click();
+    const palette = d.getElementById('command-palette-input');
+    palette.value = 'lekcja';
+    palette.dispatchEvent(new w.Event('input'));
+    palette.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Enter'}));
+    await new Promise(resolve => setTimeout(resolve, 180));
+    assert.equal(d.getElementById('command-palette-modal').hidden, true);
+    assert.equal(d.querySelector('#material-types [aria-pressed=true]').dataset.materialType, 'all');
+    assert.equal(d.getElementById('resource-search').value, 'lekcja');
+    assert.equal(d.getElementById('material-count').textContent, '1 z 4');
+    assert.equal(h.calls.fetch.length, 1);
+  });
+}

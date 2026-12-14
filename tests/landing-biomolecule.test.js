@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../public/assets/js/landing-biomolecule.js'), 'utf8');
 
 function setup({ motion = true, reduced = false, image = false, loading = false } = {}) {
-  const nodes = [], timers = new Map(), docEvents = {}, winEvents = {}, mediaEvents = {};
+  const nodes = [], timers = new Map(), idle = new Map(), docEvents = {}, winEvents = {}, mediaEvents = {};
   let sequence = 0, registered = false, intersect, mutate;
   function node(tag = 'div') {
     const item = { tag, dataset: {}, attrs: {}, events: {}, eventOptions: {}, children: [], textContent: '', hidden: false, loads: 0, unloads: 0,
@@ -30,6 +30,7 @@ function setup({ motion = true, reduced = false, image = false, loading = false 
     },
     matchMedia: () => media, customElements: { get: () => registered ? function Viewer() {} : undefined },
     setTimeout: (callback) => { timers.set(++sequence, callback); return sequence; }, clearTimeout: (id) => timers.delete(id),
+    requestIdleCallback: (callback) => { idle.set(++sequence, callback); return sequence; }, cancelIdleCallback: id => idle.delete(id),
     addEventListener: (name, callback) => { winEvents[name] = callback; },
     IntersectionObserver: class { constructor(callback) { intersect = callback; } observe() {} },
     MutationObserver: class { constructor(callback) { mutate = callback; } observe() {} }
@@ -40,7 +41,8 @@ function setup({ motion = true, reduced = false, image = false, loading = false 
   return { context, host, home, stage, status, toggle, retry, media, root, nodes, timers, docEvents, winEvents, mediaEvents, flush,
     visible(value = true) { intersect([{ isIntersecting: value }]); },
     async readyPlayer() { registered = true; nodes.findLast((item) => item.tag === 'script' && !item.removed)?.onload(); await flush(); },
-    motion(value) { motion = value; mutate(); }, changed: () => mutate()
+    motion(value) { motion = value; mutate(); }, changed: () => mutate(),
+    idle() { const callbacks = [...idle.values()]; idle.clear(); callbacks.forEach(callback => callback()); }
   };
 }
 
@@ -73,6 +75,8 @@ test('3D player loads only when visible and selected, once, without delaying pag
   env.visible(); assert.equal(env.nodes.filter((item) => item.tag === 'script').length, 0);
   delete env.root.dataset.landingLoading; env.changed();
   env.visible(); env.docEvents['chemdisk-landing-applied']();
+  assert.equal(env.nodes.filter((item) => item.tag === 'script').length, 0, 'The first render does not download WebGL');
+  env.toggle.events.click();
   assert.equal(env.nodes.filter((item) => item.tag === 'script').length, 1);
   await env.readyPlayer();
   const viewer = env.stage.children[0];
@@ -83,6 +87,17 @@ test('3D player loads only when visible and selected, once, without delaying pag
   assert.equal(env.timers.size, 0);
 });
 
+test('the original 3D scene starts automatically during idle after the page is ready, without requiring a click', async () => {
+  const env = setup(); env.visible();
+  assert.equal(env.nodes.filter(item => item.tag === 'script').length, 0);
+  env.docEvents['nextmed-landing-ready'](); env.idle();
+  assert.equal(env.nodes.filter(item => item.tag === 'script').length, 1);
+  await env.readyPlayer(); env.stage.children[0].events['load-complete']();
+  assert.equal(env.host.dataset.modelState, 'ready');
+  assert.equal(env.toggle.attrs['aria-pressed'], 'true');
+  assert.equal(env.stage.children[0].attrs.url, 'https://prod.spline.design/1gCKLbyQZHQvxlYX/scene.splinecode');
+});
+
 test('image mode, reduced motion and global animation settings avoid loading the WebGL engine', () => {
   for (const options of [{ image: true }, { reduced: true }, { motion: false }]) {
     const env = setup(options); env.visible();
@@ -91,7 +106,7 @@ test('image mode, reduced motion and global animation settings avoid loading the
 });
 
 test('banner and side-card share one unchanged scene and script, including switching back from an image', async () => {
-  const env = setup(); env.visible(); await env.readyPlayer();
+  const env = setup(); env.visible(); env.toggle.events.click(); await env.readyPlayer();
   const viewer = env.stage.children[0]; viewer.events['load-complete']();
   const originalAttributes = { ...viewer.attrs }, unloads = viewer.unloads;
   for (const choice of ['biomolecule-banner', 'biomolecule', 'biomolecule-banner']) {
@@ -116,13 +131,13 @@ test('banner and side-card share one unchanged scene and script, including switc
 });
 
 test('offscreen, hidden tab and pause release the scene; returning resumes it without reimporting the player', async () => {
-  const env = setup(); env.visible(); await env.readyPlayer();
+  const env = setup(); env.visible(); env.toggle.events.click(); await env.readyPlayer();
   const viewer = env.stage.children[0]; viewer.events['load-complete']();
   env.visible(false); assert.ok(viewer.unloads >= 1);
   env.visible(); assert.ok(viewer.loads >= 2);
   viewer.events['load-complete']();
   env.toggle.events.click(); assert.equal(env.host.dataset.modelState, 'paused');
-  assert.equal(env.toggle.attrs['aria-pressed'], 'true');
+  assert.equal(env.toggle.attrs['aria-pressed'], 'false');
   env.toggle.events.click(); viewer.events['load-complete']();
   env.context.document.hidden = true; env.docEvents.visibilitychange();
   assert.equal(env.host.dataset.modelState, 'paused');
@@ -134,7 +149,7 @@ test('offscreen, hidden tab and pause release the scene; returning resumes it wi
 
 test('network errors and timeouts show fallback, require explicit retry, and do not leave an endless loading state', async () => {
   for (const timeout of [false, true]) {
-    const env = setup(); env.visible();
+    const env = setup(); env.visible(); env.toggle.events.click();
     const script = env.nodes.find((item) => item.tag === 'script');
     if (timeout) [...env.timers.values()].forEach((callback) => callback());
     else script.onerror();
@@ -152,7 +167,7 @@ test('network errors and timeouts show fallback, require explicit retry, and do 
 });
 
 test('late completion after disabling animation or retrying cannot restart the wrong scene', async () => {
-  const env = setup(); env.visible(); await env.readyPlayer();
+  const env = setup(); env.visible(); env.toggle.events.click(); await env.readyPlayer();
   const first = env.stage.children[0];
   env.motion(false); first.events['load-complete']();
   assert.equal(env.host.dataset.modelState, 'paused');
@@ -173,7 +188,7 @@ test('standalone export keeps the model controller and the model does not overla
   const css = fs.readFileSync(require.resolve('../public/assets/start_site/style.css'), 'utf8');
   assert.match(html, /src="\/assets\/js\/landing-biomolecule.js"/);
   assert.match(builder, /fetchStaticText\('\/assets\/js\/landing-biomolecule.js'\)/);
-  assert.match(builder, /\[motionJs, runtimeJs, moleculeJs\]/);
+  assert.match(builder, /runtimeJs, moleculeJs\]/);
   assert.match(css, /\.hero-model-canvas \{ position: relative/);
   assert.match(css, /\.hero-model-stage \{ position: absolute; inset: 0/);
   assert.match(css, /\.home\.has-biomolecule-banner \.hero-model \{ position: absolute; inset: 0; z-index: 0;/);

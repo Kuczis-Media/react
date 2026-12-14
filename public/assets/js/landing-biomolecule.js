@@ -13,11 +13,32 @@
   const retry = host.querySelector('[data-model-retry]');
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   let viewer = null, playerPromise = null, timer = 0;
-  let visible = !('IntersectionObserver' in window), paused = false, failed = false, starting = false;
+  let autoHandle = null, autoUsesIdle = false;
+  let visible = !('IntersectionObserver' in window), requested = false, paused = false, failed = false, starting = false;
   const motionAllowed = () => !reduced.matches && document.documentElement.classList.contains('motion-enabled');
   const selected = () => !home.hidden && home.dataset.heroVisual !== 'image';
-  const shouldRun = () => selected() && visible && !document.hidden && !paused && motionAllowed()
+  const shouldRun = () => requested && selected() && visible && !document.hidden && !paused && motionAllowed()
     && document.documentElement.dataset.landingLoading !== 'true';
+
+  function cancelAutomaticStart() {
+    if (autoHandle === null) return;
+    if (autoUsesIdle) window.cancelIdleCallback?.(autoHandle);
+    else window.clearTimeout(autoHandle);
+    autoHandle = null;
+  }
+  function scheduleAutomaticStart() {
+    if (requested || autoHandle !== null) return;
+    const start = () => {
+      autoHandle = null;
+      if (requested) return;
+      requested = true;
+      void configure();
+    };
+    // Let the page's text, navigation and chosen image render first. The exact
+    // interactive scene still starts automatically, independently of first paint.
+    autoUsesIdle = typeof window.requestIdleCallback === 'function';
+    autoHandle = autoUsesIdle ? window.requestIdleCallback(start, { timeout: 1200 }) : window.setTimeout(start, 200);
+  }
 
   // Spline's canvas cancels wheel events for its camera/page-scroll controls.
   // Keep native page scrolling (including trackpad momentum and Ctrl+zoom),
@@ -33,7 +54,7 @@
   function fail() {
     clearTimer(); failed = true;
     viewer?.unload?.();
-    message('error', 'Model jest chwilowo niedostępny. Pozostała część strony działa normalnie.');
+    message('error', 'Model 3D jest chwilowo niedostępny.');
   }
   function loadPlayer() {
     if (window.customElements?.get('spline-viewer')) return Promise.resolve();
@@ -70,7 +91,7 @@
       // A request can finish after the visitor disables motion or leaves the
       // page. Release the completed scene as well, not just its DOM element.
       if (!shouldRun() || failed) { viewer.unload?.(); return; }
-      message('ready', 'Model 3D · porusz kursorem i odkrywaj');
+      message('ready', window.matchMedia('(pointer: coarse)').matches ? 'Model 3D · dotknij i przesuń' : 'Model 3D · porusz kursorem');
     });
     viewer.addEventListener('context-loss', () => { if (viewer === instance && shouldRun()) fail(); });
     stage.append(viewer);
@@ -78,11 +99,11 @@
   async function configure() {
     host.hidden = !selected();
     toggle.hidden = !motionAllowed();
-    toggle.textContent = paused ? 'Włącz model' : 'Zatrzymaj model';
-    toggle.setAttribute('aria-pressed', String(paused));
+    toggle.textContent = !requested ? 'Wczytaj model teraz' : paused ? 'Wznów model 3D' : 'Zatrzymaj model';
+    toggle.setAttribute('aria-pressed', String(requested && !paused));
     if (!shouldRun()) {
       clearTimer(); viewer?.unload?.();
-      if (!failed) message('paused', 'Model 3D jest zatrzymany.');
+      if (!failed) message('paused', requested ? 'Model 3D jest zatrzymany.' : 'Model 3D wczyta się w tle.');
       return;
     }
     if (failed || starting) return;
@@ -96,7 +117,12 @@
     } catch { fail(); }
     finally { starting = false; }
   }
-  toggle.addEventListener('click', () => { paused = !paused; void configure(); });
+  toggle.addEventListener('click', () => {
+    cancelAutomaticStart();
+    if (!requested) { requested = true; paused = false; }
+    else paused = !paused;
+    void configure();
+  });
   retry.addEventListener('click', () => {
     // Retry is explicit: neither scrolling nor editing text repeats a failed
     // scene download. No Netlify Function or AI request is involved.
@@ -116,9 +142,14 @@
     });
   }
   document.addEventListener('chemdisk-landing-applied', () => { void configure(); });
+  document.addEventListener('nextmed-landing-ready', scheduleAutomaticStart);
   document.addEventListener('visibilitychange', () => { void configure(); });
   reduced.addEventListener?.('change', () => { void configure(); });
-  window.addEventListener('pagehide', () => { clearTimer(); viewer?.unload?.(); });
-  window.addEventListener('pageshow', () => { void configure(); });
+  window.addEventListener('pagehide', () => { cancelAutomaticStart(); clearTimer(); viewer?.unload?.(); });
+  window.addEventListener('pageshow', () => {
+    if (!requested && (document.documentElement.dataset.landingReady === 'true' || !window.NextMedLandingSource)) scheduleAutomaticStart();
+    void configure();
+  });
+  if (document.documentElement.dataset.landingReady === 'true' || !window.NextMedLandingSource) scheduleAutomaticStart();
   void configure();
 })();

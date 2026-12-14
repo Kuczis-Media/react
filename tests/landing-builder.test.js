@@ -334,7 +334,7 @@ test('landing draft is separate from published content and public endpoint never
   model.sections[0].title = 'Tylko draft';
   const draft = await landing.saveDraft(store, model, 'admin-1');
   let response = await publicEndpoint.handler({ httpMethod: 'GET' });
-  assert.deepEqual(JSON.parse(response.body), { active: false });
+  assert.deepEqual(JSON.parse(response.body), { active: false, published: false });
   assert.match(response.headers['Netlify-CDN-Cache-Control'], /durable/);
   assert.match(response.headers['Cache-Control'], /max-age=60/);
   draft.sections[0].title = 'Wersja publiczna';
@@ -435,12 +435,12 @@ test('landing builder uses textContent and server normalization instead of arbit
   assert.match(studio, /rel="preconnect" href="https:\/\/cdn\.jsdelivr\.net"/);
   assert.doesNotMatch(builder, /innerHTML\s*=/);
   assert.match(runtime, /textContent\s*=/);
-  assert.match(runtime, /fetchPayload\(FUNCTION_ENDPOINT,\s*'default'\)/);
+  assert.match(runtime, /fetchPayload\(staticUrl \|\| FUNCTION_ENDPOINT/);
   assert.match(runtime, /nextmed-landing-config/);
   assert.match(runtime, /branding/);
   assert.doesNotMatch(runtime, /innerHTML\s*=/);
-  assert.match(studio, /Edytor strony głównej/);
-  assert.match(studio, /Logo i obrazy strony/);
+  assert.match(studio, /Strona i wygląd/);
+  assert.doesNotMatch(studio, /<strong>(?:Logo i obrazy strony|Edytor strony głównej|Publikacja strony głównej)<\/strong>/);
   assert.match(studio, /Limity i użycie AI/);
   assert.match(studio, /Postępy i raporty/);
   assert.match(netlifyConfig, /node_bundler\s*=\s*"esbuild"/);

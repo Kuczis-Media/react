@@ -135,10 +135,11 @@
             <circle cx="11" cy="11" r="6.5"></circle>
             <path d="m16 16 4 4"></path>
           </svg>
-          <input id="resource-search" type="search" placeholder="Szukaj materiału lub narzędzia…" aria-label="Szukaj materiału lub narzędzia" autocomplete="off" />
+          <input id="resource-search" type="search" placeholder="Szukaj…" aria-label="Szukaj materiału lub narzędzia" autocomplete="off" />
           <kbd aria-hidden="true">/</kbd>
         </label>
 
+        <button type="button" id="course-shortcuts" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" title="Skróty (Ctrl lub ⌘ + K)">Skróty</button>
         <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Włącz ciemny motyw" aria-pressed="false" title="Włącz ciemny motyw">
           <svg class="theme-icon theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M20 15.2A8.4 8.4 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"></path>
@@ -190,6 +191,21 @@
         <div class="dashboard-message" id="dashboard-message" role="status" aria-live="polite" hidden></div>
         <section class="dashboard-bento" id="dashboard-bento" aria-label="Pulpit i skróty kursanta" hidden></section>
         <section class="study-dashboard" id="study-dashboard" aria-label="Nauka i fiszki" hidden></section>
+
+        <section class="course-tools" id="course-tools" aria-labelledby="materials-title" hidden>
+          <div class="course-tools-head">
+            <h2 id="materials-title">Materiały</h2>
+            <span id="material-count" aria-live="polite"></span>
+            <button type="button" id="material-clear" hidden>Wyczyść filtry</button>
+            <button type="button" id="material-view" aria-label="Widok listy" aria-pressed="false" aria-controls="markdown-sections">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+                <path d="M2 4h1m4 0h11M2 10h1m4 0h11M2 16h1m4 0h11"/>
+              </svg>
+              Lista
+            </button>
+          </div>
+          <div id="material-types" role="group" aria-label="Rodzaj materiału"></div>
+        </section>
 
         <div class="sections" id="markdown-sections" aria-live="polite" aria-busy="true">
           <section class="loading-section" aria-label="Wczytywanie materiałów">

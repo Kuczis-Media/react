@@ -236,3 +236,19 @@ test('disabled question shuffling preserves authored order, including sampled ca
   const shuffled={...base,randomization:{questionOrder:true}};
   assert.notDeepEqual(ids(shuffled),questions.map(q=>q.questionId));
 });
+
+test('manual single column keeps the source and a new attempt restores the default layout', () => {
+  const ui = createPlayerWithQuestions([{ questionId:'source', type:'short_text', prompt:'Wynik?', sourceText:'Treść wprowadzenia' }]);
+  ui.renderQuestions();
+  ui.toggleSplitScreen();
+  const article = ui.elements.questionList.children[0];
+  assert.ok(!article.classList.contains('is-splitscreen'));
+  assert.equal(article.children[0].className, 'exam-source-stacked');
+  assert.equal(article.children[0].children[1].textContent, 'Treść wprowadzenia');
+  assert.equal(ui.elements.splitScreenBtn.getAttribute('aria-pressed'), 'false');
+  ui.initializeAttempt(structuredClone(ui.server), false);
+  ui.renderQuestions();
+  assert.ok(ui.elements.questionList.children[0].classList.contains('is-splitscreen'));
+  ui.state.attempt = null;
+  assert.doesNotThrow(() => ui.toggleSplitScreen());
+});

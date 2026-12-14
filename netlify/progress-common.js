@@ -433,7 +433,21 @@ function mergeLessonAnswers(existingInput, incomingInput, now) {
         && Date.parse(incomingUpdatedAt) < Date.parse(previousUpdatedAt)
       )
     ) return;
-    result[questionId] = normalizeLessonAnswer(incoming, previous, now);
+    const merged = normalizeLessonAnswer(incoming, previous, now);
+    const previousAiAt = Date.parse(previous.aiCheckedAt || '') || 0;
+    const incomingAiAt = Date.parse(isoDate(incoming.aiCheckedAt) || '') || 0;
+    if (
+      merged.answer === previous.answer
+      && merged.version === previous.version
+      && previousAiAt > incomingAiAt
+    ) {
+      // Answer saves and AI reviews are separate requests. A delayed save of the
+      // same answer must not erase a newer review that has already reached storage.
+      for (const key of ['aiUsed', 'aiCheckedAnswerVersion', 'aiResponse', 'aiCheckedAt']) {
+        merged[key] = previous[key];
+      }
+    }
+    result[questionId] = merged;
   });
   return Object.fromEntries(Object.entries(result).slice(-MAX_LESSON_ANSWERS));
 }

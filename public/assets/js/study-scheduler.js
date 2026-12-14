@@ -7,13 +7,37 @@
   const DAY = 86400000, MINUTE = 60000;
   const MODES = Object.freeze({ all: 'Wszystkie karty', due: 'Do powtórzenia dzisiaj', new: 'Nowe', failed: 'Błędne', hard: 'Trudne' });
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Number(v) || 0));
+  const DEFAULT_SETTINGS = Object.freeze({ againMinutes: 1, hardMinutes: 240, goodDays: 1, easyDays: 3, intervalMultiplier: 1, maxIntervalDays: 365 });
+  const SETTINGS_LIMITS = Object.freeze({ againMinutes: [1, 60], hardMinutes: [10, 720], goodDays: [1, 30], easyDays: [1, 90], intervalMultiplier: [.5, 2], maxIntervalDays: [30, 3650] });
+  function normalizeSettings(value) {
+    const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    const settings = {};
+    for (const [key, [min, max]] of Object.entries(SETTINGS_LIMITS)) {
+      const number = typeof source[key] === 'number' && Number.isFinite(source[key]) ? source[key] : DEFAULT_SETTINGS[key];
+      settings[key] = key === 'intervalMultiplier' ? Math.round(clamp(number, min, max) * 100) / 100 : Math.round(clamp(number, min, max));
+    }
+    settings.hardMinutes = Math.max(settings.againMinutes, settings.hardMinutes);
+    settings.easyDays = Math.max(settings.goodDays, settings.easyDays);
+    settings.maxIntervalDays = Math.max(settings.easyDays, settings.maxIntervalDays);
+    return settings;
+  }
+  function validSettings(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !Object.hasOwn(DEFAULT_SETTINGS, key))) return false;
+    const settings = { ...DEFAULT_SETTINGS, ...value };
+    for (const [key, [min, max]] of Object.entries(SETTINGS_LIMITS)) {
+      const number = settings[key];
+      if (typeof number !== 'number' || !Number.isFinite(number) || number < min || number > max || (key !== 'intervalMultiplier' && !Number.isInteger(number))) return false;
+    }
+    return settings.againMinutes <= settings.hardMinutes && settings.hardMinutes / 1440 <= settings.goodDays
+      && settings.goodDays <= settings.easyDays && settings.easyDays <= settings.maxIntervalDays;
+  }
   // NextMed interval ladder; four ratings resemble Anki, not SM-2 or FSRS.
-  function fuzzInterval(interval, random = Math.random) {
+  function fuzzInterval(interval, random = Math.random, maximum = 365) {
     if (interval < 3) return interval;
     const fuzzRange = Math.min(1, interval * 0.05);
     const rnd = clamp(typeof random === 'function' ? random() : Number(random) || 0.5, 0, 1);
     const delta = (rnd * 2 - 1) * fuzzRange;
-    return Math.max(1, Math.min(365, Math.round((interval + delta) * 100) / 100));
+    return Math.max(1, Math.min(maximum, Math.round((interval + delta) * 100) / 100));
   }
 
   function formatInterval(intervalInDays) {
@@ -36,16 +60,17 @@
 
   function review(previous, grade, now = Date.now(), answer = null, correct = null, options = {}) {
     if (![1, 2, 3, 4].includes(grade) || !Number.isFinite(now)) throw new Error('INVALID_REVIEW');
-    const p = previous || {}, interval = clamp(p.interval, 0, 365), ease = clamp(p.ease || 1, .65, 1.6);
+    const settings = normalizeSettings(options?.schedule);
+    const p = previous || {}, interval = clamp(p.interval, 0, settings.maxIntervalDays), ease = clamp(p.ease || 1, .65, 1.6);
     const nextEase = Math.round(clamp(ease + ({ 1: -.15, 2: -.05, 3: .03, 4: .08 })[grade], .65, 1.6) * 100) / 100;
-    let nextInterval = grade === 1 ? MINUTE / DAY
-      : grade === 2 ? Math.max(1 / 6, Math.min(2, interval * .6))
-        : grade === 3 ? Math.max(1, interval * (1.5 + nextEase * .35))
-          : Math.max(3, interval * (2 + nextEase * .6));
+    let nextInterval = grade === 1 ? settings.againMinutes * MINUTE / DAY
+      : grade === 2 ? Math.max(settings.hardMinutes / 1440, Math.min(2, interval * .6 * settings.intervalMultiplier))
+        : grade === 3 ? Math.max(settings.goodDays, interval * (1.5 + nextEase * .35) * settings.intervalMultiplier)
+          : Math.max(settings.easyDays, interval * (2 + nextEase * .6) * settings.intervalMultiplier);
     if (options && options.fuzz) {
-      nextInterval = fuzzInterval(nextInterval, options.random);
+      nextInterval = fuzzInterval(nextInterval, options.random, settings.maxIntervalDays);
     }
-    const ms = Math.min(365 * DAY, Math.round(nextInterval * DAY));
+    const ms = Math.min(settings.maxIntervalDays * DAY, Math.round(nextInterval * DAY));
     const wasCorrect = typeof correct === 'boolean' ? correct : grade !== 1;
     const repetitions = Math.min(1e6, (p.repetitions || 0) + 1);
     const intervalDays = ms / DAY;
@@ -71,10 +96,10 @@
     };
   }
 
-  function predictIntervals(previous, now = Date.now()) {
+  function predictIntervals(previous, now = Date.now(), options = {}) {
     const predictions = {};
     [1, 2, 3, 4].forEach((grade) => {
-      const next = review(previous, grade, now);
+      const next = review(previous, grade, now, null, null, options);
       predictions[grade] = {
         interval: next.interval,
         dueAt: next.dueAt,
@@ -118,6 +143,6 @@
   }
   return Object.freeze({
     DAY, MINUTE, MODES, review, cards, select, matches, stats,
-    fuzzInterval, formatInterval, predictIntervals
+    fuzzInterval, formatInterval, predictIntervals, DEFAULT_SETTINGS, SETTINGS_LIMITS, normalizeSettings, validSettings
   });
 });

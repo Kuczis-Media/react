@@ -57,7 +57,7 @@
     const format = requestedFormat || (requestedFilename ? formatFromFilename(requestedFilename) : 'json');
     const filename = requestedFilename || `nowy-prompt.${format}`;
     const points = Array.isArray(source.points)
-      ? source.points.slice(0, MAX_POINTS).map(createPoint)
+      ? source.points.map(createPoint)
       : [];
     return {
       filename,
@@ -105,6 +105,9 @@
       if (!content || seen.has(currentNumber)) {
         throw new Error('Każdy punkt TXT musi mieć unikalny numer i niepustą instrukcję.');
       }
+      if (points.length >= MAX_POINTS) {
+        throw new Error(`Plik może zawierać maksymalnie ${MAX_POINTS} punktów.`);
+      }
       seen.add(currentNumber);
       points.push(createPoint({ number: currentNumber, content }, points.length));
     };
@@ -133,7 +136,11 @@
   function parsePrompt(source, rawFilename) {
     const filename = validateFilename(rawFilename);
     if (!filename) throw new Error('Nieprawidłowa nazwa pliku promptu.');
+    if (byteLength(typeof source === 'string' ? source : '') > MAX_FILE_BYTES) {
+      throw new Error('Plik promptu przekracza 256 KiB.');
+    }
     const format = formatFromFilename(filename);
+    let model;
     if (format === 'json') {
       let parsed;
       try {
@@ -143,9 +150,13 @@
       }
       const instruction = extractJsonPrompt(parsed);
       if (!instruction) throw new Error('JSON nie zawiera instrukcji w polu prompt, instructions, instruction, system, systemInstruction, text, value ani content.');
-      return createPrompt({ filename, format, instruction });
+      model = createPrompt({ filename, format, instruction });
+    } else {
+      model = createPrompt({ filename, format, points: parseTxt(source) });
     }
-    return createPrompt({ filename, format, points: parseTxt(source) });
+    const validation = validatePrompt(model);
+    if (!validation.valid) throw new Error(validation.errors[0].message);
+    return validation.prompt;
   }
 
   function byteLength(value) {
@@ -162,10 +173,12 @@
       .join('\n\n')}\n`;
   }
 
-  function validatePrompt(source) {
+  function validatePrompt(source = {}) {
     const prompt = createPrompt(source);
     const errors = [];
-    const filename = validateFilename(prompt.filename);
+    // Draft creation repairs missing defaults. Saving must check the actual
+    // input first, so an invalid name or number cannot silently change on disk.
+    const filename = validateFilename(source.filename);
     if (!filename) {
       errors.push({ code: 'INVALID_FILENAME', message: 'Nazwa musi kończyć się przez .json lub .txt i nie może zawierać ścieżki.' });
     } else if (formatFromFilename(filename) !== prompt.format) {
@@ -179,16 +192,21 @@
         errors.push({ code: 'PROMPT_TOO_LONG', message: `Instrukcja może mieć maksymalnie ${MAX_PROMPT_CHARS} znaków.` });
       }
     } else {
-      if (!prompt.points.length) errors.push({ code: 'EMPTY_POINTS', message: 'Dodaj co najmniej jeden punkt promptu.' });
-      if (prompt.points.length > MAX_POINTS) errors.push({ code: 'TOO_MANY_POINTS', message: `Plik może zawierać maksymalnie ${MAX_POINTS} punktów.` });
+      const sourcePoints = Array.isArray(source.points) ? source.points : [];
+      if (!sourcePoints.length) errors.push({ code: 'EMPTY_POINTS', message: 'Dodaj co najmniej jeden punkt promptu.' });
+      if (sourcePoints.length > MAX_POINTS) errors.push({ code: 'TOO_MANY_POINTS', message: `Plik może zawierać maksymalnie ${MAX_POINTS} punktów.` });
       const seen = new Set();
       prompt.points.forEach((point, index) => {
-        if (!Number.isSafeInteger(point.number) || point.number < 1 || point.number > 9999) {
+        const sourceNumber = sourcePoints[index]?.number;
+        const number = typeof sourceNumber === 'number' || typeof sourceNumber === 'string'
+          ? Number(sourceNumber)
+          : NaN;
+        if (!Number.isSafeInteger(number) || number < 1 || number > 9999) {
           errors.push({ code: 'INVALID_POINT_NUMBER', message: `Punkt ${index + 1} ma nieprawidłowy numer.` });
-        } else if (seen.has(point.number)) {
-          errors.push({ code: 'DUPLICATE_POINT_NUMBER', message: `Numer punktu ${point.number} występuje więcej niż raz.` });
+        } else if (seen.has(number)) {
+          errors.push({ code: 'DUPLICATE_POINT_NUMBER', message: `Numer punktu ${number} występuje więcej niż raz.` });
         }
-        seen.add(point.number);
+        seen.add(number);
         const content = point.content.trim();
         if (!content) errors.push({ code: 'EMPTY_POINT', message: `Punkt ${point.number || index + 1} nie ma instrukcji.` });
         if (content.length > MAX_PROMPT_CHARS) {

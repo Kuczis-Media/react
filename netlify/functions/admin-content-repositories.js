@@ -160,7 +160,7 @@ function currentConfiguration() {
 
 function normalizeRepository(value, index, current) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw apiError('INVALID_CONTENT_REPOSITORIES', 400);
-  const allowed = new Set(['id', 'label', 'repository', 'ref', 'root', 'default', 'secret']);
+  const allowed = new Set(['id', 'label', 'repository', 'ref', 'root', 'default', 'lessonMedia', 'secret']);
   if (Object.keys(value).some((key) => !allowed.has(key))) throw apiError('UNEXPECTED_FIELDS', 400);
   const id = clean(value.id).toLowerCase();
   const label = clean(value.label);
@@ -179,7 +179,8 @@ function normalizeRepository(value, index, current) {
     !SAFE_REPOSITORY_ID.test(id) || !label || label.length > 80 || hasUnsafeControls(label) ||
     !isSafeRepository(repository) || !SAFE_REF.test(ref) ||
     (root && (!SAFE_ROOT.test(root) || root.length > 300)) ||
-    (value.default != null && typeof value.default !== 'boolean')
+    (value.default != null && typeof value.default !== 'boolean') ||
+    (value.lessonMedia !== undefined && typeof value.lessonMedia !== 'boolean')
   ) throw apiError('INVALID_CONTENT_REPOSITORIES', 400);
   return {
     id,
@@ -188,6 +189,7 @@ function normalizeRepository(value, index, current) {
     ref,
     root,
     default: Boolean(value.default),
+    lessonMedia: value.lessonMedia === undefined ? existing?.lessonMedia === true : value.lessonMedia,
     tokenEnv,
     token: existing ? clean(existing.token) : ''
   };
@@ -205,6 +207,7 @@ function validateRepositorySet(repositories) {
     if (repository.default) defaults += 1;
   }
   if (defaults !== 1) throw apiError('CONTENT_REPOSITORY_DEFAULT_REQUIRED', 400);
+  if (repositories.filter(repository => repository.lessonMedia).length > 1) throw apiError('CONTENT_REPOSITORY_LESSON_MEDIA_CONFLICT', 400);
 }
 
 function resolveToken(repository, raw, current) {
@@ -533,6 +536,7 @@ function publicAdminRepository(repository) {
     ref: repository.ref,
     root: repository.root,
     default: Boolean(repository.default),
+    ...(repository.lessonMedia === true ? { lessonMedia: true } : {}),
     tokenConfigured: Boolean(repository.token),
     tokenEnv: SAFE_TOKEN_ENV.test(repository.tokenEnv || '') ? repository.tokenEnv : ''
   };
@@ -563,7 +567,8 @@ function serializeRepositoryConfiguration(repositories) {
     ref: repository.ref,
     root: repository.root,
     tokenEnv: repository.tokenEnv,
-    default: repository.default
+    default: repository.default,
+    ...(repository.lessonMedia === true ? { lessonMedia: true } : {})
   }));
   const serialized = JSON.stringify(configuration);
   if (Buffer.byteLength(serialized, 'utf8') > MAX_CONFIGURATION_BYTES) {

@@ -106,8 +106,10 @@ export function Images({ images = [], getUrl, className = 'exam-question-images'
   return images.length ? <div className={className}>{images.map((image, i) => <LazyImage key={`${image.repositoryId || ''}:${image.ref}:${i}`} image={image} getUrl={getUrl} />)}</div> : null;
 }
 
-export function LimitedList({ items, renderItem, pageSize = 24, label = 'elementów' }) {
-  const [limit, setLimit] = useState(pageSize);
+export function LimitedList({ items, renderItem, pageSize = 24, minimum = pageSize, label = 'elementów' }) {
+  const [visible, setLimit] = useState(pageSize);
+  const limit = Math.max(visible, minimum);
+  useLayoutEffect(() => { if (minimum > visible) setLimit(minimum); }, [minimum, visible]);
   return <>{items.slice(0, limit).map(renderItem)}{items.length > limit && <div className="react-list-more">
     <span>{Math.min(limit, items.length)} z {items.length} {label}</span>
     <button className="button mini-button" type="button" onClick={() => setLimit((value) => value + pageSize)}>Pokaż więcej</button>

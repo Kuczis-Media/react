@@ -515,6 +515,52 @@ test('lesson open answer normalization rejects unsafe ids and stale overwrites',
   assert.equal(stale.record.details.lessonAnswers.stable_question.version, 2);
 });
 
+test('out-of-order saves of the same lesson answer retain its newest AI review but allow a new answer version', () => {
+  const node = progressCommon.normalizeCatalog({ nodes: [{
+    id: 'lesson-review-race', type: 'lesson', progress: progress({ tracking: 'ON' }),
+    settings: { navigation: 'free', steps: [{ id: 'question' }, { id: 'review' }] }
+  }] }).nodes[0];
+  const answer = {
+    answer: 'Powstaje cząsteczka wody.', version: 1,
+    answeredAt: '2026-08-15T10:00:00.000Z', updatedAt: '2026-08-15T10:00:00.000Z',
+    aiUsed: false, aiCheckedAnswerVersion: 0, aiResponse: '', aiCheckedAt: ''
+  };
+  const write = (record, value) => merge(record, {
+    materialId: node.id, action: 'lesson_step', details: {
+      currentStepId: 'review', lessonAnswers: { water: value }
+    }
+  }, { node, now: '2026-08-15T10:10:00.000Z' }).record;
+  const original = write(null, answer);
+  const analyzed = write(original, {
+    ...answer, aiUsed: true, aiCheckedAnswerVersion: 1,
+    aiResponse: 'Ocena: Poprawna.\nPodano właściwy produkt.', aiCheckedAt: '2026-08-15T10:02:00.000Z'
+  });
+  const newest = analyzed.details.lessonAnswers.water;
+  for (const delayed of [answer, { ...answer, aiCheckedAt: undefined }, {
+    ...answer, aiUsed: true, aiCheckedAnswerVersion: 1, aiResponse: 'Starsze omówienie',
+    aiCheckedAt: '2026-08-15T10:01:00.000Z'
+  }]) {
+    const record = write(analyzed, delayed);
+    assert.deepEqual(record.details.lessonAnswers.water, newest,
+      'A delayed answer save or older AI review must not replace the newest review');
+  }
+  const newer = write(analyzed, {
+    ...answer, aiUsed: true, aiCheckedAnswerVersion: 1, aiResponse: 'Nowsze omówienie',
+    aiCheckedAt: '2026-08-15T10:03:00.000Z'
+  });
+  assert.equal(newer.details.lessonAnswers.water.aiResponse, 'Nowsze omówienie');
+  for (const nextAnswer of [answer.answer, 'Powstaje również nowe wiązanie.']) {
+    const edited = write(newer, {
+      ...answer, answer: nextAnswer, version: 2, updatedAt: '2026-08-15T10:04:00.000Z'
+    }).details.lessonAnswers.water;
+    assert.equal(edited.answer, nextAnswer);
+    assert.equal(edited.version, 2);
+    assert.equal(edited.aiUsed, false);
+    assert.equal(edited.aiCheckedAnswerVersion, 0);
+    assert.equal(edited.aiResponse, '');
+  }
+});
+
 test('lesson exam conditions stay locked after a failed attempt and unlock after pass or minimum score', () => {
   const examMaterialId = 'exam:default:egzamin-testowy';
   const node = progressCommon.normalizeCatalog({ nodes: [{

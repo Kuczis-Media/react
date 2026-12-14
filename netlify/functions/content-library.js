@@ -128,7 +128,7 @@ exports.handler = async function contentLibraryHandler(event = {}, context = {})
       });
       let references = 0;
       let source = '';
-      if (scope !== 'shared' && query.usage === '1') {
+      if (media.length && scope !== 'shared' && query.usage === '1') {
         try {
           const asset = await contentRepository.readAsset(materialKind, materialId, { repositoryId });
           source = asset.content;
@@ -136,9 +136,14 @@ exports.handler = async function contentLibraryHandler(event = {}, context = {})
           if (!(error instanceof contentRepository.ContentRepositoryError && error.status === 404)) throw error;
         }
       }
+      // Scan the saved material once, even when its folder contains thousands of files.
+      const counts = new Map();
+      for (const [ref] of source.matchAll(/\b(?:bank-)?photos\/[a-z0-9][a-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)(?![a-z0-9_.-])/gi)) {
+        const key = ref.toLowerCase();
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
       const assets = media.map((item) => {
-        const escaped = item.reference.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        const usageCount = source ? (source.match(new RegExp(escaped, 'g')) || []).length : 0;
+        const usageCount = counts.get(item.reference) || 0;
         references += usageCount;
         return { ...item, usageCount };
       });
@@ -254,7 +259,12 @@ async function mutateContent(event) {
 
 async function ensureMediaOwner(value) {
   if (value.scope === 'shared') return;
-  if (!['lesson', 'exam', 'presentation', 'quiz', 'question_bank'].includes(value.materialKind)) return;
+  // Lessons can be authored entirely in a local draft before the first publication.
+  // mediaLocation derives the photos directory from this same validated filename.
+  if (value.materialKind === 'lesson') {
+    contentRepository.validateFilename('lesson', value.materialId);
+    return;
+  }
   await contentRepository.readAsset(value.materialKind, value.materialId, {
     repositoryId: value.repositoryId
   });

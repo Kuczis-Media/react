@@ -45,7 +45,7 @@
 </head>
 <body>
   <header class="quiz-player-topbar">
-    <a href="/members/" data-brand-home aria-label="Wróć do panelu kursu"><span data-brand-logo-slot aria-hidden="true">N</span><strong><span data-brand-name>NextMed</span> · Quiz</strong></a>
+    <a href="/members/" data-brand-home aria-label="Wróć do panelu kursu"><span data-brand-logo-slot aria-hidden="true">N</span><strong><span data-brand-name>NextMed</span> · <span id="quiz-player-kind">Quiz</span></strong></a>
     <div><span id="quiz-player-save" role="status" aria-live="polite">Gotowe</span><button id="quiz-player-theme" type="button" aria-label="Zmień motyw">◐</button></div>
   </header>
   <main class="quiz-player-main">
@@ -58,6 +58,10 @@
         <dl><div><dt>Pytania</dt><dd id="quiz-player-question-count">0</dd></div><div><dt>Próg</dt><dd id="quiz-player-threshold">0%</dd></div><div><dt>Punkty</dt><dd id="quiz-player-points">0</dd></div></dl>
       </header>
       <p class="quiz-player-checking-mode" id="quiz-player-checking-mode"></p>
+      <div id="quiz-answer-progress" class="quiz-answer-progress" hidden>
+        <div><label id="quiz-progress-label" for="quiz-progress-meter"></label><progress id="quiz-progress-meter" value="0" max="1"></progress></div>
+        <button type="button" id="quiz-next-missing"></button>
+      </div>
       <form class="quiz-player-form" id="quiz-player-form"></form>
       <footer class="quiz-player-actions">
         <p id="quiz-player-validation" role="alert"></p>

@@ -109,6 +109,34 @@ test('stale settings and races during the route write never change the active de
   assert.ok(race.files.has(newPath)); // A safe copy may remain; the original and pointer are unchanged.
 });
 
+test('retrying settings after a lost successful write acknowledges only the identical current route without another commit', async () => {
+  const api = github(), settings = delivery.normalize({ target: custom });
+  const fetchImpl = async (url, request = {}) => {
+    const result = await api.fetchImpl(url, request);
+    if (new URL(url).pathname === routePath && request.method === 'PUT') throw new TypeError('Response lost after the route commit');
+    return result;
+  };
+  await assert.rejects(() => assets.saveLandingRoute(settings, env, { fetchImpl, expectedSha: null }), { code: 'SITE_ASSETS_UNAVAILABLE' });
+  const writes = api.writes.length;
+  assert.equal(api.files.get(routePath).sha, NEW_SHA);
+  const recovered = await assets.saveLandingRoute(settings, env, { fetchImpl, expectedSha: null });
+  assert.equal(recovered.sha, NEW_SHA); assert.equal(recovered.unchanged, true);
+  assert.equal(api.writes.length, writes);
+  assert.deepEqual(recovered.settings, settings);
+  await assert.rejects(() => assets.saveLandingRoute({ ...settings, externalEnabled: true, externalUrl: 'https://other.example' }, env, { fetchImpl, expectedSha: null }), { code: 'LANDING_CONFLICT' });
+  assert.equal(api.writes.length, writes, 'A different stale request still cannot overwrite the active settings');
+});
+
+test('idempotent route retry still rejects a missing or invalid landing destination', async () => {
+  const settings = delivery.normalize({ target: custom });
+  for (const destination of [undefined, { unrelated: 'JSON data' }]) {
+    assets._test.resetPublicCheck();
+    const api = github({ route: settings, destination });
+    await assert.rejects(() => assets.saveLandingRoute(settings, env, { ...api, expectedSha: null }), { code: 'LANDING_STATIC_CONFIG_INVALID' });
+    assert.equal(api.writes.length, 0);
+  }
+});
+
 const user = { id: 'admin-1', app_metadata: { roles: ['admin'] } };
 const context = { clientContext: { user, identity: { url: 'https://course.example/.netlify/identity' } } };
 const headers = { authorization: 'Bearer test', 'content-type': 'application/json', origin: 'https://course.example', host: 'course.example', 'x-forwarded-proto': 'https' };
@@ -152,44 +180,43 @@ for (const storageAvailable of [false, true]) {
     assert.equal(route.mock.callCount(), 1);
     assert.equal(save.mock.callCount(), 0);
     assert.equal(store.set.mock.callCount(), 0);
-    assert.deepEqual(store.getWithMetadata.mock.calls.map((call) => call.arguments[0]), storageAvailable ? [landing.PUBLICATION_KEY, landing.DRAFT_KEY] : []);
+    assert.deepEqual(store.getWithMetadata.mock.calls.map((call) => call.arguments[0]), storageAvailable ? [landing.PUBLICATION_KEY, landing.PUBLISHED_KEY, landing.DRAFT_KEY] : []);
     assert.deepEqual(fetch.mock.calls.map((call) => String(call.arguments[0])), ['https://course.example/.netlify/identity/user']);
   });
 }
 
 async function sourceRun({ cache, publicationCache, publicationPayload = { active: false }, status = 200, payload = delivery.normalize({ target: custom }), offline = false, preview = false } = {}) {
   const storage = new Map(cache ? [['nextmed.landing.route.v2', JSON.stringify(cache)]] : []);
-  if (publicationCache) storage.set('nextmed.landing.publication.v1', JSON.stringify(publicationCache));
+  if (publicationCache) storage.set('nextmed.landing.publication.v2', JSON.stringify(publicationCache));
   const calls = [];
   const context = {
     NextMedLandingDelivery: delivery, URLSearchParams, AbortController, setTimeout, clearTimeout,
     location: { search: preview ? '?landing-preview=1' : '' }, document: { querySelector: () => null },
     localStorage: { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) },
-    fetch: async (url, options) => { calls.push({ url, options }); if (offline) throw new Error('offline'); return response(url === '/.netlify/functions/landing' ? publicationPayload : payload, status); }
+    fetch: async (url, options) => { calls.push({ url, options }); if (offline) throw new Error('offline'); return response(url === delivery.BOOTSTRAP_URL ? { settings: payload, publication: publicationPayload?.mode ? publicationPayload : null, ...(publicationPayload?.active === false ? { published: false } : {}) } : url === '/.netlify/functions/landing' ? publicationPayload : payload, status); }
   };
   context.window = context; context.parent = preview ? {} : context;
   vm.runInNewContext(fs.readFileSync(require.resolve('../public/assets/js/landing-source.js'), 'utf8'), context);
   return { settings: JSON.parse(JSON.stringify(await context.NextMedLandingSource.ready)), calls, storage };
 }
 
-test('public route resolves alongside one cached publication request, without credentials or polling', async () => {
+test('public route and publication resolve in one cached request, without credentials or polling', async () => {
   const result = await sourceRun();
   assert.deepEqual(result.settings.target, custom);
-  assert.equal(result.calls.length, 2);
-  assert.equal(result.calls[0].url, delivery.ROUTE_URL);
+  assert.equal(result.calls.length, 1);
+  assert.equal(result.calls[0].url, delivery.BOOTSTRAP_URL);
   assert.equal(result.calls[0].options.credentials, 'omit');
   assert.equal(result.calls[0].options.headers, undefined);
-  assert.equal(result.calls[1].url, '/.netlify/functions/landing');
-  assert.equal(result.calls[1].options.cache, 'default');
-  assert.equal(result.calls[1].options.credentials, 'omit');
+  assert.equal(result.calls[0].options.cache, 'default');
   const cached = await sourceRun({ cache: { settings: result.settings, checkedAt: Date.now() }, publicationCache: { publication: null, checkedAt: Date.now() } });
   assert.equal(cached.calls.length, 0);
 });
 
-test('only an explicit Blob mode overrides GitHub; historical published data does not', async () => {
+test('explicit and legacy Blob publications override GitHub without exposing a private draft', async () => {
   const model = landing.defaultModel();
   const legacy = await sourceRun({ publicationPayload: { active: true, model } });
-  assert.equal(legacy.settings.publication, undefined);
+  assert.equal(legacy.settings.publication.mode, 'netlify-blobs');
+  assert.equal(legacy.settings.publication.legacy, true);
   const publication = { mode: 'netlify-blobs', version: '11111111-1111-4111-8111-111111111111', active: true, model };
   const active = await sourceRun({ publicationPayload: publication });
   assert.equal(active.settings.publication.mode, 'netlify-blobs');
@@ -199,10 +226,10 @@ test('only an explicit Blob mode overrides GitHub; historical published data doe
 });
 
 test('route loading handles old installations, network failure and editor previews without blocking', async () => {
-  assert.deepEqual((await sourceRun({ status: 404 })).settings, delivery.normalize());
+  assert.deepEqual((await sourceRun({ status: 404 })).settings, { ...delivery.normalize(), publicationUnavailable: true });
   const settings = delivery.normalize({ target: custom });
-  assert.deepEqual((await sourceRun({ offline: true, cache: { settings, checkedAt: Date.now() - 300_001 } })).settings, settings);
-  assert.deepEqual((await sourceRun({ offline: true })).settings, { ...delivery.normalize(), unavailable: true });
+  assert.deepEqual((await sourceRun({ offline: true, cache: { settings, checkedAt: Date.now() - 300_001 } })).settings, { ...settings, publicationUnavailable: true });
+  assert.deepEqual((await sourceRun({ offline: true })).settings, { ...delivery.normalize(), unavailable: true, publicationUnavailable: true });
   assert.equal((await sourceRun({ preview: true })).calls.length, 0);
 });
 
@@ -213,17 +240,17 @@ test('landing route and publication reuse the cache after one minute and refresh
   assert.equal(warm.calls.length, 0, 'Another page visit needs no Function request while the cache is fresh');
   const expired = Date.now() - 300_001;
   const cold = await sourceRun({ cache: { settings, checkedAt: expired }, publicationCache: { publication: null, checkedAt: expired } });
-  assert.equal(cold.calls.length, 2);
-  assert.equal(cold.calls.filter((call) => call.url.startsWith('/.netlify/functions/')).length, 2);
+  assert.equal(cold.calls.length, 1);
+  assert.equal(cold.calls.filter((call) => call.url.startsWith('/.netlify/functions/')).length, 1);
 });
 
 test('route and publication outages do not cause another request on each page navigation', async () => {
   const failed = await sourceRun({ offline: true });
-  assert.equal(failed.calls.length, 2);
+  assert.equal(failed.calls.length, 1);
   const nextPage = await sourceRun({ offline: true,
     cache: JSON.parse(failed.storage.get('nextmed.landing.route.v2')),
-    publicationCache: JSON.parse(failed.storage.get('nextmed.landing.publication.v1'))
+    publicationCache: JSON.parse(failed.storage.get('nextmed.landing.publication.v2'))
   });
   assert.equal(nextPage.calls.length, 0);
-  assert.deepEqual(nextPage.settings, { ...delivery.normalize(), unavailable: true });
+  assert.deepEqual(nextPage.settings, { ...delivery.normalize(), unavailable: true, publicationUnavailable: true });
 });

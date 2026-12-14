@@ -15,7 +15,7 @@ async function player(t,{definition,roles=[],draft=false,readMedia,prepare}={}) 
   w.ChemContentLibrary={repositories:async()=>[{id:'bio'}], readMediaBlob:readMedia || (async()=>new w.Blob(['image']))};
   let urls = 0; w.URL.createObjectURL=()=>`blob:fixture-${++urls}`; w.URL.revokeObjectURL=()=>{};
   w.ChemPresentationStudioModel=model;
-  ['assets/js/presentation-layout.js','assets/js/presentation-preview.js','assets/js/progressive-image.js'].forEach(file=>w.eval(read(file)));
+  ['assets/js/presentation-layout.js','assets/js/presentation-preview.js','assets/js/study-search.js', 'assets/js/progressive-image.js'].forEach(file=>w.eval(read(file)));
   let fetches=0,progress=0;
   w.fetch=async()=>{fetches++;return{ok:true,json:async()=>({presentation:backend.normalizeDefinition(definition)})}};
   w.ChemProgress={materialId:()=> 'test',load:async()=>{},record:()=>null,update:async()=>{progress++;return {saved:true};}};
@@ -235,4 +235,163 @@ test('failed and out-of-order presentation saves never claim the latest progress
   assert.match(h.d.getElementById('presentation-player-save').textContent,/Nie udało/);
   h.d.querySelector('.presentation-save-retry').click();saves[2].resolve({saved:true});await settle();
   assert.equal(h.d.getElementById('presentation-player-save').textContent,'Postęp zapisany');
+});
+
+test('AI helpers keep separate slide discussions, cancel pending calls and clear history on request', async t => {
+  const definition = model.createPresentation({ presentationId: 'test', settings: { aiHelpEnabled: true },
+    slides: [{ slideId: 's1' }, { slideId: 's2' }, { slideId: 's3', aiScope: 'off' }] });
+  const { w, d } = await player(t, { definition, prepare(w) { w.eval(read('assets/js/quiz-flashcards.js')); } });
+  const calls = [], byId = id => d.getElementById(id);
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  w.fetch = async (url, options) => {
+    calls.push(JSON.parse(options.body));
+    if (calls.length === 2) return new Promise(() => {});
+    return new Response(JSON.stringify({ text: 'Wskazówka' }));
+  };
+  byId('presentation-ask').click();
+  const first = d.querySelector('#presentation-help textarea');
+  d.querySelector('.study-help-suggestions button').click();
+  assert.match(first.value, /prostszy/);
+  assert.equal(calls.length, 0);
+  d.querySelector('.study-help-actions button').click();
+  await tick();
+  assert.equal(calls[0].slideId, 's1');
+  assert.equal(calls[0].draft, undefined);
+  assert.match(d.querySelector('.quiz-flashcard-ai-message').textContent, /Wskazówka/);
+  first.value = 'Kolejne pytanie';
+  d.querySelector('.study-help-actions button').click();
+  await tick();
+  assert.equal(calls[1].history.length, 2);
+  byId('presentation-player-next').click();
+  await tick();
+  assert.equal(d.querySelector('.quiz-flashcard-ai-message'), null);
+  assert.equal(d.querySelector('#presentation-help textarea').value, '');
+  byId('presentation-player-previous').click();
+  assert.equal(d.querySelector('#presentation-help textarea'), first);
+  assert.equal(first.readOnly, false);
+  assert.match(d.querySelector('.quiz-flashcard-ai-status').textContent, /anulowano/);
+  d.querySelector('.study-help-actions button:last-child').click();
+  assert.equal(d.querySelector('.quiz-flashcard-ai-message'), null);
+  d.querySelector('.study-help-actions button').click();
+  await tick();
+  assert.deepEqual(calls[2].history, []);
+  byId('presentation-player-next').click();
+  byId('presentation-player-next').click();
+  assert.equal(byId('presentation-ask').hidden, true);
+  assert.equal(byId('presentation-help').hidden, true);
+});
+
+test('local preview only sends the fields needed for AI, with no notes, media paths or quiz keys', async t => {
+  const definition = model.createPresentation({ presentationId: 'test', settings: { aiHelpEnabled: true },
+    slides: [{ slideId: 'x', notes: 'Prywatne', aiContext: 'Wskazówka', elements: [
+      { type: 'image', ref: 'photos/secret.jpg', alt: 'Ilustracja' },
+      { type: 'quiz', question: 'Pytanie', explanation: 'Omówienie', options: [{ text: 'A', correct: true }, { text: 'B' }] }
+    ] }, { slideId: 'y', aiContext: 'Inny kontekst', elements: [{ type: 'text', content: 'Inny slajd' }] }] });
+  const { w, d } = await player(t, { definition, draft: true, roles: ['admin'], prepare(w) { w.eval(read('assets/js/quiz-flashcards.js')); } });
+  let body;
+  w.fetch = async (_, options) => { body = options.body; return new Response(JSON.stringify({ text: 'Test' })); };
+  d.getElementById('presentation-ask').click();
+  d.querySelector('#presentation-help textarea').value = 'Test';
+  d.querySelector('.study-help-actions button').click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.doesNotMatch(body, /Prywatne|secret.jpg|correct|Omówienie|Inny kontekst|Inny slajd/);
+  assert.equal(JSON.parse(body).preview, true);
+  assert.equal(model.aiContext(backend.normalizeDefinition(JSON.parse(body).draft), 0).text, model.aiContext(definition, 0).text);
+});
+
+test('sparse animations move in both directions with one click per group and slide search handles numbers and Polish letters', async t => {
+  const definition = model.createPresentation({ presentationId: 'test', slides: [
+    { title: 'Żółć 2', elements: [3, 10, 10].map(animationOrder => ({ type: 'text', content: 'Test', animationOrder, animationType: 'fade-in' })) },
+    { title: 'Slajd 2', elements: [{ type: 'text', content: 'Ładunek' }] }
+  ] });
+  const { w, d } = await player(t, { definition });
+  const count = () => d.querySelectorAll('#presentation-player-stage .is-anim-visible').length;
+  const next = d.getElementById('presentation-player-next'), prev = d.getElementById('presentation-player-previous');
+  assert.equal(count(), 0);
+  next.click(); assert.equal(count(), 1);
+  next.click(); assert.equal(count(), 3);
+  prev.click(); assert.equal(count(), 1);
+  prev.click(); assert.equal(count(), 0);
+  const search = d.getElementById('presentation-slide-search');
+  const go = query => { search.value = query; search.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); };
+  go('2'); assert.equal(d.getElementById('presentation-player-position').textContent, '2 / 2');
+  go('zolc'); assert.equal(d.getElementById('presentation-player-position').textContent, '1 / 2');
+  go('ladunek'); assert.equal(d.getElementById('presentation-player-position').textContent, '2 / 2');
+});
+
+test('rich math and quiz formatting retain the authored slide scale and formula color in dark mode', async t => {
+  const definition = model.createPresentation({ presentationId: 'test', slides: [{ elements: [
+    { type: 'formula', expression: 'H2O', color: '#193a55', fontSize: 64 },
+    { type: 'quiz', question: 'Co to jest?', fontSize: 26, options: [{ text: 'Woda', correct: true }, { text: 'Tlen' }] }
+  ] }] });
+  const { d } = await player(t, { definition, prepare(w) {
+    w.document.documentElement.dataset.theme = 'dark';
+    w.eval(read('assets/js/assessment-text.js'));
+  } });
+  const formula = d.querySelector('.presentation-player-formula');
+  assert.equal(formula.style.color, 'rgb(25, 58, 85)');
+  assert.match(formula.style.fontSize, /cqi/);
+  const question = d.querySelector('.presentation-quiz-question');
+  assert.equal(question.style.fontWeight, '700');
+  assert.match(question.style.fontSize, /cqi/);
+  assert.equal(d.querySelector('.presentation-quiz-opt-text').style.fontSize, 'inherit');
+});
+
+test('slide lookup respects locked quizzes, skips answers and notes, and cycles through matching bodies', async t => {
+  const definition = model.createPresentation({ presentationId: 'test', slides: [
+    { slideId: 'a', title: 'Pytanie', elements: [
+      {elementId:'quiz', type:'quiz', question:'Co powstaje?', blockNextUntilCorrect:true,
+        options:[{text:'Woda',correct:true},{text:'Tlen'}], explanation:'sekretne'} ] },
+    { slideId: 'b', title: 'Drugi', notes:'sekretne', elements:[{type:'text',content:'Ładunek ujemny'}] },
+    { slideId: 'c', title: 'Trzeci', elements:[{type:'text',content:'Ładunek dodatni'}] }
+  ] });
+  const { w, d } = await player(t, {definition});
+  const input = d.getElementById('presentation-slide-search');
+  const go = (text, shiftKey = false) => {
+    input.value = text;
+    input.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Enter', bubbles:true, shiftKey}));
+  };
+  const visible = () => d.querySelectorAll('#presentation-player-outline button:not([hidden])').length;
+  d.getElementById('presentation-bookmark').click();
+  go('ladunek');
+  assert.equal(visible(), 0);
+  d.querySelector('.presentation-quiz-option').click();
+  assert.equal(visible(), 2);
+  assert.equal(d.querySelector('.study-match mark').textContent, 'Ładunek');
+  go('ladunek');
+  assert.equal(d.getElementById('presentation-player-position').textContent, '2 / 3');
+  go('ladunek');
+  assert.equal(d.getElementById('presentation-player-position').textContent, '3 / 3');
+  go('ladunek', true);
+  assert.equal(d.getElementById('presentation-player-position').textContent, '2 / 3');
+  go('sekretne');
+  assert.equal(visible(), 0);
+  d.querySelector('#presentation-search [data-reset]').click();
+  d.querySelector('#presentation-search [data-saved]').click();
+  assert.equal(visible(), 1);
+  assert.equal(d.querySelector('#presentation-player-outline button:not([hidden])').textContent, '1Pytanie');
+});
+
+test('direct jumps, End and lookup stop at a required quiz between the current slide and the target', async t => {
+  const definition = model.createPresentation({ presentationId:'test', slides:[
+    {slideId:'a', title:'Wstęp'},
+    {slideId:'b', title:'Pytanie', elements:[{elementId:'q',type:'quiz',question:'Co powstaje?',options:[{text:'Woda',correct:true},{text:'Tlen'}],blockNextUntilCorrect:true}]},
+    {slideId:'c', title:'Finał', elements:[{type:'text',content:'Ostatni tekst'}]}
+  ]});
+  const {w,d} = await player(t, {definition});
+  const pos = () => d.getElementById('presentation-player-position').textContent;
+  const input = d.getElementById('presentation-slide-search');
+  input.value = 'ostatni';
+  input.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Enter'}));
+  assert.equal(pos(), '1 / 3');
+  assert.equal(d.querySelector('#presentation-player-outline mark'), null);
+  d.querySelector('#presentation-search [data-reset]').click();
+  d.querySelectorAll('#presentation-player-outline button')[2].click();
+  assert.equal(pos(), '2 / 3');
+  d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key:'Home', bubbles:true}));
+  d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key:'End', bubbles:true}));
+  assert.equal(pos(), '2 / 3');
+  d.querySelector('.presentation-quiz-option').click();
+  d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key:'End', bubbles:true}));
+  assert.equal(pos(), '3 / 3');
 });

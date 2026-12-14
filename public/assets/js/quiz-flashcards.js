@@ -160,17 +160,30 @@
     node.append(images);
     return node;
   }
-  function aiClient({ repositoryId, quizId, preview = false }) {
+  function aiClient({ repositoryId, quizId, presentationId, preview = false, draft }) {
     return async (questionId, message, history, signal) => {
+      const ensureActive = () => { if (signal?.aborted) throw Object.assign(new Error('Pytanie anulowane.'), { name: 'AbortError' }); };
+      ensureActive();
       const token = await root.ChemAuth.getAccessToken();
-      const response = await root.fetch('/.netlify/functions/quiz', { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
+      ensureActive();
+      const endpoint = presentationId ? '/.netlify/functions/presentation' : '/.netlify/functions/quiz';
+      const body = presentationId
+        ? { action: 'slide-help', repositoryId, presentationId, slideId: questionId, message, history, preview, ...(preview && draft ? { draft } : {}) }
+        : { action: 'question-help', repositoryId, quizId, questionId, message, history, preview };
+      const response = await root.fetch(endpoint, { method: 'POST', credentials: 'same-origin', cache: 'no-store', signal,
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ action: 'flashcard-help', repositoryId, quizId, questionId, message, history, preview }) });
+        body: JSON.stringify(body) });
       const payload = await response.json().catch(() => ({}));
+      ensureActive();
       if (!response.ok) {
         const messages = { FLASHCARD_AI_DISABLED: 'Autor wyłączył pomoc AI dla tej fiszki.', AI_NOT_CONFIGURED: 'Pomoc AI nie została jeszcze skonfigurowana.',
+          QUESTION_AI_DISABLED: 'Autor wyłączył pomoc AI dla tego pytania.', QUESTION_NOT_FOUND: 'To pytanie nie jest już dostępne. Wczytaj materiał ponownie.',
+          AI_CONTEXT_TOO_LONG: 'Materiał jest zbyt obszerny dla pomocy AI. Poproś autora o skrócenie kontekstu.', AI_RESPONSE_TOO_LONG: 'Odpowiedź AI była zbyt długa. Poproś o krótsze wyjaśnienie.',
           AI_RATE_LIMITED: 'Limit zapytań został osiągnięty. Spróbuj później.', AI_QUOTA_EXCEEDED: 'Limit zapytań został osiągnięty. Spróbuj później.',
           SEQUENCE_LOCKED: 'Najpierw ukończ wcześniejsze materiały.', QUIZ_NOT_PUBLISHED: 'Ta pula nie jest obecnie dostępna.',
+          PRESENTATION_AI_DISABLED: 'Autor wyłączył pomoc AI dla tego slajdu.', PRESENTATION_NOT_PUBLISHED: 'Prezentacja nie jest teraz dostępna.',
+          SLIDE_NOT_FOUND: 'Slajd został zmieniony. Odśwież prezentację.', AI_CONTEXT_EMPTY: 'Brakuje kontekstu autora dla tego slajdu.',
+          AI_DISABLED_FOR_USER: 'Pomoc AI jest wyłączona dla Twojego konta.', REQUEST_TOO_LARGE: 'Podgląd jest za duży. Skróć prezentację lub otwórz zapisaną wersję.',
           ADMIN_REQUIRED: 'Ten podgląd jest dostępny tylko dla autora.' };
         throw new Error(messages[payload.error] || 'Nie udało się uzyskać odpowiedzi AI. Spróbuj ponownie.');
       }
@@ -178,41 +191,100 @@
       return payload;
     };
   }
-  function aiHelp(question, getUrl, { askAi } = {}) {
+  function aiHelp(question, getUrl, { askAi, sourceLabel } = {}) {
     const host = create('details', 'quiz-flashcard-ai');
-    host.append(create('summary', '', 'Zapytaj AI o tę fiszkę'));
-    host.append(create('p', 'quiz-editor-hint', askAi ? 'AI otrzyma przód i tył fiszki, wyjaśnienie oraz ilustracje. Rozmowa nie zmienia wyniku ani postępu.' : 'Podgląd pomocy AI. Zapisz fiszkę i otwórz podgląd ucznia, aby zadać pytanie.'));
+    const presentation = question.type === 'slide';
+    host.append(create('summary', '', presentation ? 'Zapytaj AI o slajd' : question.type === 'flashcard' ? 'Zapytaj AI o tę fiszkę' : 'Zapytaj AI o to pytanie'));
+    const source = sourceLabel || (question.aiIncludeContent === false ? 'Treść karty nie jest dołączana. AI korzysta z dodatkowego kontekstu autora, jeśli go dodał, oraz z tej rozmowy.'
+      : question.type === 'flashcard' ? 'AI otrzyma przód, tył, wyjaśnienie oraz ilustracje tej fiszki i dodatkowy kontekst autora, jeśli go dodał.'
+        : question.type === 'image_occlusion' ? 'AI otrzyma polecenie i opis obrazu oraz dodatkowy kontekst autora. Zasłonięty obraz i odpowiedzi masek nie są udostępniane.'
+          : 'AI otrzyma treść tego pytania, opcje i ilustracje oraz dodatkowy kontekst autora. Poprawne odpowiedzi i klucz oceniania nie są udostępniane.');
+    host.append(create('p', 'quiz-editor-hint', askAi ? `${source} Rozmowa nie zmienia wyniku ani postępu.` : 'Podgląd pomocy AI. Zapisz materiał i otwórz podgląd ucznia, aby zadać pytanie.'));
     if (!askAi) return host;
     const conversation = create('div', 'quiz-flashcard-ai-conversation'), status = create('p', 'quiz-flashcard-ai-status'); status.setAttribute('role', 'status');
     const input = create('textarea'); input.rows = 2; input.maxLength = 2000; input.placeholder = 'Czego nie rozumiesz?'; input.setAttribute('aria-label', 'Twoje pytanie do AI');
-    const history = []; let busy = false, activeRequest;
-    host.dispose = () => activeRequest?.abort();
-    const send = button('Wyślij pytanie', async () => {
+    const actions = create('div', 'study-help-actions');
+    const cancel = button('Przerwij', () => host.cancel());
+    cancel.hidden = true;
+    const reset = button('Wyczyść rozmowę', () => {
       if (busy) return;
+      history.length = 0;
+      root.MathJax?.typesetClear?.([conversation]);
+      conversation.replaceChildren();
+      status.textContent = 'Kolejne pytanie rozpocznie nową rozmowę.';
+      reset.hidden = true;
+      input.focus();
+    });
+    reset.hidden = true;
+    const suggestions = create('div', 'study-help-suggestions');
+    const prompts = [
+      ['Wyjaśnij prościej', 'Wyjaśnij mi to prostszymi słowami.'],
+      ['Podaj przykład', 'Pokaż podobny przykład i wyjaśnij go krok po kroku.'],
+      ['Daj wskazówkę', 'Od czego zacząć? Daj jedną wskazówkę bez gotowej odpowiedzi.']
+    ];
+    for (const [label, prompt] of prompts) {
+      const shortcut = button(label, () => {
+        if (busy) return;
+        input.value = (input.value.trim() ? input.value.trim() + '\n' : '') + prompt;
+        input.value = input.value.slice(0, input.maxLength);
+        input.focus();
+      });
+      suggestions.append(shortcut);
+    }
+    const history = []; let busy = false, activeRequest, disposed = false, cancelled = false;
+    host.cancel = () => { if (activeRequest) { cancelled = true; activeRequest.abort(); } };
+    host.dispose = () => { disposed = true; activeRequest?.abort(); };
+    const send = button('Wyślij pytanie', async () => {
+      if (busy || disposed) return;
       const message = input.value.trim();
       if (!message) { status.textContent = 'Wpisz pytanie.'; input.focus(); return; }
-      busy = true; send.disabled = true; input.readOnly = true; status.textContent = 'Przygotowuję odpowiedź…';
+      cancelled = false; busy = true; send.disabled = true; cancel.hidden = false; reset.hidden = true;
+      suggestions.hidden = true; input.readOnly = true; status.textContent = 'Przygotowuję odpowiedź…';
       const controller = new root.AbortController();
       activeRequest = controller;
       const timer = root.setTimeout(() => controller.abort(), 45_000);
+      let abortListener;
       try {
-        const result = await askAi(question.questionId, message, history.slice(-6), controller.signal);
-        if (!host.isConnected) return;
+        // Stop waiting even if an injected client/transport ignores AbortSignal.
+        // The rejected request still has a handler, so its late result is inert.
+        const result = await Promise.race([
+          Promise.resolve().then(() => {
+            if (controller.signal.aborted) throw Object.assign(new Error('Pytanie anulowane.'), { name: 'AbortError' });
+            return askAi(question.questionId, message, history.slice(-6), controller.signal);
+          }),
+          new Promise((_, reject) => {
+            abortListener = () => reject(Object.assign(new Error('Pytanie anulowane.'), { name: 'AbortError' }));
+            controller.signal.addEventListener('abort', abortListener, { once: true });
+          })
+        ]);
+        if (disposed || !host.isConnected) return;
         const entry = create('section', 'quiz-flashcard-ai-message');
         entry.append(create('strong', '', 'Twoje pytanie'), create('p', '', message), create('strong', '', 'Wyjaśnienie AI'), text(result.text, getUrl));
         conversation.append(entry);
+        conversation.scrollTop = Math.max(0, entry.offsetTop - conversation.offsetTop);
         // Keep the DOM, memory and subsequent requests bounded during long chats.
         while (conversation.children.length > 4) { root.MathJax?.typesetClear?.([conversation.firstElementChild]); conversation.firstElementChild.remove(); }
-        history.push({ role: 'user', content: message }, { role: 'assistant', content: result.text.slice(0, 4000) });
+        history.push({ role: 'user', content: message }, { role: 'assistant', content: result.text });
         if (history.length > 6) history.splice(0, history.length - 6);
         input.value = ''; status.textContent = result.warning || 'Odpowiedź AI może zawierać błędy. Porównaj ją z materiałem.';
-      } catch (error) { if (host.isConnected) status.textContent = error.name === 'AbortError' ? 'Odpowiedź trwała zbyt długo. Spróbuj ponownie.' : error.message; }
-      finally { root.clearTimeout(timer); activeRequest = null; busy = false; send.disabled = false; input.readOnly = false; }
+      } catch (error) { if (!disposed && (host.isConnected || cancelled)) status.textContent = error.name === 'AbortError' ? cancelled ? 'Pytanie anulowano. Możesz wysłać je ponownie.' : 'Odpowiedź trwała zbyt długo. Spróbuj ponownie.' : error.message; }
+      finally { controller.signal.removeEventListener('abort', abortListener); root.clearTimeout(timer); activeRequest = null; busy = false; send.disabled = false; input.readOnly = false;
+        cancel.hidden = true; reset.hidden = history.length === 0; suggestions.hidden = false;
+      }
     });
     input.addEventListener('keydown', event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); send.click(); } });
-    host.append(conversation, input, send, status);
+    actions.append(send, cancel, reset);
+    host.append(conversation, input, actions, suggestions, status);
     return host;
   }
+  function withAi(node, question, getUrl, options = {}) {
+    if (question.aiHelpEnabled !== true || node.querySelector(':scope > .quiz-flashcard-ai')) return node;
+    const help = aiHelp(question, getUrl, options), previousDispose = node.dispose;
+    node.append(help); node.dispose = () => { help.dispose?.(); previousDispose?.(); };
+    return node;
+  }
+  function disposeAi(host) { host?.querySelectorAll('.quiz-flashcard-ai').forEach(help => help.dispose?.()); }
+  function cancelAi(host) { host?.querySelectorAll('.quiz-flashcard-ai').forEach(help => help.cancel?.()); }
   function card(question, getUrl, options = {}) {
     const node = create('section', 'quiz-flashcard');
     node.dataset.flashcardId = question.questionId;
@@ -230,10 +302,7 @@
     });
     reveal.dataset.flashcardReveal = '1'; reveal.setAttribute('aria-expanded', 'false');
     node.append(create('h3', '', 'Przód'), front, reveal, back);
-    if (question.aiHelpEnabled === true) {
-      const help = aiHelp(question, getUrl, options); node.append(help); node.dispose = () => help.dispose?.();
-    }
-    return node;
+    return withAi(node, question, getUrl, options);
   }
   function feedback(question, result, getUrl, showExplanation = true) {
     const node = create('section', 'quiz-practice-feedback');
@@ -326,14 +395,148 @@
     check.dataset.practiceCheck = '1'; check.disabled = checked;
     node.append(check, output);
     if (checked) showResult();
-    return node;
+    return withAi(node, question, getUrl, options);
   }
+  const searchIndex = new WeakMap();
+  const normalizeSearch = value => String(value || '').toLocaleLowerCase('pl').normalize('NFKD')
+    .replace(/\p{M}/gu, '').replace(/ł/g, 'l').replace(/\s+/g, ' ').trim();
+
+  function cardMatches(c, query, scope = 'all') {
+    if (!query) return true;
+    if (!searchIndex.has(c)) {
+      const masks = (c.occlusion?.masks || []).filter(m => c.activeMaskIds?.includes(m.maskId));
+      const front = [c.front?.text, c.prompt, c.image?.alt, ...(c.front?.images || []).map(image => image.alt),
+        ...masks.map(m => m.name)];
+      const back = [c.back?.text, c.explanation, ...(c.acceptedAnswers || []), ...(c.back?.images || []).map(image => image.alt),
+        ...(c.options || []).flatMap(o => [o.text, o.image?.alt]), ...masks.map(m => m.answer)];
+      const field = items => normalizeSearch(items.filter(Boolean).join(' ').replace(/\*\*|__|\x60/g, ''));
+      searchIndex.set(c, { front: field(front), back: field(back), tags: field(c.tags || []) });
+    }
+    const fields = searchIndex.get(c);
+    return scope === 'all' ? Object.values(fields).some(value => value.includes(query)) : fields[scope]?.includes(query);
+  }
+
+  function cardFinder(cards, getUrl) {
+    const finder = create('details', 'study-card-finder');
+    const summary = create('summary', '', 'Szukaj w fiszkach');
+    const input = create('input');
+    input.type = 'search';
+    input.placeholder = 'Pytanie, odpowiedź, tag…';
+    input.setAttribute('aria-label', 'Szukaj w fiszkach tej puli');
+    input.autocomplete = 'off';
+    const status = create('small');
+    status.setAttribute('aria-live', 'polite');
+    const items = create('div', 'study-card-results');
+    const paging = create('div', 'study-card-paging');
+    const prev = button('← Poprzednie', () => { page--; render(); });
+    const next = button('Następne →', () => { page++; render(); });
+    const close = button('Wróć do nauki', () => { finder.open = false; summary.focus(); });
+    let timer, page = 0, filtered = cards;
+    const size = 8;
+    function cleanup() {
+      root.clearTimeout(timer);
+      for (const body of items.querySelectorAll('.flashcards-detail-body')) body.dispose?.();
+      root.MathJax?.typesetClear?.([items]);
+      items.replaceChildren();
+    }
+    function render() {
+      cleanup();
+      const start = page * size;
+      status.textContent = filtered.length
+        ? (start + 1) + '–' + Math.min(start + size, filtered.length) + ' z ' + filtered.length + ' · Podgląd bez oceniania'
+        : 'Brak pasujących fiszek';
+      prev.disabled = page === 0;
+      next.disabled = start + size >= filtered.length;
+      paging.hidden = filtered.length <= size;
+      for (const card of filtered.slice(start, start + size)) {
+        const row = create('details');
+        row.append(create('summary', '', caption(card)));
+        row.addEventListener('toggle', () => {
+          if (!items.contains(row)) return;
+          if (row.open && row.children.length === 1) {
+            for (const other of items.children) if (other !== row) other.open = false;
+            row.append(cardDetail({ ...card, aiHelpEnabled: false }, getUrl));
+          } else if (!row.open && row.children.length > 1) {
+            row.lastElementChild.dispose?.();
+            root.MathJax?.typesetClear?.([row]);
+            row.lastElementChild.remove();
+          }
+        });
+        items.append(row);
+      }
+    }
+    function search() {
+      const query = normalizeSearch(input.value);
+      filtered = query ? cards.filter(card => cardMatches(card, query)) : cards;
+      page = 0;
+      render();
+    }
+    input.addEventListener('input', () => {
+      root.clearTimeout(timer);
+      timer = root.setTimeout(search, 120);
+    });
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      search();
+      if (items.firstElementChild) {
+        items.firstElementChild.open = true;
+        items.firstElementChild.querySelector('summary').focus();
+      }
+    });
+    finder.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { event.preventDefault(); close.click(); }
+    });
+    finder.addEventListener('toggle', event => {
+      if (event.target !== finder) return;
+      if (finder.open) {
+        if (!items.childElementCount) search();
+        if (!finder.contains(document.activeElement) || document.activeElement === summary) input.focus({ preventScroll: true });
+      }
+      else cleanup();
+    });
+    paging.append(prev, next);
+    finder.append(summary, input, status, items, paging, close);
+    finder.dispose = cleanup;
+    return finder;
+  }
+
+  function caption(c) {
+    const text = c.type === 'flashcard' ? c.front.text : c.prompt;
+    const masks = (c.occlusion?.masks || []).filter((m) => c.activeMaskIds?.includes(m.maskId));
+    return ((text || 'Fiszka z obrazem').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ')) + (masks.length ? ` · ${masks.map((m) => m.name || `Maska ${c.occlusion.masks.indexOf(m) + 1}`).join(', ')}` : '');
+  }
+  function cardDetail(c, getUrl, askAi) {
+    if (c.type === 'image_occlusion') {
+      const card = root.ChemQuizOcclusion.card(c, getUrl, { askAi }); card.classList.add('flashcards-detail-body'); return card;
+    }
+    const host = create('div', 'flashcards-detail-body');
+    if (c.type === 'flashcard') host.append(create('h4', '', 'Przód'), face(c.front, getUrl), create('h4', '', 'Tył'), face(c.back, getUrl));
+    else {
+      host.append(text(c.prompt, getUrl));
+      if (c.image?.ref) host.append(image(c.image, getUrl));
+      for (const o of c.options || []) {
+        const item = create('div', o.correct ? 'flashcards-correct-option' : '');
+        item.append(create('span', '', o.correct ? '✓ Poprawna: ' : ''), text(o.text, getUrl));
+        if (o.image?.ref) item.append(image(o.image, getUrl)); host.append(item);
+      }
+      for (const answer of c.acceptedAnswers || []) host.append(text(answer, getUrl));
+    }
+    if (c.explanation) host.append(create('h4', '', 'Wyjaśnienie'), text(c.explanation, getUrl));
+    return withAi(host, c, getUrl, { askAi });
+  }
+
   function study({ questions, getUrl, onComplete, preview = false, review, mode, initialQuestionId, askAi }) {
     if (review && !preview && root.ChemStudyView) return root.ChemStudyView.study({ questions, getUrl, onComplete, review, mode, askAi });
     const sourceQuestions = questions;
     questions = root.ChemQuizOcclusionModel ? root.ChemQuizOcclusionModel.expand(sourceQuestions) : questions;
     const node = create('section', 'quiz-deck-study');
-    node.dispose = () => node.querySelector('.quiz-flashcard')?.dispose?.();
+    const finder = cardFinder(questions, getUrl);
+    node.dispose = () => {
+      finder.open = false;
+      finder.dispose();
+      node.querySelector(':scope > .quiz-flashcard')?.dispose?.();
+    };
     let index = preview ? Math.max(0, questions.findIndex((q) => q.questionId === initialQuestionId)) : 0, finished = false;
     const ratings = new Map(); // Session-only; at most 200 questions × 50 masks, no image duplication.
     const answers = new Map();
@@ -344,7 +547,7 @@
       index = questions.findIndex((q, i) => i > index && !ratings.has(q.studyKey || q.questionId));
       if (index < 0) index = questions.findIndex((q) => !ratings.has(q.studyKey || q.questionId));
       render();
-      node.querySelector('[data-flashcard-reveal], textarea, input')?.focus({ preventScroll: true });
+      node.querySelector('[data-flashcard-reveal], textarea, input:not([type=search])')?.focus({ preventScroll: true });
     }
     function render() {
       node.dispose();
@@ -353,8 +556,8 @@
       const heading = create('p', 'quiz-deck-position', `Karta ${index + 1} z ${questions.length} · przejrzano ${ratings.size}`);
       const actions = create('div', 'quiz-flashcard-ratings'); actions.hidden = true;
       const record = answers.get(question.questionId) || {};
-      const current = question.type === 'image_occlusion' ? root.ChemQuizOcclusion.card(question, getUrl) : flashcard ? card(question, getUrl, { askAi }) : practiceCard(question, getUrl, {
-        ...record, onAnswer: (answer) => answers.set(question.questionId, { answer, checked: false }),
+      const current = question.type === 'image_occlusion' ? root.ChemQuizOcclusion.card(question, getUrl, { askAi }) : flashcard ? card(question, getUrl, { askAi }) : practiceCard(question, getUrl, {
+        ...record, askAi, onAnswer: (answer) => answers.set(question.questionId, { answer, checked: false }),
         onCheck: (answer) => { answers.set(question.questionId, { answer, checked: true }); actions.hidden = false; }
       });
       if (flashcard) {
@@ -380,7 +583,7 @@
       });
       const hint = create('div', 'quiz-flashcard-hint');
       hint.innerHTML = '<small>Skróty: <kbd>Spacja</kbd> odwróć • <kbd>1</kbd>-<kbd>4</kbd> oceń • <kbd>←</kbd> <kbd>→</kbd> przełącz</small>';
-      node.replaceChildren(heading, current, actions, navigation, hint, create('small', '', 'Samoocena dotyczy tylko tej sesji. Nie zmienia punktów i nie planuje powtórek.'));
+      node.replaceChildren(heading, finder, current, actions, navigation, hint, create('small', '', 'Samoocena dotyczy tylko tej sesji. Nie zmienia punktów i nie planuje powtórek.'));
     }
     async function finish() {
       if (finished) return;
@@ -394,7 +597,7 @@
     }
     function onKeydown(event) {
       if (!node.isConnected || finished) return;
-      if (event.repeat || event.target?.closest('input, textarea, select, .quiz-flashcard-ai, [contenteditable="true"]')) return;
+      if (event.repeat || event.target?.closest('input, textarea, select, .study-card-finder, .quiz-flashcard-ai, [contenteditable="true"]')) return;
       if (event.altKey || event.ctrlKey || event.metaKey) return;
       const revealBtn = node.querySelector('[data-flashcard-reveal]');
       const isRevealed = revealBtn?.getAttribute('aria-expanded') === 'true';
@@ -473,7 +676,7 @@
     });
   }
 
-  const api = Object.freeze({ text, face, card, study, image, imageCache, feedback, practiceCard, generateAbcd, aiClient, aiHelp });
+  const api = Object.freeze({ caption, normalizeSearch, cardMatches, cardFinder, cardDetail, text, face, card, study, image, imageCache, feedback, practiceCard, generateAbcd, aiClient, aiHelp, withAi, disposeAi, cancelAi });
   root.ChemQuizFlashcards = api;
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

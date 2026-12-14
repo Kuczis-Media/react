@@ -6,6 +6,8 @@ function normalizeText(value) {
   return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pl').trim();
 }
 
+const searchable = value => normalizeText(value).replace(/ł/g, 'l').replace(/\s+/g, ' ');
+
 function compileDashboard(model, adapters) {
   const usedIds = new Set(['start']);
   function container(source, key, titles, depth) {
@@ -22,7 +24,7 @@ function compileDashboard(model, adapters) {
       }
       return [{ ...item, key: `${key}/item:${item.id || index}:${index}`, href,
         external: url.external, tracksItself, resource: adapters.classifyResource(url.pathname),
-        search: normalizeText(`${path.join(' ')} ${item.title} ${item.description || ''} ${item.searchText || ''}`)
+        search: searchable(`${path.join(' ')} ${item.title} ${item.description || ''} ${item.searchText || ''}`)
       }];
     });
     const groups = (source.groups || []).map((group, index) => (
@@ -41,11 +43,13 @@ function compileDashboard(model, adapters) {
   return { sections, total: sections.reduce((sum, section) => sum + section.total, 0) };
 }
 
-function filterDashboard(compiled, rawQuery) {
-  const query = normalizeText(rawQuery);
+function filterDashboard(compiled, rawQuery, type = 'all') {
+  const text = searchable(rawQuery);
+  // A distinct key resets pagination and expands matching groups on a type change.
+  const query = type === 'all' ? text : JSON.stringify([type, text]);
   if (!query) return { ...compiled, query, count: compiled.total };
   function filter(node) {
-    const items = node.items.filter((item) => item.search.includes(query));
+    const items = node.items.filter((item) => (type === 'all' || item.type === type) && item.search.includes(text));
     const groups = node.groups.map(filter);
     return { ...node, items, groups, count: items.length + groups.reduce((sum, group) => sum + group.count, 0) };
   }

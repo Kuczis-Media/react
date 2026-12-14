@@ -93,6 +93,7 @@
         </div>
         <p id="prompt-status" class="prompt-status" role="status" aria-live="polite" hidden></p>
         <p id="lesson-context-status" class="lesson-context-status" role="status" aria-live="polite" hidden></p>
+        <div id="lesson-context-actions" class="lesson-context-actions" hidden><button type="button" class="chip" id="lesson-context-retry">Ponów odczyt kontekstu</button><button type="button" class="chip" id="lesson-context-general">Otwórz czat ogólny bez kontekstu</button></div>
         <section id="ai-own-usage" class="ai-own-usage" aria-labelledby="ai-own-usage-title" hidden>
           <div><strong id="ai-own-usage-title">Twoje użycie AI — limit bazowy</strong><small id="ai-own-usage-timezone"></small></div>
           <div id="ai-own-usage-periods" class="ai-own-usage-periods"></div>
@@ -134,6 +135,7 @@
     </main>
 
     <div class="prompt-container" role="region" aria-label="Wiadomość do czatu">
+      <p id="lesson-context-active" class="lesson-context-active" hidden></p>
       <div class="prompt-wrapper">
         <form action="#" class="prompt-form">
           <textarea

@@ -39,6 +39,10 @@
     status: 30 * 1000
   });
   const jsonResponseCache = new Map();
+  const repositoryCatalogs = new Map();
+  const repositoryCatalogReads = new Map();
+  const repositoryMediaReload = new Set();
+  let repositoryCatalogRead = 0;
 
   const ERROR_MESSAGES = Object.freeze({
     ACCESS_EXPIRED: 'Dostęp do kursu wygasł.',
@@ -220,6 +224,53 @@
     jsonResponseCache.clear();
   }
 
+  function repositoryCacheKey(principal, repositoryId) {
+    return JSON.stringify([principal, repositoryId]);
+  }
+
+  function beginRepositoryCatalogRead() {
+    const principal = cachePrincipal(), sequence = ++repositoryCatalogRead;
+    repositoryCatalogReads.set(principal, sequence);
+    return { principal, sequence, generation: mediaCacheGeneration };
+  }
+
+  function rememberRepositoryCatalog(repositories, ticket, keepJsonKey) {
+    if (ticket.generation !== mediaCacheGeneration || repositoryCatalogReads.get(ticket.principal) !== ticket.sequence) return false;
+    const next = new Map();
+    for (const repository of repositories) {
+      if (!repository || typeof repository.id !== 'string') continue;
+      const signature = JSON.stringify([repository.id, repository.provider || 'github', repository.repository || '', repository.ref || '', repository.root || '', repository.configured]);
+      next.set(repository.id, signature);
+    }
+    const defaultRepository = repositories.find(repository => repository?.default === true);
+    if (defaultRepository && next.has(defaultRepository.id)) {
+      next.set('', next.get(defaultRepository.id));
+      next.set('default', next.get(defaultRepository.id));
+    }
+    const previous = repositoryCatalogs.get(ticket.principal) || new Map();
+    for (const repositoryId of new Set([...previous.keys(), ...next.keys()])) {
+      if (previous.get(repositoryId) === next.get(repositoryId)) continue;
+      let discarded = false;
+      for (const key of jsonResponseCache.keys()) {
+        const parts = key.split('\u001f');
+        if (key !== keepJsonKey && parts[0] === ticket.principal && parts[1] !== 'repositories' && parts[2] === repositoryId) {
+          jsonResponseCache.delete(key); discarded = true;
+        }
+      }
+      const cacheKey = repositoryCacheKey(ticket.principal, repositoryId);
+      for (const [key, entry] of mediaBlobCache) {
+        if (entry.repositoryCacheKey === cacheKey) {
+          mediaBlobCache.delete(key); discarded = true;
+        }
+      }
+      // The authenticated image URL stays the same when its configured root or
+      // repository changes. A fresh Blob must also replace the old HTTP cache.
+      if (previous.has(repositoryId) || discarded) repositoryMediaReload.add(cacheKey);
+    }
+    repositoryCatalogs.set(ticket.principal, next);
+    return true;
+  }
+
   // A long-lived tab can be signed into a different account. Never carry
   // private repository metadata or image Blobs across that boundary.
   if (root && typeof root.addEventListener === 'function') {
@@ -227,6 +278,7 @@
       clearJsonResponseCache();
       mediaCacheGeneration += 1;
       mediaBlobCache.clear();
+      repositoryCatalogs.clear(); repositoryCatalogReads.clear(); repositoryMediaReload.clear();
     });
   }
 
@@ -355,6 +407,14 @@
     );
   }
 
+  function notifyMediaChange(owner, repositoryId) {
+    if (owner.scope !== 'local' || !['lesson', 'exam', 'quiz', 'presentation'].includes(owner.materialKind)) return;
+    if (!root.document?.dispatchEvent || !root.CustomEvent) return;
+    root.document.dispatchEvent(new root.CustomEvent('chemdisk-media-changed', {
+      detail: { ...owner, repositoryId: repositoryId || '' }
+    }));
+  }
+
   async function save(kind, input = {}) {
     const filename = validateFilename(kind, input.filename);
     if (typeof input.content !== 'string') {
@@ -371,6 +431,7 @@
       }
     });
     clearJsonResponseCache();
+    notifyMediaChange({ scope: 'local', materialKind: kind, materialId: filename }, input.repositoryId);
     return saved;
   }
 
@@ -473,27 +534,39 @@
     });
     clearJsonResponseCache();
     invalidateMediaBlob(owner, saved.reference || saved.ref || `photos/${filename}`, input.repositoryId);
+    notifyMediaChange(owner, input.repositoryId);
     return saved;
   }
 
   async function renameMedia(input = {}) {
+    const owner = normalizeMediaOwner(input);
     const saved = await request({}, { method: 'PUT', body: {
-      kind: 'media_name', ...normalizeMediaOwner(input), reference: input.reference,
+      kind: 'media_name', ...owner, reference: input.reference,
       displayName: input.displayName, expectedSha: input.expectedSha,
       repositoryId: validateRepositoryId(input.repositoryId)
     } });
     clearJsonResponseCache();
+    notifyMediaChange(owner, input.repositoryId);
     return saved;
   }
 
   async function createMediaThumbnail(input = {}) {
     const owner = normalizeMediaOwner(input);
-    const result = await request({}, { method: 'PUT', body: {
-      kind: 'media_thumbnail', ...owner, reference: input.reference, expectedSha: input.expectedSha,
-      thumbnailBase64: input.thumbnailBase64, repositoryId: validateRepositoryId(input.repositoryId)
-    } });
-    clearJsonResponseCache(); invalidateMediaBlob(owner, input.reference, input.repositoryId);
-    return result;
+    const repo = validateRepositoryId(input.repositoryId);
+    try {
+      return await request({}, { method: 'PUT', body: {
+        kind: 'media_thumbnail', ...owner, reference: input.reference, expectedSha: input.expectedSha,
+        thumbnailBase64: input.thumbnailBase64, repositoryId: repo
+      } });
+    } finally {
+      // A timed-out save can still have reached Git. Invalidate this owner's
+      // two list variants without evicting other lessons or repository settings.
+      for (const usage of ['', 'usage']) {
+        jsonResponseCache.delete(jsonCacheKey('media-list', repo, owner.scope, owner.materialKind, owner.materialId, usage));
+      }
+      invalidateMediaBlob(owner, input.reference, repo);
+      notifyMediaChange(owner, repo);
+    }
   }
 
   async function removeMedia(input = {}) {
@@ -510,6 +583,7 @@
     });
     clearJsonResponseCache();
     invalidateMediaBlob(owner, input.reference, input.repositoryId);
+    notifyMediaChange(owner, input.repositoryId);
     return removed;
   }
 
@@ -551,7 +625,10 @@
       mediaBlobCache.delete(key); mediaBlobCache.delete(`${key}:thumbnail`);
       // Evict the HTTP cache as well on the next read (e.g. an old thumbnail URL
       // previously returned the full-size fallback before a thumbnail was added).
-      for (const variant of [key, `${key}:thumbnail`]) mediaBlobCache.set(variant, { invalidated: true, expiresAt: 0 });
+      for (const variant of [key, `${key}:thumbnail`]) mediaBlobCache.set(variant, {
+        invalidated: true, expiresAt: 0,
+        repositoryCacheKey: repositoryCacheKey(cachePrincipal(), validateRepositoryId(repositoryId))
+      });
       trimMediaBlobCache();
     } catch { /* invalid input */ }
   }
@@ -586,6 +663,7 @@
       repo: validateRepositoryId(input.repositoryId)
     };
     if (input.variant === 'thumbnail') values.variant = 'thumbnail';
+    else if (/^[a-f0-9]{40,64}$/i.test(options.revision || '')) values.revision = options.revision;
     Object.entries(values).forEach(([key, value]) => {
       if (value) url.searchParams.set(key, value);
     });
@@ -630,7 +708,7 @@
       if (!blob.size || (blob.type && !blob.type.startsWith('image/'))) {
         throw new ContentLibraryError('MEDIA_INVALID', 422);
       }
-      return blob;
+      return { blob, fallback: input.variant === 'thumbnail' && response.headers?.get?.('X-Media-Thumbnail') === 'fallback' };
     }
     throw lastError || new ContentLibraryError('CONTENT_REPOSITORY_UNAVAILABLE', 503);
   }
@@ -638,17 +716,26 @@
   function readMediaBlob(input = {}, options = {}) {
     const owner = normalizeMediaOwner(input);
     const key = mediaBlobCacheKey(owner, input.reference, input.repositoryId) + (input.variant === 'thumbnail' ? ':thumbnail' : '');
+    const repositoryKey = repositoryCacheKey(cachePrincipal(), validateRepositoryId(input.repositoryId));
     const cached = mediaBlobCache.get(key);
-    if (cached?.invalidated) options = { ...options, bypassCache: true };
-    if (cached?.pending || (!options.bypassCache && cached && cached.expiresAt > Date.now())) return cached.promise;
+    // The card may already be fetching the exact original for a missing
+    // thumbnail. Share that read only for the same catalog revision.
+    const revision = options.revision || '';
+    const changed = revision && revision !== cached?.revision;
+    if (!changed && (cached?.pending || (!options.bypassCache && cached && cached.expiresAt > Date.now()))) return cached.promise;
+    if (changed || cached?.invalidated || repositoryMediaReload.has(repositoryKey)) options = { ...options, bypassCache: true };
     if (cached) mediaBlobCache.delete(key);
     const generation = mediaCacheGeneration;
-    const entry = { promise: null, pending: true, expiresAt: 0 };
+    const entry = { promise: null, pending: true, expiresAt: 0, repositoryCacheKey: repositoryKey, revision };
     const promise = scheduleMediaFetch(() => {
       if (generation !== mediaCacheGeneration) throw new ContentLibraryError('AUTH_EXPIRED', 401);
       return fetchMediaBlob(owner, input, options);
-    }).then((blob) => {
+    }).then(({ blob, fallback }) => {
       if (generation !== mediaCacheGeneration) throw new ContentLibraryError('AUTH_EXPIRED', 401);
+      if (fallback) {
+        if (mediaBlobCache.get(key) === entry) mediaBlobCache.delete(key);
+        return blob;
+      }
       entry.pending = false;
       entry.expiresAt = Date.now() + MEDIA_CACHE_TTL_MS;
       entry.bytes = blob.size;
@@ -703,19 +790,24 @@
       JSON_CACHE_TTL_MS.repositories,
       Boolean(options.refresh),
       async () => {
+        const ticket = beginRepositoryCatalogRead();
         const payload = await request({ action: 'repositories' });
-        return Array.isArray(payload.repositories) ? payload.repositories : [];
+        const repositories = Array.isArray(payload.repositories) ? payload.repositories : [];
+        rememberRepositoryCatalog(repositories, ticket);
+        return repositories;
       }
     );
   }
 
   async function studioBootstrap(options = {}) {
     const repositoryId = validateRepositoryId(options.repositoryId);
-    const result = await cachedJsonResponse(
-      jsonCacheKey('bootstrap', repositoryId),
+    const key = jsonCacheKey('bootstrap', repositoryId);
+    return cachedJsonResponse(
+      key,
       JSON_CACHE_TTL_MS.bootstrap,
       Boolean(options.refresh),
       async () => {
+        const ticket = beginRepositoryCatalogRead();
         const payload = await request({
           action: 'studio-bootstrap',
           pageSize: 500,
@@ -732,25 +824,23 @@
             assets[kind] = await completeAssetPages(kind, source[kind], payload.pagination?.[kind], payload.repository?.id || repositoryId);
           }
         }));
-        return {
+        const result = {
           repositories: Array.isArray(payload.repositories) ? payload.repositories : [],
           repository: payload && payload.repository && typeof payload.repository === 'object'
             ? payload.repository
             : null,
           assets
         };
+        if (rememberRepositoryCatalog(result.repositories, ticket, key)) {
+          seedJsonResponse(jsonCacheKey('repositories'), result.repositories, JSON_CACHE_TTL_MS.repositories);
+          const resolvedRepositoryId = validateRepositoryId(result.repository?.id || repositoryId);
+          STUDIO_ASSET_KINDS.forEach((kind) => {
+            seedJsonResponse(jsonCacheKey('list', resolvedRepositoryId, kind), result.assets[kind], JSON_CACHE_TTL_MS.list);
+          });
+        }
+        return result;
       }
     );
-    seedJsonResponse(jsonCacheKey('repositories'), result.repositories, JSON_CACHE_TTL_MS.repositories);
-    const resolvedRepositoryId = validateRepositoryId(result.repository?.id || repositoryId);
-    STUDIO_ASSET_KINDS.forEach((kind) => {
-      seedJsonResponse(
-        jsonCacheKey('list', resolvedRepositoryId, kind),
-        result.assets[kind],
-        JSON_CACHE_TTL_MS.list
-      );
-    });
-    return result;
   }
 
   function lessonUrl(rawFilename, rawRepositoryId = '') {

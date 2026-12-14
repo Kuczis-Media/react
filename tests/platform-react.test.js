@@ -239,6 +239,30 @@ test('Studio tools use React search, keep links and dispatch editor navigation',
   assert.ok(h.d.querySelector('.project-icon svg path'));
 });
 
+test('Studio exposes one website module and its main media tile opens the lesson library independently of the active repository', async t => {
+  for (const fallback of [false, true]) {
+    const opens = [];
+    const h = await studio(t, {repositories: async () => [
+      {id:'quizzes',label:'Quizy',default:true}, {id:'lessons',label:'Lekcje',lessonMedia:true}
+    ]}, h => {
+      if (fallback) h.w.NextMedUI = {...h.w.NextMedUI, render:()=>false};
+      h.w.ChemMediaManager = {open:async options => opens.push(plain(options))};
+    });
+    const website = h.d.querySelectorAll('.project-card[href="/members/module/studio/landing/"]');
+    assert.equal(website.length, 1);
+    assert.match(website[0].textContent, /Strona i wygląd/);
+    assert.equal(h.d.querySelectorAll('.project-card[href*="assets=1"], .project-card[href*="tab=landing"]').length, 0);
+    assert.equal(h.d.querySelectorAll('#studio-tool-select option[value="assets"], #studio-tool-select option[value="landing-settings"]').length, 0);
+    [...h.d.querySelectorAll('button.project-card')].find(card=>card.querySelector('strong')?.textContent === 'Obrazy lekcji').click(); await tick();
+    assert.deepEqual(opens, [{lessonLibrary:true}], 'The media entry cannot inherit a quiz repository or unlock other material folders');
+    h.d.dispatchEvent(new h.w.CustomEvent('studio-open-media')); await tick();
+    assert.deepEqual(opens[1], {lessonLibrary:true});
+    await input(h.w, h.d.getElementById('studio-tool-search'), 'logo obrazy');
+    const visible = [...h.d.querySelectorAll('.project-card')].filter(card=>!card.hidden);
+    assert.equal(visible.length, 1); assert.match(visible[0].textContent, /Strona i wygląd/);
+  }
+});
+
 test('React lesson canvas folds long content and retains drag/action IDs and selected blocks', async (t) => {
   const h = setup(t);
   const slides = Array.from({ length: 60 }, (_, i) => ({ id: `s${i}`, blocks: [{ id: `b${i}`, type: 'text', text: `Tekst ${i}` }] }));
@@ -299,7 +323,7 @@ async function studio(t, libraryOverrides = {}, prepare) {
     list: async () => [], search: (items, query) => items.filter((item) => `${item.title} ${item.filename}`.includes(query)),
     readQuestionBank: async () => ({ bank: { questions: [] }, sha: '' }), ...libraryOverrides
   };
-  const files = ['assets/js/presentation-layout.js', 'assets/js/presentation-preview.js', 'assets/js/google-media.js', 'members/dashboard-parser.js', 'members/module/lesson/lesson-parser.js', 'assets/js/assessment-text.js', 'assets/js/quiz-practice.js', 'assets/js/quiz-occlusion-model.js', 'assets/js/quiz-flashcards.js', 'assets/js/quiz-occlusion.js',
+  const files = ['assets/js/presentation-layout.js', 'assets/js/presentation-preview.js', 'assets/js/google-media.js', 'members/dashboard-parser.js', 'members/module/lesson/lesson-parser.js', 'assets/js/assessment-text.js', 'assets/js/quiz-practice.js', 'assets/js/quiz-occlusion-model.js', 'assets/js/quiz-flashcards.js', 'assets/js/quiz-occlusion.js', 'assets/js/study-scheduler.js',
     ...['paged-list', 'dashboard-model', 'lesson-model', 'answer-fields', 'prompt-model', 'exam-model', 'assessment-editor', 'presentation-model', 'quiz-csv', 'quiz-model', 'exam-builder', 'presentation-builder', 'quiz-builder', 'script', 'tool-picker'].map((file) => `members/module/studio/${file}.js`)];
   files.forEach(h.evalFile);
   h.d.dispatchEvent(new h.w.Event('DOMContentLoaded')); await tick();
@@ -345,6 +369,36 @@ test('presentation slide thumbnails reflect their content and load image thumbna
   assert.equal(reads[0].reference,'photos/diagram.png');assert.equal(reads[0].variant,'thumbnail');assert.equal(reads[0].materialId,'pres');
   assert.equal(h.d.querySelector('.presentation-thumb-image img').getAttribute('src'),'blob:small');
   h.render('studio-presentation-slides',{...props,slides:[]});await tick();assert.deepEqual(revoked,['blob:small']);
+});
+
+test('presentation tool menus retain insertion, contextual formatting, keyboard dismissal and saved advanced edits', async t => {
+  const saved = [], h = await studio(t, { save: async (kind, input) => { saved.push(plain(input)); return { sha: 'b'.repeat(40) }; } });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'presentation');
+  assert.equal(h.d.querySelector('[data-presentation-format="text"]').hidden, true);
+  assert.equal(h.d.querySelector('[data-presentation-format="shape"]').hidden, true);
+  h.d.querySelector('[data-presentation-add="heading"]').click(); await tick();
+  assert.equal(h.d.querySelector('[data-presentation-format="text"]').hidden, false);
+  assert.equal(h.d.querySelector('[data-presentation-format="shape"]').hidden, true);
+  h.d.getElementById('presentation-btn-bold').click(); await tick();
+  assert.equal(h.d.getElementById('presentation-btn-bold').getAttribute('aria-pressed'), 'true');
+  const shapes = h.d.querySelector('[data-presentation-add="circle"]').closest('details'); shapes.open = true; await tick();
+  h.d.querySelector('[data-presentation-add="circle"]').click(); await tick();
+  assert.equal(shapes.open, false); assert.equal(h.d.querySelector('[data-presentation-format="shape"]').hidden, false);
+  assert.equal(h.d.querySelector('[data-presentation-format="text"]').hidden, true);
+  const arrangement = h.d.querySelector('.presentation-arrange-menu'); arrangement.open = true; await tick();
+  arrangement.querySelector('summary').dispatchEvent(new h.w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }));
+  assert.equal(arrangement.open, false); assert.equal(h.d.activeElement, arrangement.querySelector('summary'));
+  assert.ok(h.d.querySelector('#presentation-canvas .is-selected'));
+  h.d.querySelector('[data-property-section="geometry"]').open = true; await tick();
+  await input(h.w, h.d.querySelector('#presentation-properties [data-presentation-field="x"]'), '18');
+  h.d.querySelector('#presentation-properties [data-presentation-field="x"]').dispatchEvent(new h.w.Event('change', { bubbles: true })); await tick();
+  assert.equal(h.d.querySelector('[data-property-section="geometry"]').open, true);
+  h.d.querySelector('[data-presentation-action="save"]').click(); await tick();
+  assert.equal(saved.length, 1);
+  const result = JSON.parse(saved[0].content);
+  assert.ok(result.slides.flatMap(slide => slide.elements).some(element => element.shape === 'circle' && element.x === 18));
+  assert.equal(h.d.querySelectorAll('#presentation-slide-list [aria-current="step"]').length, 1);
+  assert.match(h.d.getElementById('presentation-slide-position').textContent, /Slajd 1 z/);
 });
 
 test('presentation quiz answers can be added and removed while retaining a valid correct answer', async t => {
@@ -492,6 +546,83 @@ test('Studio creates a deck, edits both faces, replaces/removes images and publi
   assert.equal(deck.questions[0].back.text, 'Aminokwasy.');
   assert.ok(images.some((image) => image.reference === 'assets/shared/replaced.webp'));
   assert.ok(h.d.querySelector('#quiz-deck-link a[href*="preview=1"]'));
+});
+
+test('Studio configures and previews deck intervals, rejects invalid relations and publishes the selected algorithm settings', async t => {
+  const saved = [], h = await studio(t, { save: async (kind, value) => { saved.push({ kind, ...plain(value) }); return { sha: 'a'.repeat(40) }; } });
+  h.w.fetch = async () => new Response(JSON.stringify({ catalog: { nodes: [{ id: 'course', type: 'course', title: 'Kurs' }] } }));
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'quiz');
+  h.d.getElementById('quiz-new-deck-button').click(); await tick();
+  await input(h.w, h.d.getElementById('quiz-course'), 'course');
+  await input(h.w, h.d.querySelector('[data-quiz-field="frontText"]'), 'Pytanie');
+  await input(h.w, h.d.querySelector('[data-quiz-field="backText"]'), 'Odpowiedź');
+  const panel = h.d.querySelector('.quiz-scheduler-settings'); assert.equal(panel.hidden, false); panel.open = true;
+  const originalId = h.d.querySelector('.quiz-question-card').dataset.questionId;
+  async function change(key, value) {
+    const field = panel.querySelector(`[data-study-setting="${key}"]`);
+    await input(h.w, field, String(value)); field.dispatchEvent(new h.w.Event('change', { bubbles: true })); await tick();
+  }
+  for (const [key, value] of Object.entries({ againMinutes: 5, hardMinutes: 120, goodDays: 4, easyDays: 6, intervalMultiplier: 1.5, maxIntervalDays: 730 })) await change(key, value);
+  assert.match(panel.querySelector('tbody').textContent, /5 min/); assert.match(panel.querySelector('tbody').textContent, /4 dni/);
+  await change('easyDays', 2); assert.ok(panel.querySelector('.quiz-scheduler-status.is-error'));
+  h.d.getElementById('quiz-publish-button').click(); await tick();
+  assert.equal(saved.length, 0); assert.match(h.d.getElementById('quiz-builder-status').textContent, /odstępy powtórek/);
+  await change('easyDays', 6); h.d.getElementById('quiz-publish-button').click(); await tick();
+  assert.equal(saved.length, 1, h.d.getElementById('quiz-builder-status').textContent);
+  const quiz = JSON.parse(saved[0].content);
+  assert.deepEqual(quiz.settings.studySchedule, { againMinutes: 5, hardMinutes: 120, goodDays: 4, easyDays: 6, intervalMultiplier: 1.5, maxIntervalDays: 730 });
+  assert.equal(quiz.questions[0].questionId, originalId);
+  panel.querySelector('button').click(); await tick(); h.w.ChemQuizBuilder.flush();
+  const local = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.quiz.v1'));
+  assert.deepEqual(local.settings.studySchedule, plain(h.w.ChemStudyScheduler.DEFAULT_SETTINGS));
+  assert.equal(saved.length, 1, 'Resetting the form never changes the published deck without an explicit save');
+});
+
+test('scheduler numeric edits save on Cmd/Ctrl+S without blur and invalid unfinished drafts survive reopening', async t => {
+  const saved = [], save = async (kind, value) => { saved.push({ kind, ...plain(value) }); return { sha: 'b'.repeat(40) }; };
+  const h = await studio(t, { save });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'quiz');
+  h.d.getElementById('quiz-new-deck-button').click(); await tick();
+  const field = h.d.querySelector('[data-study-setting="againMinutes"]'); field.focus();
+  const nativeInput = value => {
+    Object.getOwnPropertyDescriptor(h.w.HTMLInputElement.prototype, 'value').set.call(field, value);
+    field.dispatchEvent(new h.w.Event('input', { bubbles: true }));
+  };
+  const shortcut = async modifier => {
+    field.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 's', [modifier]: true, bubbles: true, cancelable: true })); await tick();
+  };
+  nativeInput('5'); await shortcut('metaKey');
+  assert.equal(saved.length, 1, h.d.getElementById('quiz-builder-status').textContent);
+  assert.equal(JSON.parse(saved[0].content).settings.studySchedule.againMinutes, 5);
+  assert.equal(h.d.activeElement, field, 'Saving does not replace or blur the number field');
+  nativeInput('99'); await shortcut('ctrlKey');
+  assert.equal(saved.length, 1, 'An invalid unblurred value must not publish the previous valid configuration');
+  assert.equal(field.getAttribute('aria-invalid'), 'true');
+  h.w.dispatchEvent(new h.w.PageTransitionEvent('pagehide'));
+  const local = h.w.localStorage.getItem('chemdisk.studio.quiz.v1');
+  assert.equal(JSON.parse(local).settings.studySchedule.againMinutes, 99);
+  const restored = await studio(t, { save }, h2 => { h2.w.localStorage.setItem('chemdisk.studio.quiz.v1', local); });
+  await input(restored.w, restored.d.getElementById('studio-tool-select'), 'quiz');
+  const reopened = restored.d.querySelector('[data-study-setting="againMinutes"]');
+  assert.equal(reopened.value, '99'); assert.equal(reopened.getAttribute('aria-invalid'), 'true');
+  assert.equal(restored.d.getElementById('quiz-id').value, JSON.parse(local).quizId);
+  assert.equal(restored.d.querySelector('.quiz-question-card').dataset.questionId, JSON.parse(local).questions[0].questionId);
+  Object.getOwnPropertyDescriptor(restored.w.HTMLInputElement.prototype, 'value').set.call(reopened, '3');
+  reopened.dispatchEvent(new restored.w.Event('input', { bubbles: true }));
+  reopened.dispatchEvent(new restored.w.KeyboardEvent('keydown', { key: 's', ctrlKey: true, bubbles: true, cancelable: true })); await tick();
+  assert.equal(saved.length, 2); assert.equal(JSON.parse(saved[1].content).settings.studySchedule.againMinutes, 3);
+  Object.getOwnPropertyDescriptor(restored.w.HTMLInputElement.prototype, 'value').set.call(reopened, '');
+  reopened.dispatchEvent(new restored.w.Event('input', { bubbles: true }));
+  reopened.dispatchEvent(new restored.w.KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true })); await tick();
+  assert.equal(saved.length, 2, 'An unfinished empty numeric field cannot save the previous value either');
+  restored.w.dispatchEvent(new restored.w.PageTransitionEvent('pagehide'));
+  const unfinished = restored.w.localStorage.getItem('chemdisk.studio.quiz.v1');
+  assert.equal(JSON.parse(unfinished).settings.studySchedule.againMinutes, null);
+  const emptyDraft = await studio(t, { save }, h3 => { h3.w.localStorage.setItem('chemdisk.studio.quiz.v1', unfinished); });
+  await input(emptyDraft.w, emptyDraft.d.getElementById('studio-tool-select'), 'quiz');
+  const empty = emptyDraft.d.querySelector('[data-study-setting="againMinutes"]');
+  assert.equal(empty.value, ''); assert.equal(empty.getAttribute('aria-invalid'), 'true');
+  assert.equal(emptyDraft.d.querySelector('.quiz-question-card').dataset.questionId, JSON.parse(unfinished).questions[0].questionId);
 });
 
 test('Studio fx targets every quiz educational field and publishes a mixed deck with choice images and text tolerances', async (t) => {
@@ -860,7 +991,7 @@ test('actual quiz publication accepts manual open questions and a failed save le
   assert.deepEqual(reads, [null, 'offset:25', null]);
 });
 
-test('landing reconciles published sections, keeps native form/3D/pricing nodes and applies independent field colors', async (t) => {
+test('public landing applies publications without mounting React and keeps native form/3D/pricing nodes', async (t) => {
   const h = setup(t, 'index.html');
   let requests = 0;
   h.w.fetch = async () => { requests++; throw new Error('Rendering must not fetch'); };
@@ -873,18 +1004,24 @@ test('landing reconciles published sections, keeps native form/3D/pricing nodes 
   const observers = [];
   h.w.IntersectionObserver = class { constructor(callback) { this.callback = callback; this.nodes = []; observers.push(this); } observe(node) { this.nodes.push(node); } disconnect() { this.nodes = []; } unobserve() {} };
   h.evalFile('assets/start_site/script.js');
+  h.evalFile('assets/js/landing-sections.js');
   h.evalFile('assets/js/landing-runtime.js'); await tick();
-  assert.equal(h.d.querySelector('main').dataset.reactView, 'landing-page');
-  assert.ok(observers.at(-1).nodes.some((node) => node.closest('main')), 'Motion reattaches to new React DOM even without a published model');
+  assert.equal(h.d.querySelector('main').dataset.reactView, undefined);
+  assert.ok(observers.some(observer => observer.nodes.some((node) => node.closest('main'))), 'Static HTML remains available to motion observers');
   assert.ok(observers.at(-1).nodes.every((node) => node.isConnected));
+  assert.equal(h.d.querySelector('form[name="contact"]'), form);
+  assert.equal(h.d.documentElement.dataset.landingReady, undefined);
+  assert.equal(h.d.documentElement.dataset.landingView, 'error');
   const model = { branding: { brandName: 'NextMed', tagline: 'Nowy kurs' }, sections: [...h.d.querySelectorAll('main > section')].map((section, i) => ({
     id: section.id, order: i, enabled: true, title: `Nowy ${section.id}`, subtitle: 'Podtytuł', body: 'Treść', ctaLabel: 'Poznaj kurs', ctaHref: '#pricing', heroVisual: 'biomolecule-banner',
     backgroundColor: '#123456', textColor: '#ffffff', fieldBackgroundColor: '#abcdef', fieldTextColor: '#112233'
   })) };
   assert.equal(h.w.NextMedLanding.applyModel(model), true);
+  assert.equal(h.d.documentElement.dataset.landingReady, 'true');
   assert.match(h.d.querySelector('#home .text-2').textContent, /Nowy home/);
   assert.equal(h.d.getElementById('home').dataset.heroVisual, 'biomolecule-banner');
-  model.sections.find((s) => s.id === 'contact').order = -1;
+  model.sections.forEach(section => { section.order++; });
+  model.sections.find((s) => s.id === 'contact').order = 0;
   model.sections.find((s) => s.id === 'services').enabled = false;
   assert.equal(h.w.NextMedLanding.applyModel(model), true);
   assert.equal(h.d.querySelector('main > section').id, 'contact');
@@ -907,6 +1044,51 @@ test('landing reconciles published sections, keeps native form/3D/pricing nodes 
   assert.equal(h.d.getElementById('login-cta').textContent, 'Dołącz do nas');
   assert.equal(h.d.getElementById('login-cta').getAttribute('href'), '/login/');
   assert.equal(requests, 0);
+});
+
+test('optional React landing renderer supports custom sections while retaining native widgets and FAQ state', async (t) => {
+  const h = setup(t, 'index.html');
+  h.evalFile('assets/js/landing-sections.js');
+  const main = h.d.querySelector('main');
+  const form = h.d.querySelector('form[name="contact"]');
+  const molecule = h.d.getElementById('hero-biomolecule');
+  const pricing = h.d.querySelector('[data-pricing]');
+  const email = form.querySelector('[name="email"]'); email.value = 'draft@example.test';
+  let submissions = 0; form.addEventListener('submit', event => { event.preventDefault(); submissions++; });
+  const sections = [...main.querySelectorAll(':scope > section')].map((section, index) => ({ id: section.id, order: index + 1, title: section.id, enabled: true }));
+  const faq = { ...h.w.ChemLandingSections.createCustomSection('faq', sections), id: 'section-faq', title: 'Pytania', order: 0, showInNav: true, navLabel: 'FAQ',
+    items: [{ id: 'schedule', title: 'Kiedy zaczynam?', body: 'Od razu. <b>To zwykły tekst.</b>', imageUrl: '/faq.webp', imageAlt: 'Plan nauki', ctaLabel: 'Zobacz', ctaHref: '#pricing' }] };
+  const cards = { ...h.w.ChemLandingSections.createCustomSection('cards', sections), id: 'section-cards', order: 8, title: 'Materiały',
+    items: [{ id: 'lessons', title: 'Lekcje', body: 'Ucz się po kolei.', imageUrl: 'javascript:alert(1)', ctaLabel: 'Niebezpieczny', ctaHref: 'https://user:pass@example.test' }] };
+  const model = { sections: [...sections, faq, cards] };
+  assert.equal(h.w.NextMedUI.renderLanding(main, model), true);
+  assert.equal(main.dataset.reactView, 'landing-page');
+  assert.equal(main.firstElementChild.id, 'section-faq');
+  const disclosure = h.d.querySelector('#section-faq details'); disclosure.open = true;
+  const faqImage = disclosure.querySelector('img');
+  assert.equal(faqImage.getAttribute('loading'), 'lazy');
+  assert.equal(faqImage.getAttribute('src'), '/faq.webp');
+  assert.equal(disclosure.querySelector('b'), null);
+  assert.match(disclosure.textContent, /<b>To zwykły tekst/);
+  assert.equal(h.d.querySelector('#section-cards img').getAttribute('src'), null);
+  assert.equal(h.d.querySelector('#section-cards a').getAttribute('href'), null);
+  faq.items[0].body = 'Zmienione omówienie'; faq.order = 9;
+  h.w.NextMedUI.renderLanding(main, model);
+  assert.equal(h.d.querySelector('#section-faq details'), disclosure);
+  assert.equal(disclosure.open, true);
+  assert.equal(disclosure.querySelector('img'), faqImage);
+  assert.equal(h.d.querySelector('form[name="contact"]'), form);
+  assert.equal(h.d.getElementById('hero-biomolecule'), molecule);
+  assert.equal(h.d.querySelector('[data-pricing]'), pricing);
+  assert.equal(email.value, 'draft@example.test');
+  form.dispatchEvent(new h.w.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal(submissions, 1);
+  assert.equal(h.d.querySelectorAll('.navbar a[href="#section-faq"]').length, 1);
+  assert.equal(h.d.querySelector('.navbar a[href="#section-faq"]').textContent, 'FAQ');
+  model.sections = sections;
+  h.w.NextMedUI.renderLanding(main, model);
+  assert.equal(h.d.getElementById('section-faq'), null);
+  assert.equal(h.d.querySelector('.navbar a[href="#section-faq"]'), null);
 });
 
 for (const admin of [true, false]) test(`Studio settings ${admin ? 'load only the selected admin tool' : 'deny a student without any admin request'}`, async (t) => {
@@ -1101,7 +1283,7 @@ test('exam review selects students and attempts, keeps drafts, grades partially 
   assert.equal(requests.some((r) => r.view === 'overview' || r.action === 'ai-grade'), false);
   h.d.querySelector('[data-exam-tab="questions"]').click(); await tick();
   assert.equal(h.d.querySelector('.exam-workspace').classList.contains('is-reviewing'), false);
-  assert.equal(h.d.getElementById('exam-builder-status').parentElement.classList.contains('exam-summary-panel'), true, 'Leaving review restores the normal definition layout and status');
+  assert.equal(h.d.getElementById('exam-builder-status').parentElement.classList.contains('exam-editor-panel'), true, 'Status remains visible even when the summary sidebar is hidden on smaller screens');
   assert.equal(h.d.getElementById('exam-editor-eyebrow').textContent, 'Definicja egzaminu');
 });
 
@@ -1518,6 +1700,132 @@ test('restored lesson selects the actual slide after adding open answers and lin
   assert.equal(review.questionId,question.questionId);assert.equal(review.aiInstruction,'Uznaj równoważny wzór chemiczny.');
 });
 
+test('touch lesson panels preserve edits and offer an optional linked review without creating it automatically', async t => {
+  const h = await studio(t, { list: async kind => kind === 'lesson' ? lessonAssets : [], readLesson: async name => lessonFixture(name) }, h => {
+    h.w.matchMedia = query => ({ matches: /max-width: (760|1180)px/.test(query), addEventListener() {}, removeEventListener() {} });
+  });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');
+  const workspace = h.d.getElementById('lesson-workspace');
+  const view = name => h.d.querySelector(`.lesson-view-switch [data-lesson-view="${name}"]`);
+  view('palette').click(); await tick();
+  assert.equal(workspace.dataset.lessonView, 'palette');
+  assert.equal(workspace.classList.contains('is-palette-collapsed'), false);
+  assert.equal(view('palette').getAttribute('aria-pressed'), 'true');
+  openLesson(h, 'a.md'); await tick();
+  assert.equal(workspace.dataset.lessonView, 'canvas', 'Opening a lesson returns to its content');
+  assert.ok(h.d.querySelector('.lesson-slide.is-selected'), 'The first slide is selected after opening');
+  h.d.querySelector('.lesson-quick-insert [data-lesson-add="student-answer"]').click(); await tick();
+  assert.equal(workspace.dataset.lessonView, 'inspector');
+  assert.ok(h.d.querySelector('.open-answer-review-offer'));
+  assert.equal(h.d.querySelectorAll('.answer-review-builder-node').length, 0);
+  await input(h.w, h.d.querySelector('[data-lesson-field="question"]'), 'Wyjaśnij różnicę między jonem a atomem.');
+  h.d.querySelector('[data-lesson-inspector-action="defer-review"]').click(); await tick();
+  assert.equal(h.d.querySelector('.open-answer-review-offer'), null);
+  assert.equal(h.d.querySelector('[data-lesson-field="question"]').value, 'Wyjaśnij różnicę między jonem a atomem.');
+  view('preview').click(); await tick();
+  assert.equal(workspace.dataset.lessonView, 'preview');
+  assert.equal(h.d.getElementById('lesson-preview').hidden, false);
+  assert.match(h.d.querySelector('.lesson-preview-body').textContent, /Wyjaśnij różnicę/);
+  view('inspector').click(); await tick();
+  h.d.querySelector('[data-lesson-inspector-action="create-review"]').click(); await tick();
+  await input(h.w, h.d.querySelector('[data-lesson-field="answerKeyText"]'), 'Jon ma ładunek, a atom jest obojętny.');
+  view('canvas').click(); await tick();
+  h.w.dispatchEvent(new h.w.Event('pagehide'));
+  const saved = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.lesson.v1'));
+  const sourceIndex = saved.slides.findIndex(s => s.blocks.some(b => b.type === 'student-answer'));
+  const question = saved.slides[sourceIndex].blocks.find(b => b.type === 'student-answer');
+  const review = saved.slides[sourceIndex + 1].blocks.find(b => b.type === 'answer-review');
+  assert.equal(review.questionId, question.questionId);
+  assert.equal(review.answerKeyBlocks.find(b => b.type === 'text').text, 'Jon ma ładunek, a atom jest obojętny.');
+  assert.equal(view('canvas').getAttribute('aria-pressed'), 'true');
+});
+
+test('hidden lesson previews defer media work and rebind interactions when the inspector is expanded', async t => {
+  let hydrations = 0;
+  const h = await studio(t, { readMediaBlob: async () => new Blob(['fixture']) }, h => {
+    h.w.ChemProgressiveImage = { ...h.w.ChemProgressiveImage, loadVisible: async () => { hydrations++; } };
+  });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');
+  h.d.querySelector('[data-lesson-add="flashcards"]').click(); await tick();
+  assert.equal(hydrations, 0, 'Typing in the inspector does not start hidden preview media work');
+  h.d.querySelector('[data-lesson-panel="preview"]').click(); await tick();
+  assert.equal(hydrations, 1);
+  const toggle = h.d.querySelector('#lesson-workspace [data-studio-toggle="inspector"]');
+  toggle.click(); await tick();
+  await input(h.w, h.d.getElementById('lesson-title-input'), 'Nowa nazwa');
+  assert.equal(hydrations, 1);
+  toggle.click(); await tick();
+  assert.equal(hydrations, 2);
+  const card = h.d.querySelector('#lesson-preview .lesson-flashcard');
+  assert.ok(card); card.click();
+  assert.equal(card.classList.contains('is-flipped'), true);
+});
+
+test('lesson choice cards retain input DOM and correct answer through editing, reordering and type changes', async t => {
+  const h = await studio(t);
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');
+  h.d.querySelector('[data-lesson-add="task-abcd"]').click(); await tick();
+  const card = () => h.d.querySelector('.lesson-task-card');
+  const field = (name, index) => card().querySelector(`[data-lesson-inline-field="${name}"]${index == null ? '' : `[data-option-index="${index}"]`}`);
+  const question = field('question'); question.focus();
+  await input(h.w, question, 'Ile atomów wodoru zawiera woda?');
+  const answer = field('optionItem', 2); answer.focus();
+  await input(h.w, answer, 'Dwa atomy\nWzór: H₂O');
+  assert.equal(field('optionItem', 2), answer, 'Typing keeps the same input instead of replacing its DOM');
+  answer.setSelectionRange(2, 5); answer.dispatchEvent(new h.w.Event('input', { bubbles: true })); await tick();
+  assert.equal(h.d.activeElement, answer); assert.equal(answer.selectionStart, 2); assert.equal(answer.selectionEnd, 5);
+  h.d.getElementById('undo-button').click(); await tick();
+  assert.equal(field('optionItem', 2).value, 'Odpowiedź C', 'Undo updates the visible textarea, including when its old prop value matches the restored model');
+  h.d.getElementById('redo-button').click(); await tick();
+  assert.equal(field('optionItem', 2).value, 'Dwa atomy\nWzór: H₂O');
+  field('correctOption', 2).checked = true;
+  field('correctOption', 2).dispatchEvent(new h.w.Event('input', { bubbles: true })); await tick();
+  assert.equal(card().querySelector('.lesson-task-answer.is-correct').dataset.optionIndex, '2', 'The native input event commits before React can restore the old controlled radio');
+  field('correctOption', 2).click(); await tick();
+  assert.equal(field('correctOption', 2).checked, true);
+  card().querySelector('[data-lesson-task-editor-action="option-up"][data-option-index="2"]').click(); await tick();
+  assert.equal(field('correctOption', 1).checked, true);
+  assert.equal(field('optionItem', 1).value, 'Dwa atomy\nWzór: H₂O');
+  await input(h.w, field('type'), 'choice');
+  assert.equal(field('correctOption', 1).checked, true);
+  await input(h.w, field('type'), 'abcd');
+  assert.equal(field('correctOption', 1).checked, true);
+  h.w.dispatchEvent(new h.w.Event('pagehide'));
+  const saved = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.lesson.v1'));
+  const task = saved.slides.find(s => s.task).task;
+  assert.deepEqual(task.answers, ['B']);
+  const runtime = h.w.ChemLesson.parseLesson(h.w.ChemLessonStudioModel.serializeLesson(saved), saved.filename).slides.find(s => s.task).task;
+  assert.equal(h.w.ChemLesson.checkAnswer(runtime, 'B'), true); assert.equal(h.w.ChemLesson.checkAnswer(runtime, 'C'), false);
+});
+
+test('lesson answer lists support bulk entry, unfinished draft rows and cancellation before dropping extra answers', async t => {
+  const h = await studio(t);
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');
+  h.d.querySelector('[data-lesson-add="task-abcd"]').click(); await tick();
+  const card = () => h.d.querySelector('.lesson-task-card');
+  const apply = () => card().querySelector('[data-lesson-task-editor-action="apply-options"]').click();
+  await input(h.w, card().querySelector('[data-lesson-options-bulk]'), 'Jeden\nDwa\nTrzy'); apply(); await tick();
+  assert.match(card().querySelector('[data-lesson-options-status]').textContent, /dokładnie 4/);
+  await input(h.w, card().querySelector('[data-lesson-options-bulk]'), 'Jeden\nDwa\nTrzy\nCztery'); apply(); await tick();
+  assert.equal(card().querySelector('[data-lesson-inline-field="optionItem"]').value, 'Jeden');
+  await input(h.w, card().querySelector('[data-lesson-inline-field="type"]'), 'choice');
+  card().querySelector('[data-lesson-task-editor-action="add-option"]').click(); await tick();
+  const fresh = card().querySelector('[data-lesson-inline-field="optionItem"][data-option-index="4"]');
+  assert.equal(fresh.value, '');
+  h.w.dispatchEvent(new h.w.Event('pagehide'));
+  const saved = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.lesson.v1'));
+  const restored = h.w.ChemLessonStudioModel.createLesson(saved);
+  assert.equal(restored.slides.find(s => s.task).task.options.length, 5);
+  assert.equal(h.w.ChemLessonStudioModel.validateLesson(restored).valid, false, 'An unfinished option is not silently removed on publish');
+  h.w.confirm = () => false;
+  await input(h.w, card().querySelector('[data-lesson-inline-field="type"]'), 'abcd');
+  assert.equal(card().querySelectorAll('[data-lesson-inline-field="optionItem"]').length, 5);
+  assert.equal(card().querySelector('[data-lesson-inline-field="type"]').value, 'choice');
+  await input(h.w, fresh, 'Pięć');
+  card().querySelector('[data-lesson-task-editor-action="remove-option"][data-option-index="4"]').click(); await tick();
+  assert.equal(card().querySelectorAll('[data-lesson-inline-field="optionItem"]').length, 4);
+});
+
 test('actual presentation paste ignores the media dialog and inserts only once on the originating slide', async t => {
   let uploads = 0, resolveUpload; const writes = [], owners = [];
   const h = await studio(t, { save: async (kind, value) => { writes.push({ kind, ...plain(value) }); return { sha: 'c'.repeat(40) }; }, readMediaBlob: async () => new h.w.Blob(['image']) });
@@ -1598,6 +1906,18 @@ test('exam library and inline paste use only the owning exam, including before t
   assert.equal(uploads[0].scope, 'local'); assert.equal(uploads[0].materialKind, 'exam'); assert.equal(uploads[0].materialId, saved[0].filename);
   const draft = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1'));
   assert.equal(draft.questions[0].images[0].ref, 'photos/a.png'); assert.equal(saved.length, 1);
+  h.d.getElementById('exam-images-button').click(); await tick();
+  assert.equal(pickers.at(-1).draftUsage.get('photos/a.png'), 1);
+  assert.equal(pickers.at(-1).selectLabel, 'Dodaj do pytania');
+  const target = h.d.querySelector('[data-exam-media-target]');
+  await input(h.w, target, target.options[1].value);
+  h.d.getElementById('exam-images-button').click(); await tick();
+  assert.equal(pickers.at(-1).selectLabel, 'Dodaj do odpowiedzi');
+  pickers.at(-1).onSelect({ reference:'photos/b.png', filename:'probka-mxlm6kc6-jt1qd.png' }); await tick();
+  const answer = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1')).questions[0].options[0];
+  assert.equal(answer.images[0].alt, 'probka');
+  h.d.getElementById('exam-images-button').click(); await tick();
+  assert.equal(pickers.at(-1).draftUsage.get('photos/b.png'), 1);
 });
 
 test('late exam uploads cannot attach to another exam and selection still works after changing editor sections', async t => {
@@ -1661,6 +1981,112 @@ test('prompt save survives tab reload with its repository and fresh version; fai
   assert.equal(writes[1].repositoryId, 'biology');
 });
 
+test('prompt format conversion uses the current instruction and undo restores the visible TXT editor', async t => {
+  const writes = [], h = await studio(t, { save: async (kind, value) => { writes.push(plain(value)); return {sha:'saved',repositoryId:'glowne'}; } });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'prompt');
+  await input(h.w, h.d.getElementById('prompt-instruction-input'), 'Pierwsza instrukcja.');
+  await input(h.w, h.d.getElementById('prompt-format-select'), 'txt');
+  const point = () => h.d.querySelector('[data-prompt-point-field="content"]');
+  assert.equal(point().value, 'Pierwsza instrukcja.');
+  await input(h.w, point(), 'Najnowsza instrukcja.');
+  h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'z',ctrlKey:true,bubbles:true})); await tick();
+  assert.equal(point().value, 'Pierwsza instrukcja.', 'Undo must update the visible controlled React input');
+  h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'z',ctrlKey:true,shiftKey:true,bubbles:true})); await tick();
+  assert.equal(point().value, 'Najnowsza instrukcja.');
+  await input(h.w, h.d.getElementById('prompt-format-select'), 'json');
+  assert.equal(h.d.getElementById('prompt-instruction-input').value, 'Najnowsza instrukcja.');
+  await input(h.w, h.d.getElementById('prompt-instruction-input'), 'Jeszcze nowsza instrukcja.');
+  await input(h.w, h.d.getElementById('prompt-format-select'), 'txt');
+  assert.equal(point().value, 'Jeszcze nowsza instrukcja.');
+  h.d.getElementById('prompt-add-point-button').click(); await tick();
+  assert.equal(h.d.activeElement, h.d.querySelector('.prompt-point:last-child textarea'));
+  await input(h.w, h.d.activeElement, 'Drugi wariant.');
+  h.d.getElementById('prompt-repository-save-button').click(); await tick();
+  assert.match(writes[0].content, /::punkt 1\nJeszcze nowsza instrukcja\.[\s\S]*::punkt 2\nDrugi wariant\./);
+  assert.equal(h.d.getElementById('prompt-save-status').textContent, 'Zapisano w bibliotece');
+  h.w.confirm = () => false;
+  await input(h.w, h.d.getElementById('prompt-format-select'), 'json');
+  assert.equal(h.d.getElementById('prompt-format-select').value, 'txt', 'Cancelling a multi-point conversion retains all points');
+  assert.equal(h.d.querySelectorAll('.prompt-point').length, 2);
+});
+
+test('prompt save blocks invalid filenames and point numbers while preserving edits during a pending save', async t => {
+  const writes = []; let complete;
+  const h = await studio(t, {save: (kind, value) => { writes.push(plain(value)); return new Promise(resolve => {complete = resolve;}); }});
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'prompt');
+  await input(h.w, h.d.getElementById('prompt-filename-input'), '');
+  h.d.getElementById('prompt-repository-save-button').click(); await tick();
+  assert.equal(writes.length, 0); assert.equal(h.d.activeElement, h.d.getElementById('prompt-filename-input'));
+  assert.equal(h.d.getElementById('prompt-filename-input').value, '');
+  h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'z',ctrlKey:true,bubbles:true})); await tick();
+  h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'z',ctrlKey:true,shiftKey:true,bubbles:true})); await tick();
+  assert.equal(h.d.getElementById('prompt-filename-input').value, '', 'Redo must preserve the invalid input for correction');
+  await input(h.w, h.d.getElementById('prompt-filename-input'), 'instrukcja.json');
+  await input(h.w, h.d.getElementById('prompt-instruction-input'), 'Treść wysłana.');
+  h.d.getElementById('prompt-repository-save-button').click(); await tick();
+  await input(h.w, h.d.getElementById('prompt-instruction-input'), 'Dalsze zmiany podczas zapisu.');
+  complete({sha:'saved',repositoryId:'glowne'}); await tick();
+  assert.equal(JSON.parse(writes[0].content).prompt, 'Treść wysłana.');
+  assert.equal(h.d.getElementById('prompt-save-status').textContent, 'Niezapisane zmiany');
+  assert.equal(h.d.getElementById('prompt-instruction-input').value, 'Dalsze zmiany podczas zapisu.');
+  await input(h.w, h.d.getElementById('prompt-format-select'), 'txt');
+  await input(h.w, h.d.querySelector('[data-prompt-point-field="number"]'), '0');
+  h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'z',ctrlKey:true,bubbles:true})); await tick();
+  h.w.document.dispatchEvent(new h.w.KeyboardEvent('keydown', {key:'z',ctrlKey:true,shiftKey:true,bubbles:true})); await tick();
+  assert.equal(h.d.querySelector('[data-prompt-point-field="number"]').value, '0', 'Redo must not renumber an invalid point');
+  h.d.getElementById('prompt-repository-save-button').click(); await tick();
+  assert.equal(writes.length, 1, 'An invalid point number must not be silently saved as 1');
+  h.w.dispatchEvent(new h.w.Event('pagehide'));
+  const tab = h.w.sessionStorage.getItem('chemdisk.studio.prompt.v1');
+  const restored = await studio(t, {}, next => next.w.sessionStorage.setItem('chemdisk.studio.prompt.v1', tab));
+  await input(restored.w, restored.d.getElementById('studio-tool-select'), 'prompt');
+  assert.equal(restored.d.querySelector('[data-prompt-point-field="number"]').value, '0', 'Recovery must keep unfinished edits visible');
+});
+
+test('late local prompt import never replaces newer edits or a newly created instruction', async t => {
+  const h = await studio(t); let finish;
+  h.w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  h.w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new h.w.Event('close')); };
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'prompt');
+  const fileInput = h.d.getElementById('prompt-file-input');
+  const importSlow = () => {
+    Object.defineProperty(fileInput, 'files', {configurable:true,value:[{name:'import.json',size:50,text:()=>new Promise(resolve=>{finish=resolve;})}]});
+    fileInput.dispatchEvent(new h.w.Event('change',{bubbles:true}));
+  };
+  importSlow();
+  await input(h.w, h.d.getElementById('prompt-instruction-input'), 'Dalsze pisanie podczas importu.');
+  finish(JSON.stringify({prompt:'Stara treść z pliku.'})); await tick();
+  assert.equal(h.d.getElementById('prompt-instruction-input').value, 'Dalsze pisanie podczas importu.');
+  importSlow(); h.d.getElementById('prompt-new-button').click(); await tick();
+  finish(JSON.stringify({prompt:'Spóźniona treść.'})); await tick();
+  assert.equal(h.d.getElementById('prompt-instruction-input').value, '');
+  assert.equal(h.d.getElementById('prompt-filename-input').value, 'nowy-prompt.json');
+  assert.equal(h.d.getElementById('prompt-save-status').textContent, 'Szkic na tym urządzeniu');
+  h.d.getElementById('prompt-source-button').click(); await tick();
+  assert.equal(h.d.getElementById('source-dialog').open, true, 'An empty new instruction must accept pasted JSON through the source editor');
+  await input(h.w, h.d.getElementById('source-textarea'), JSON.stringify({prompt:'Instrukcja wklejona jako gotowy JSON.'}));
+  h.d.getElementById('source-apply-button').click(); await tick();
+  assert.equal(h.d.getElementById('prompt-instruction-input').value, 'Instrukcja wklejona jako gotowy JSON.');
+});
+
+test('prompt imports choose the actual file format even when its original name has spaces or Polish letters', async t => {
+  const h = await studio(t);
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'prompt');
+  const fileInput = h.d.getElementById('prompt-file-input');
+  const load = async (name, content) => {
+    Object.defineProperty(fileInput, 'files', {configurable:true,value:[{name,size:content.length,text:async()=>content}]});
+    fileInput.dispatchEvent(new h.w.Event('change',{bubbles:true})); await tick();
+  };
+  await load('instrukcja chemii.txt', '::punkt 1\nInstrukcja TXT.');
+  assert.equal(h.d.getElementById('prompt-format-select').value, 'txt');
+  assert.equal(h.d.querySelector('.prompt-point textarea').value, 'Instrukcja TXT.');
+  assert.equal(h.d.getElementById('prompt-filename-input').value, 'nowy-prompt.txt');
+  await load('Powtórka chemii.json', JSON.stringify({prompt:'Instrukcja JSON.'}));
+  assert.equal(h.d.getElementById('prompt-format-select').value, 'json');
+  assert.equal(h.d.getElementById('prompt-instruction-input').value, 'Instrukcja JSON.');
+  assert.equal(h.d.getElementById('prompt-filename-input').value, 'nowy-prompt.json');
+});
+
 test('lesson images can go to an unpublished lesson folder or the shared library without publishing', async t => {
   const writes = [], opens = [];
   const h = await studio(t, {save: async (...args) => writes.push(args)});
@@ -1677,6 +2103,105 @@ test('lesson images can go to an unpublished lesson folder or the shared library
   assert.equal(opens[1].scope, 'shared'); assert.equal(writes.length, 0);
 });
 
+async function lessonImageStudio(t, overrides = {}) {
+  const uploads = [], reads = [];
+  const h = await studio(t, {
+    repositories: async () => [{ id: 'glowne', default: true, label: 'Kurs' }, { id: 'zdjecia', label: 'Zdjęcia', lessonMedia: true }],
+    uploadMedia: async value => {
+      uploads.push(plain(value));
+      return { reference: (value.scope === 'local' ? 'photos/' : 'assets/shared/') + value.filename, thumbnailSaved: !!value.thumbnailBase64 };
+    },
+    readMediaBlob: async value => { reads.push(plain(value)); return new Blob(['image']); },
+    ...overrides
+  });
+  h.w.URL.createObjectURL = () => 'blob:lesson'; h.w.URL.revokeObjectURL = () => {};
+  h.w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  h.w.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new h.w.Event('close')); };
+  h.evalFile('assets/js/media-manager.js');
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');
+  h.d.querySelector('[data-lesson-panel="preview"]').click();
+  h.d.querySelector('.lesson-quick-insert [data-lesson-add="image"]').click(); await tick();
+  assert.equal(h.d.getElementById('lesson-inspector').hidden, false);
+  const images = () => {
+    h.w.dispatchEvent(new h.w.Event('pagehide'));
+    return JSON.parse(h.w.localStorage.getItem('chemdisk.studio.lesson.v1')).slides.flatMap(slide => slide.blocks).filter(block => block.type === 'image');
+  };
+  const paste = () => pasteImage(h, h.d.querySelector('[data-lesson-image-file]'), new h.w.File(['png'], 'Cząsteczka.jpg', { type: 'image/png' }), true);
+  return { ...h, uploads, reads, images, paste };
+}
+
+test('lesson image paste, cancellation, ALT, owner and MIME survive preview and publication format', async t => {
+  const h = await lessonImageStudio(t);
+  const before = h.images();
+  assert.equal(h.paste().defaultPrevented, true);
+  h.d.querySelector('.chem-thumbnail-dialog').dispatchEvent(new h.w.Event('cancel', { cancelable: true })); await tick();
+  assert.equal(h.uploads.length, 0); assert.deepEqual(h.images(), before);
+  h.paste(); h.d.querySelector('.chem-thumbnail-dialog button:nth-child(2)').click(); await tick();
+  assert.equal(h.uploads[0].repositoryId, 'zdjecia'); assert.equal(h.uploads[0].scope, 'shared');
+  assert.match(h.d.querySelector('.lesson-image-status').textContent, /Zapisano oryginał/);
+  assert.match(h.uploads[0].filename, /\.png$/); assert.equal(h.images().at(-1).alt, 'Cząsteczka');
+  assert.equal(h.reads[0].variant, 'thumbnail'); assert.equal(h.reads[0].repositoryId, 'zdjecia');
+  await input(h.w, h.d.querySelector('[data-lesson-field="alt"]'), 'Schemat wody');
+  await input(h.w, h.d.querySelector('[data-lesson-image-scope]'), 'local');
+  assert.equal(h.d.getElementById('lesson-media-scope').value, 'local');
+  h.paste(); h.d.querySelector('.chem-thumbnail-dialog button:nth-child(2)').click(); await tick();
+  const image = h.images().at(-1);
+  assert.equal(image.repositoryId, 'glowne'); assert.equal(image.owner, h.d.getElementById('lesson-filename-input').value);
+  assert.equal(h.uploads[1].materialId, image.owner);
+  assert.equal(image.alt, 'Schemat wody');
+  const model = h.w.ChemLessonStudioModel;
+  const md = model.serializeLesson(JSON.parse(h.w.localStorage.getItem('chemdisk.studio.lesson.v1')));
+  const restored = model.parseEditableLesson(md, image.owner).slides.flatMap(slide => slide.blocks).find(block => block.ref === image.ref);
+  assert.equal(restored.owner, image.owner); assert.equal(restored.alt, image.alt);
+  h.d.querySelector('[data-lesson-panel="preview"]').click(); await tick();
+  assert.ok(h.reads.some(read => read.materialId === image.owner && read.repositoryId === 'glowne' && !read.variant));
+});
+
+test('pasting on the compact lesson canvas does not replace an image in a hidden inspector', async t => {
+  const h = await lessonImageStudio(t);
+  h.w.matchMedia = query => ({ matches: query.includes('1180px'), addEventListener() {} });
+  h.d.querySelector('.lesson-view-switch [data-lesson-view="canvas"]').click();
+  await tick();
+  const before = h.images();
+  const event = pasteImage(h, h.d.querySelector('.lesson-slide'), new h.w.File(['png'], 'drugi.png', { type: 'image/png' }));
+  assert.equal(event.defaultPrevented, true);
+  h.d.querySelector('.chem-thumbnail-dialog button:nth-child(2)').click();
+  await tick();
+  const after = h.images();
+  assert.equal(after.length, before.length + 1);
+  assert.deepEqual(after.find(block => block.id === before.at(-1).id), before.at(-1));
+  assert.ok(after.some(block => block.ref === 'assets/shared/' + h.uploads[0].filename));
+});
+
+test('late lesson image cannot publish early or replace the next draft', async t => {
+  let finish;
+  const h = await lessonImageStudio(t, { uploadMedia: () => new Promise(resolve => { finish = resolve; }) });
+  h.paste(); h.d.querySelector('.chem-thumbnail-dialog button:nth-child(2)').click(); await tick();
+  assert.equal(typeof finish, 'function');
+  assert.equal(h.d.getElementById('lesson-repository-save-button').disabled, true);
+  h.d.getElementById('lesson-new-button').click(); await tick();
+  const next = h.images();
+  finish({ reference: 'assets/shared/late.png' }); await tick();
+  assert.deepEqual(h.images(), next);
+  assert.equal(h.d.getElementById('lesson-repository-save-button').disabled, false);
+});
+
+test('dropping a file on another lesson slide inserts a new block on that slide only', async t => {
+  const h = await lessonImageStudio(t);
+  h.d.querySelector('[data-lesson-add="slide"]').click(); await tick();
+  const slides = h.d.querySelectorAll('.lesson-slide');
+  const target = slides[slides.length - 1];
+  const drop = new h.w.Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, 'dataTransfer', { value: { files: [new h.w.File(['png'], 'test.png', { type: 'image/png' })] } });
+  target.dispatchEvent(drop); assert.ok(drop.defaultPrevented);
+  h.d.querySelector('.chem-thumbnail-dialog button:nth-child(2)').click(); await tick();
+  assert.equal(h.uploads.length, 1);
+  assert.equal(h.d.querySelectorAll('.lesson-slide:last-of-type [data-block-type="image"]').length, 1);
+  assert.equal(h.images().at(-1).ref, 'assets/shared/' + h.uploads[0].filename);
+  h.d.getElementById('undo-button').click(); await tick();
+  assert.ok(!h.images().some(block => block.ref.includes(h.uploads[0].filename)));
+});
+
 test('React exam player displays CKE source text separately and toggles the two-column layout', async t => {
   const h=setup(t,'members/module/exam/index.html','?exam=test&repo=glowne');
   h.w.ChemExamClient={mutate:async()=>({})};
@@ -1691,6 +2216,8 @@ test('React exam player displays CKE source text separately and toggles the two-
   assert.equal(h.d.querySelector('.is-interactive h2').textContent,'Podaj obserwację.');
   await input(h.w,h.d.querySelector('[data-answer-input]'),'Powstał osad.');
   player.toggleSplitScreen();await tick();
+  assert.equal(h.d.querySelector('.exam-splitscreen-layout'),null);
+  assert.ok(h.d.querySelector('.exam-source-stacked'));
   assert.match(h.d.querySelector('.exam-source-content').textContent,/Wprowadzenie CKE/);
   assert.equal(h.d.querySelector('[data-answer-input]').value,'Powstał osad.');
   player.state.attempt.currentIndex=1;player.state.splitScreen=false;player.renderAttempt();await tick();
@@ -1951,4 +2478,456 @@ test('student media loading resolves bank images independently of the current ex
   assert.equal(reads.at(-1).repositoryId, 'other-repository');
   await api.fetchProtectedImageBlob('assets/shared/old.png', '', '');
   assert.equal(reads.at(-1).scope, 'shared'); assert.equal(reads.at(-1).materialId, '');
+});
+
+test('exam author edits answers in place, adds with focus and reorders a stable answer key', async t => {
+  const h = await studio(t);
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'exam');
+  h.d.querySelector('[data-exam-tab="questions"]').click(); await tick();
+  const prompt = h.d.querySelector('.assessment-editor > textarea');
+  await input(h.w, prompt, 'Wybierz prawidłowy wzór.');
+  const answers = () => [...h.d.querySelectorAll('.answer-choice-card')];
+  await input(h.w, answers()[1].querySelector('textarea'), 'H₂O\nCząsteczka wody');
+  answers()[1].querySelector('input[type="radio"]').click();
+  const correctId = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1')).questions[0].correctAnswerIds[0];
+  answers()[1].querySelector('[aria-label="Przenieś wyżej odpowiedź B"]').click(); await tick();
+  assert.equal(answers()[0].querySelector('textarea').value, 'H₂O\nCząsteczka wody');
+  assert.equal(answers()[0].querySelector('input').checked, true);
+  h.d.querySelector('.exam-answer-fields .answer-configurator > button').click(); await tick();
+  assert.equal(answers().length, 5);
+  assert.equal(h.d.activeElement, answers()[4].querySelector('textarea'));
+  assert.equal(h.d.querySelector('.assessment-editor > textarea'), prompt, 'Adding an answer does not recreate the prompt editor');
+  const fresh = answers()[4].querySelector('textarea');
+  await input(h.w, fresh, 'Nowa odpowiedź');
+  fresh.dispatchEvent(new h.w.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })); await tick();
+  assert.equal(answers().length, 6); assert.equal(h.d.activeElement, answers()[5].querySelector('textarea'));
+  const saved = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1'));
+  assert.equal(saved.questions[0].correctAnswerIds[0], correctId); assert.equal(saved.questions[0].options[0].answerId, correctId);
+  const globalTime = saved.timing.questionLimitSeconds;
+  [...h.d.querySelectorAll('.exam-preset-pill')].find(button => button.textContent === '30s').click(); await tick();
+  const timed = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1'));
+  assert.equal(timed.questions[0].timeLimitSeconds, 30); assert.equal(timed.timing.questionLimitSeconds, globalTime);
+  assert.equal(h.w.ChemExamStudioModel.createExam(timed).questions[0].timeLimitSeconds, 30);
+  [...h.d.querySelectorAll('.exam-preset-pill')].find(button => button.textContent === 'Domyślny z egzaminu').click(); await tick();
+  assert.equal(JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1')).questions[0].timeLimitSeconds, null);
+});
+
+test('exam author creates common question types directly and navigates to the selected editor with keyboard focus', async t => {
+  const h = await studio(t); await input(h.w, h.d.getElementById('studio-tool-select'), 'exam');
+  h.d.querySelector('[data-exam-tab="questions"]').click(); await tick();
+  assert.equal(h.d.querySelector('.exam-question-settings').open, false);
+  assert.equal(h.d.querySelector('.exam-question-media-details').open, false);
+  assert.equal([...h.d.querySelectorAll('#exam-workspace button')].filter(button => button.textContent === 'Podgląd ucznia').length, 1);
+  h.d.querySelector('[data-exam-add-type="open_answer"]').click(); await tick();
+  const prompt = h.d.querySelector('.assessment-editor > textarea');
+  assert.equal(h.d.querySelector('[data-exam-path="@type"]').value, 'open_answer');
+  assert.equal(h.d.activeElement, prompt); assert.equal(h.d.querySelector('.exam-question-catalog').open, false);
+  await input(h.w, prompt, 'Wyjaśnij działanie doświadczenia.');
+  h.d.querySelector('.exam-question-navigation [aria-label="Edytuj poprzednie pytanie"]').click(); await tick();
+  assert.equal(h.d.querySelector('[data-exam-path="@type"]').value, 'single_choice');
+  assert.equal(h.d.activeElement, h.d.querySelector('.exam-current-question-heading h3'));
+  assert.match(h.d.activeElement.textContent, /1 z 2/);
+  h.d.querySelector('.exam-question-navigation [aria-label="Edytuj następne pytanie"]').click(); await tick();
+  assert.equal(h.d.querySelector('.assessment-editor > textarea').value, 'Wyjaśnij działanie doświadczenia.');
+  assert.equal(h.d.querySelector('.exam-question-navigation [aria-label="Edytuj następne pytanie"]').disabled, true);
+  const catalog = h.d.querySelector('.exam-question-catalog'); catalog.open = true; await tick();
+  h.d.querySelector('.exam-question-card [data-exam-action="select-question"]').click(); await tick();
+  assert.equal(h.d.querySelector('.exam-question-catalog').open, false);
+  assert.equal(h.d.activeElement, h.d.querySelector('.exam-current-question-heading h3'));
+  h.d.querySelector('[data-exam-add-type="multiple_choice"]').click(); await tick();
+  assert.equal(h.d.querySelector('[data-exam-path="@type"]').value, 'multiple_choice');
+  assert.equal(h.d.activeElement, h.d.querySelector('.assessment-editor > textarea'));
+});
+
+test('exam author sets a custom question time and clears it back to the inherited setting', async t => {
+  const h = await studio(t); await input(h.w, h.d.getElementById('studio-tool-select'), 'exam');
+  h.d.querySelector('[data-exam-tab="questions"]').click(); await tick();
+  const draft = () => JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1'));
+  const globalTime = h.w.ChemExamStudioModel.createExam().timing.questionLimitSeconds;
+  const control = h.d.querySelector('[data-exam-path="@timeLimitSeconds"]');
+  const preset = value => [...h.d.querySelectorAll('[data-time-preset]')].find(button => button.dataset.timePreset === value);
+  await input(h.w, control, '45');
+  assert.equal(draft().questions[0].timeLimitSeconds, 45); assert.equal(draft().timing.questionLimitSeconds, globalTime);
+  assert.equal(preset('null').getAttribute('aria-pressed'), 'false');
+  await input(h.w, control, '');
+  assert.equal(draft().questions[0].timeLimitSeconds, null);
+  assert.equal(preset('null').getAttribute('aria-pressed'), 'true');
+  await input(h.w, control, '0'); assert.equal(draft().questions[0].timeLimitSeconds, 0);
+  assert.equal(preset('0').getAttribute('aria-pressed'), 'true');
+});
+
+test('exam author does not render a hidden prompt preview and sees the latest text after opening it', async t => {
+  const h = await studio(t); await input(h.w, h.d.getElementById('studio-tool-select'), 'exam');
+  h.d.querySelector('[data-exam-tab="questions"]').click(); await tick();
+  let previews = 0;
+  const observer = new h.w.MutationObserver(() => previews++);
+  observer.observe(h.d.querySelector('.assessment-editor-preview'), { childList: true, subtree: true, characterData: true });
+  t.after(() => observer.disconnect());
+  const prompt = h.d.querySelector('.assessment-editor > textarea');
+  await input(h.w, prompt, 'Aktualna treść pytania'); await new Promise(resolve => setTimeout(resolve, 210));
+  assert.equal(previews, 0);
+  const tools = h.d.querySelector('.assessment-tools'), preview = tools.querySelector('.assessment-preview-details');
+  tools.open = true; preview.open = true; await tick();
+  assert.ok(previews > 0); assert.match(h.d.querySelector('.assessment-editor-preview').textContent, /Aktualna treść/);
+  tools.open = false; await tick(); const before = previews;
+  await input(h.w, prompt, 'Nowsza treść pytania'); await new Promise(resolve => setTimeout(resolve, 210));
+  assert.equal(previews, before);
+  tools.open = true; await tick(); assert.match(h.d.querySelector('.assessment-editor-preview').textContent, /Nowsza treść/);
+});
+
+test('exam question type changes ask before losing the key and true-false creates exactly two options', async t => {
+  const h = await studio(t); await input(h.w, h.d.getElementById('studio-tool-select'), 'exam');
+  h.d.querySelector('[data-exam-tab="questions"]').click(); await tick();
+  await input(h.w, h.d.querySelector('[data-exam-path="@type"]'), 'multiple_choice');
+  h.d.querySelectorAll('.answer-choice-card input')[1].click(); await tick();
+  let confirms = 0; h.w.confirm = () => { confirms++; return false; };
+  await input(h.w, h.d.querySelector('[data-exam-path="@type"]'), 'single_choice');
+  assert.equal(h.d.querySelector('[data-exam-path="@type"]').value, 'multiple_choice');
+  assert.equal(JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1')).questions[0].correctAnswerIds.length, 2);
+  assert.ok(confirms > 0);
+  h.w.confirm = () => true;
+  await input(h.w, h.d.querySelector('[data-exam-path="@type"]'), 'true_false');
+  assert.equal(h.d.querySelectorAll('.answer-choice-card').length, 2);
+  assert.deepEqual([...h.d.querySelectorAll('.answer-choice-card textarea')].map(node => node.value), ['Prawda', 'Fałsz']);
+});
+
+test('exam answer paste uses the clicked answer, falls back without a thumbnail and keeps ongoing text edits', async t => {
+  let completeUpload; const reads = [], uploads = [], revoked = [];
+  const h = await studio(t, { save: async () => ({ sha: 'a'.repeat(40) }), readMediaBlob: async request => {
+    reads.push(plain(request)); if (request.variant === 'thumbnail') throw Error('No thumbnail'); return new h.w.Blob(['png']);
+  } });
+  h.w.URL.createObjectURL = () => 'blob:original'; h.w.URL.revokeObjectURL = url => revoked.push(url);
+  h.w.ChemMediaManager = { chooseThumbnails: async () => false, uploadImage: async (file, owner) => {
+    uploads.push(plain(owner)); return new Promise(resolve => { completeUpload = resolve; });
+  } };
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'exam'); h.d.querySelector('[data-exam-tab="questions"]').click(); await tick();
+  const answer = h.d.querySelectorAll('.answer-choice-card')[2], target = answer.getAttribute('data-answer-target');
+  pasteImage(h, answer.querySelector('textarea'), new h.w.File(['png'], 'answer.png', { type: 'image/png' })); await tick();
+  assert.equal(uploads.length, 1); assert.equal(uploads[0].createThumbnails, false);
+  const prompt = h.d.querySelector('.assessment-editor > textarea'); await input(h.w, prompt, 'Polecenie pisane w czasie wysyłania.');
+  prompt.focus(); completeUpload({ reference: 'photos/answer.png', filename: 'answer.png', repositoryId: 'glowne' }); await tick(); await tick();
+  assert.equal(h.d.querySelector('.assessment-editor > textarea'), prompt); assert.equal(h.d.activeElement, prompt);
+  const saved = JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1'));
+  assert.equal(saved.questions[0].prompt, prompt.value); assert.equal(saved.questions[0].images.length, 0);
+  assert.equal(saved.questions[0].options.find(option => `answer:${option.answerId}` === target).images[0].ref, 'photos/answer.png');
+  assert.ok(reads.some(request => request.variant === 'thumbnail')); assert.ok(reads.some(request => !request.variant));
+  assert.equal(h.d.querySelector('.exam-media-item img').getAttribute('src'), 'blob:original');
+  h.d.querySelector('.exam-answer-fields .answer-configurator > button').click(); await tick();
+  assert.ok(revoked.includes('blob:original'), 'Replacing the media panel releases its previous preview URL');
+  assert.equal(h.d.querySelector('.assessment-editor > textarea'), prompt);
+});
+
+test('exam and bank render bounded pages and search across questions outside the visible page', async t => {
+  const model = require('../public/members/module/studio/exam-model.js');
+  const questions = Array.from({ length: 1500 }, (_, index) => model.createQuestion({ questionId: `q-${index}`, prompt: `Pytanie ${index}`, tags: index === 1499 ? ['ostatnie'] : [] }));
+  const h = await studio(t, { readQuestionBank: async () => ({ content: JSON.stringify({ questions }), sha: 'a'.repeat(40) }) }, h => {
+    h.w.localStorage.setItem('chemdisk.studio.exam.v1', JSON.stringify(model.createExam({ examId: 'duzy', questions })));
+  });
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'exam'); h.d.querySelector('[data-exam-tab="questions"]').click(); await tick();
+  assert.equal(h.d.querySelectorAll('.exam-question-card').length, 12);
+  h.d.querySelector('[data-paged-list-more="exam-questions"]').click(); await tick();
+  assert.match(h.d.querySelector('.exam-question-card small').textContent, /^13\./);
+  const prompt = h.d.querySelector('.assessment-editor > textarea');
+  await input(h.w, h.d.querySelector('[data-question-search]'), 'ostatnie');
+  assert.equal(h.d.querySelectorAll('.exam-question-card').length, 1); assert.equal(h.d.querySelector('.assessment-editor > textarea'), prompt);
+  h.d.querySelector('[data-exam-action="select-question"]').click(); await tick();
+  assert.equal(h.d.querySelector('.assessment-editor > textarea').value, 'Pytanie 1499');
+  h.d.querySelector('[data-exam-tab="bank"]').click(); await tick(); assert.equal(h.d.querySelectorAll('.exam-question-card').length, 12);
+  await input(h.w, h.d.querySelector('[data-bank-search]'), 'ostatnie');
+  assert.equal(h.d.querySelectorAll('.exam-question-card').length, 1); assert.match(h.d.querySelector('.exam-question-card small').textContent, /^1500\./);
+});
+
+test('exam question filters and pages reset for another exam, a new exam and another repository; deletion reveals the adjacent question', async t => {
+  const model = require('../public/members/module/studio/exam-model.js');
+  const questions = prefix => Array.from({ length: 30 }, (_, index) => model.createQuestion({ questionId: `${prefix}-${index}`, prompt: `${prefix} pytanie ${index}${index === 29 ? ' unikalne' : ''}` }));
+  const a = model.createExam({ examId: 'exam-a', questions: questions('a') });
+  const b = model.createExam({ examId: 'exam-b', questions: questions('b') });
+  const h = await studio(t, {
+    repositories: async () => [{ id: 'glowne', default: true, label: 'Główna' }, { id: 'druga', label: 'Druga' }],
+    readExam: async id => ({ content: JSON.stringify(id === 'exam-b' ? b : a), sha: 'b'.repeat(40) }),
+    readQuestionBank: async ({ repositoryId }) => ({ content: JSON.stringify({ questions: questions(repositoryId === 'druga' ? 'drugi-bank' : 'bank') }), sha: 'a'.repeat(40) })
+  }, h => { h.w.localStorage.setItem('chemdisk.studio.exam.v1', JSON.stringify(a)); });
+  h.w.confirm = () => true;
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'exam');
+  const tab = async name => { h.d.querySelector(`[data-exam-tab="${name}"]`).click(); await tick(); };
+  const next = async key => {
+    const button = [...h.d.querySelectorAll(`[data-paged-list-more="${key}"]`)].find(node => node.textContent === 'Następna strona');
+    assert.ok(button); button.click(); await tick();
+  };
+  const selected = id => assert.equal(h.d.querySelector('.exam-question-editor')?.dataset.questionId, id);
+  const visibleSelected = id => assert.ok(h.d.querySelector(`.exam-question-card.is-selected [data-question-id="${id}"]`), `Selected ${id} is visible on the current page`);
+
+  await tab('questions'); await next('exam-questions');
+  await input(h.w, h.d.querySelector('[data-question-search]'), 'a pytanie 29');
+  await tab('bank'); await next('bank-questions');
+  await input(h.w, h.d.querySelector('[data-bank-search]'), 'unikalne');
+  await h.w.ChemExamBuilder.openAsset({ filename: 'exam-b', repositoryId: 'glowne' }); await tick();
+  await tab('questions');
+  assert.equal(h.d.querySelector('[data-question-search]').value, '');
+  assert.equal(h.d.querySelectorAll('.exam-question-card').length, 12);
+  assert.match(h.d.querySelector('.exam-question-card small').textContent, /^1\./); selected('b-0');
+  await next('exam-questions');
+  h.d.querySelector('[data-exam-action="select-question"][data-question-id="b-12"]').click(); await tick();
+  h.d.querySelector('[data-exam-action="delete-question"][data-question-id="b-12"]').click(); await tick();
+  selected('b-13'); visibleSelected('b-13');
+  await next('exam-questions');
+  h.d.querySelector('[data-exam-action="delete-question"][data-question-id="b-29"]').click(); await tick();
+  selected('b-28'); visibleSelected('b-28');
+
+  await tab('bank'); assert.equal(h.d.querySelector('[data-bank-search]').value, '');
+  assert.match(h.d.querySelector('.exam-question-card small').textContent, /^1\./);
+  await next('bank-questions');
+  h.d.querySelector('[data-exam-action="select-bank-question"][data-question-id="bank-12"]').click(); await tick();
+  h.d.querySelector('[data-exam-action="delete-bank-question"][data-question-id="bank-12"]').click(); await tick();
+  selected('bank-13'); visibleSelected('bank-13');
+  await input(h.w, h.d.querySelector('[data-bank-search]'), 'brak takiego pytania');
+  await tab('questions'); await input(h.w, h.d.querySelector('[data-question-search]'), 'brak takiego pytania');
+  await input(h.w, h.d.getElementById('exam-repository-select'), 'druga'); await tick();
+  assert.equal(h.d.querySelector('[data-question-search]').value, '');
+  assert.match(h.d.querySelector('.exam-question-card small').textContent, /^1\./);
+  await tab('bank'); assert.equal(h.d.querySelector('[data-bank-search]').value, '');
+  assert.match(h.d.querySelector('.exam-question-card strong').textContent, /drugi-bank pytanie 0/);
+  await next('bank-questions'); await input(h.w, h.d.querySelector('[data-bank-search]'), 'unikalne');
+  await tab('questions'); await next('exam-questions'); await input(h.w, h.d.querySelector('[data-question-search]'), 'unikalne');
+  h.d.getElementById('exam-new-button').click(); await tick(); await tab('questions');
+  assert.equal(h.d.querySelector('[data-question-search]').value, '');
+  assert.match(h.d.querySelector('.exam-question-card small').textContent, /^1\./);
+  await tab('bank'); assert.equal(h.d.querySelector('[data-bank-search]').value, '');
+  assert.match(h.d.querySelector('.exam-question-card small').textContent, /^1\./);
+});
+
+test('the lesson toolbar inserts a new local photo on the chosen slide, preserves the default and supports undo', async t => {
+  const opens = [], writes = [];
+  const h = await studio(t, { save: async (...args) => writes.push(args), readMediaBlob: async () => new h.w.Blob(['png']) });
+  h.w.URL.createObjectURL = () => 'blob:lesson-local';
+  h.w.URL.revokeObjectURL = () => {};
+  h.w.ChemMediaManager = { open: async options => opens.push(options) };
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');
+  const button = h.d.getElementById('lesson-images-button');
+  const filename = h.d.getElementById('lesson-filename-input');
+  const images = () => {
+    h.w.dispatchEvent(new h.w.Event('pagehide'));
+    return JSON.parse(h.w.localStorage.getItem('chemdisk.studio.lesson.v1')).slides
+      .map(slide => slide.blocks.filter(block => block.type === 'image'));
+  };
+  await input(h.w, filename, 'brak rozszerzenia');
+  button.click(); assert.equal(opens.length, 0);
+  await input(h.w, filename, 'woda.md');
+  h.d.querySelector('#lesson-canvas-panel [data-lesson-add="slide"]').click(); await tick();
+  const initial = images();
+  button.click();
+  const picker = opens.at(-1);
+  assert.equal(picker.materialKind, 'lesson');
+  assert.equal(picker.materialId, 'woda.md');
+  assert.equal(picker.repositoryId, 'glowne');
+  assert.equal(picker.scope, 'local');
+  assert.equal(picker.lockLocal, true);
+  assert.equal(picker.selectLabel, 'Wstaw na slajd 2');
+  assert.deepEqual(images(), initial);
+  const photo = { reference: 'photos/woda.png', filename: 'woda.png' };
+  picker.onSelect(photo); await tick();
+  const after = images();
+  assert.deepEqual(after[0], initial[0]);
+  assert.equal(after[1].length, 1);
+  assert.equal(after[1][0].owner, 'woda.md');
+  assert.equal(after[1][0].repositoryId, 'glowne');
+  assert.equal(h.d.getElementById('lesson-media-scope').value, 'shared');
+  button.click();
+  assert.equal(opens.at(-1).draftUsage.get(photo.reference), 1);
+  opens.at(-1).onSelect(photo); await tick();
+  assert.equal(images()[1].length, 2);
+  h.d.getElementById('undo-button').click(); await tick();
+  assert.deepEqual(images(), after);
+  button.click();
+  await input(h.w, filename, 'inna.md');
+  opens.at(-1).onSelect(photo); await tick();
+  assert.deepEqual(images(), after);
+  button.click();
+  assert.equal(opens.at(-1).draftUsage.size, 0);
+  assert.equal(writes.length, 0);
+});
+
+test('creating a new lesson avoids a local folder already used by the previous draft', async t => {
+  const h = await studio(t);
+  const opens = [];
+  h.w.ChemMediaManager = { open: async options => opens.push(options) };
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');
+  h.d.getElementById('lesson-images-button').click();
+  h.d.getElementById('lesson-new-button').click(); await tick();
+  h.d.getElementById('lesson-images-button').click();
+  assert.notEqual(opens[0].materialId, opens[1].materialId);
+  assert.equal(opens[1].draftUsage.size, 0);
+});
+
+test('the exam navigator focuses the requested question when the entire exam is on one page', async t => {
+  const h = setup(t, 'members/module/exam/index.html', '?exam=test&repo=glowne');
+  const exam = attempt(Array.from({ length: 10 }, (_, i) => ({questionId:'q'+i,type:'short_text',prompt:'Treść '+i})));
+  exam.exam.display.mode = 'all';
+  const requests = [];
+  h.w.ChemExamClient = { mutate: async (action, {body}) => {
+    requests.push(action);
+    return { attempt: { ...plain(exam), currentIndex: body.targetIndex, revision: 2 } };
+  }};
+  h.w.eval(read('members/module/exam/script.js').replace("document.addEventListener('DOMContentLoaded', start);", 'window.player={state,bind,initializeAttempt,renderAttempt};'));
+  const player = h.w.player;
+  player.state.reference = { repositoryId:'glowne', examId:'test' };
+  player.bind();
+  assert.equal(h.d.getElementById('exam-splitscreen-btn').hidden, true);
+  h.d.getElementById('exam-splitscreen-btn').click();
+  player.initializeAttempt(exam, false); player.renderAttempt();
+  const grid = h.d.getElementById('exam-navigator-grid');
+  assert.equal(grid.querySelectorAll('.is-current').length, 1);
+  grid.children[7].click(); await tick();
+  assert.equal(grid.children[7].getAttribute('aria-current'), 'step');
+  assert.equal(h.d.activeElement, h.d.querySelector('.exam-question[data-question-index="7"]'));
+  grid.children[7].click(); await tick();
+  assert.deepEqual(requests, ['navigate']);
+});
+
+test('Studio refreshes only the changed lesson folder once after closing a batch upload', async t => {
+  const calls = [];
+  const h = await studio(t, {
+    list: async kind => kind === 'lesson' ? [{ filename: 'woda.md', kind, repositoryId: 'glowne' }] : [],
+    listMedia: async input => {
+      calls.push(input);
+      return input.refresh ? [{ filename: 'woda.png', displayName: 'Obieg wody', reference: 'photos/woda.png', hasThumbnail: true }] : [];
+    }
+  });
+  const folder = '[data-explorer-owner-key="glowne:lesson:woda.md"]';
+  h.d.querySelector(folder + ' > summary').click(); await tick();
+  assert.equal(calls.length, 1);
+  const dialog = h.d.createElement('dialog');
+  dialog.className = 'chem-media-dialog';
+  dialog.setAttribute('open', '');
+  h.d.body.append(dialog);
+  for (const materialId of ['woda.md', 'inna.md', 'woda.md']) {
+    h.d.dispatchEvent(new h.w.CustomEvent('chemdisk-media-changed', {
+      detail: { materialKind: 'lesson', materialId, repositoryId: 'glowne' }
+    }));
+  }
+  assert.equal(calls.length, 1);
+  dialog.removeAttribute('open');
+  dialog.dispatchEvent(new h.w.Event('close')); await tick();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].refresh, true);
+  assert.equal(calls[1].materialId, 'woda.md');
+  assert.match(h.d.querySelector(folder).textContent, /Obieg wody.*miniatura/);
+});
+
+test('working on a lesson leaves exam drafts untouched and only a real exam edit marks a new draft dirty', async t => {
+  const h = await studio(t);
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'lesson');
+  h.w.dispatchEvent(new h.w.Event('pagehide'));
+  assert.equal(h.w.localStorage.getItem('chemdisk.studio.exam.v1'), null);
+  await input(h.w, h.d.getElementById('studio-tool-select'), 'exam');
+  const badge = h.d.getElementById('exam-status-badge');
+  assert.equal(badge.textContent, 'Szkic na tym urządzeniu');
+  await input(h.w, h.d.querySelector('[data-exam-path="metadata.name"]'), 'Woda');
+  assert.equal(badge.textContent, 'Niezapisane zmiany');
+  assert.equal(JSON.parse(h.w.localStorage.getItem('chemdisk.studio.exam.v1.owner')).dirty, true);
+});
+
+test('Studio applies AI settings to the selected slide and supports cancel and undo', async t => {
+  const { w, d } = await studio(t);
+  const id = key => d.getElementById(key);
+  await input(w, id('studio-tool-select'), 'presentation');
+  const dialog = id('presentation-ai-settings'), form = id('presentation-ai-form');
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new w.Event('close')); };
+  const submit = () => form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  id('presentation-ai-button').click();
+  assert.equal(form.elements.enabled.checked, false);
+  form.elements.enabled.checked = true;
+  form.elements.slideScope.value = 'author';
+  submit();
+  assert.equal(dialog.open, true);
+  assert.match(id('presentation-ai-status').textContent, /Uzupełnij/);
+  form.elements.slideContext.value = 'Własna wskazówka';
+  id('presentation-ai-preview').open = true;
+  form.dispatchEvent(new w.Event('input'));
+  assert.equal(id('presentation-ai-preview').querySelector('pre').textContent, 'Własna wskazówka');
+  submit(); await tick();
+  assert.equal(dialog.open, false);
+  assert.equal(id('presentation-ai-button').classList.contains('is-enabled'), true);
+  id('presentation-ai-button').click();
+  form.elements.enabled.checked = false;
+  form.querySelector('[data-ai-dismiss]').click();
+  assert.equal(id('presentation-ai-button').classList.contains('is-enabled'), true);
+  d.querySelector('[data-presentation-action="undo"]').click(); await tick();
+  assert.equal(id('presentation-ai-button').classList.contains('is-enabled'), false);
+});
+
+test('quiz progress ignores AI text and jumping to a required question beyond page one preserves typed answers and AI', async t => {
+  const h = setup(t, 'members/module/quiz/index.html', '?quiz=test&repo=glowne');
+  const quiz = { metadata: { title: 'Quiz', description: '', cover: {} },
+    settings: { passingScore: 50, allowRetry: true, shuffleQuestions: false, showFeedback: true },
+    questions: Array.from({ length: 26 }, (_, i) => ({ questionId: 'q' + i, type: 'text', prompt: 'Woda', points: 1,
+      required: i === 0 || i === 25, image: {}, aiHelpEnabled: i === 0 })) };
+  h.w.fetch = async () => ({ ok: true, json: async () => ({ quiz }) });
+  h.evalFile('members/module/quiz/script.js'); await tick();
+  const meter = h.d.getElementById('quiz-progress-meter'), chat = h.d.querySelector('.quiz-flashcard-ai textarea');
+  await input(h.w, chat, 'Prośba o wskazówkę');
+  assert.equal(meter.value, 0);
+  assert.equal(h.d.querySelector('[data-question-id="q25"]'), null);
+  const answer = h.d.querySelector('[data-answer-text]');
+  await input(h.w, answer, 'H2O');
+  assert.equal(meter.value, 1);
+  h.d.getElementById('quiz-next-missing').click(); await tick();
+  assert.equal(h.d.activeElement.dataset.questionId, 'q25');
+  assert.equal(h.d.querySelector('[data-answer-text]').value, 'H2O');
+  assert.equal(h.d.querySelector('.quiz-flashcard-ai textarea'), chat);
+  assert.equal(chat.value, 'Prośba o wskazówkę');
+  await input(h.w, answer, '  ');
+  assert.equal(meter.value, 0);
+});
+
+test('duplicating a lesson preserves thumbnail choices per image and writes each original once', async t => {
+  const saved = [], encoded = [], read = [];
+  const h = await studio(t, {
+    list: async kind => kind === 'lesson' ? [{ filename: 'woda.md', kind, repositoryId: 'glowne' }] : [],
+    listMedia: async () => ['obraz.png', 'stary.png', 'rysunek.svg'].map((filename, index) => ({
+      filename, reference: 'photos/' + filename, mimeType: index === 2 ? 'image/svg+xml' : 'image/png', hasThumbnail: index === 0
+    })),
+    validateFilename: (kind, name) => name,
+    readLesson: async () => ({ content: '# Lekcja' }),
+    save: async () => ({ sha: 'a'.repeat(40) }),
+    readMediaBlob: async input => { read.push(input); return new Blob([input.reference]); },
+    uploadMedia: async input => { saved.push(input); return { thumbnailSaved: !!input.thumbnailBase64 }; }
+  });
+  h.w.ChemMediaManager = { prepareThumbnail: async blob => {
+    encoded.push(await blob.text()); return { thumbnailBase64: 'd2VicA==' };
+  } };
+  h.w.prompt = () => 'nowa.md';
+  const folder = '[data-explorer-owner-key="glowne:lesson:woda.md"]';
+  h.d.querySelector(folder + ' > summary').click(); await tick();
+  h.d.querySelector(folder + ' [data-explorer-duplicate]').click();
+  for (let i = 0; i < 10 && saved.length < 3; i++) await tick();
+  assert.equal(saved.length, 3);
+  assert.deepEqual(encoded, ['photos/obraz.png']);
+  assert.ok(read.every(item => !item.variant && item.materialId === 'woda.md'));
+  assert.ok(saved.every(item => item.materialId === 'nowa.md' && item.repositoryId === 'glowne' && item.scope === 'local'));
+  assert.deepEqual(saved.map(item => item.thumbnailBase64), ['d2VicA==', undefined, undefined]);
+});
+
+test('Studio retries an unknown thumbnail status and refreshes the expanded folder without scanning closed lessons', async t => {
+  const calls = [];
+  let ready = null;
+  const h = await studio(t, {
+    list: async kind => kind === 'lesson' ? ['woda.md', 'sole.md'].map(filename => ({ filename, kind, repositoryId: 'glowne' })) : [],
+    listMedia: async input => {
+      calls.push(input);
+      return [{ filename: 'woda.png', reference: 'photos/woda.png', hasThumbnail: ready }];
+    }
+  });
+  const folder = '[data-explorer-owner-key="glowne:lesson:woda.md"]';
+  h.d.querySelector(folder + ' > summary').click(); await tick();
+  assert.match(h.d.querySelector(folder).textContent, /stan miniatury nieznany/);
+  ready = false;
+  [...h.d.querySelectorAll(folder + ' button')].find(btn => btn.textContent === 'Sprawdź ponownie miniatury').click(); await tick();
+  assert.match(h.d.querySelector(folder).textContent, /bez miniatury/);
+  ready = true;
+  h.d.getElementById('content-explorer-refresh').click(); await tick(); await tick();
+  assert.match(h.d.querySelector(folder).textContent, /woda.png.*miniatura/);
+  assert.deepEqual(calls.map(call => call.materialId), ['woda.md', 'woda.md', 'woda.md']);
+  assert.ok(calls.slice(1).every(call => call.refresh));
 });

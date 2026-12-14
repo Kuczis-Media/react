@@ -1,0 +1,46 @@
+/* Shared controls inherit the material's contrast and accent. */
+.lesson-outline, .slide-meta {
+  --find-line: var(--line); --find-surface: var(--surface); --find-ink: var(--text);
+  --find-accent: var(--accent); --find-muted: var(--muted);
+}
+.presentation-player {
+  --find-line: var(--player-line); --find-surface: var(--player-surface); --find-ink: var(--player-text);
+  --find-accent: var(--player-accent); --find-muted: var(--player-muted);
+}
+.study-search { display: grid; min-width: 0; gap: 6px; margin-block: 6px; }
+.study-search input[type=search] {
+  width: 100%; box-sizing: border-box; min-width: 0; padding: 9px 10px; height: 40px;
+  font: inherit; font-size: .88rem; color: var(--find-ink);
+  background: var(--find-surface); border: 1px solid var(--find-line); border-radius: 9px;
+}
+.study-search > small { color: var(--find-muted); font: inherit; font-size: .78rem; }
+.study-search > small:empty, .study-search [hidden], .study-bookmark[hidden],
+#presentation-player-outline [hidden], #outline-list [hidden] { display: none !important; }
+.study-search-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.study-search .study-search-tools button, .lesson-outline .study-search-toggle, .slide-meta .study-bookmark, .presentation-heading-actions .study-bookmark {
+  display: inline-flex; align-items: center; justify-content: center; width: auto; min-height: 34px;
+  padding: 5px 7px; color: var(--find-ink); font: inherit; font-size: .77rem; font-weight: 600;
+  cursor: pointer; border: 1px solid var(--find-line); border-radius: 8px; background: var(--find-surface);
+}
+.study-search .study-search-tools :is([data-next],[data-prev]) { min-width: 30px; font-size: 1rem; }
+.study-search .study-search-tools [data-prev] { margin-left: auto; }
+.slide-meta .study-bookmark, .presentation-heading-actions .study-bookmark { min-width: 38px; min-height: 38px; font-size: .92rem; }
+.study-search .study-search-tools button:is(:hover,[aria-pressed=true]), .slide-meta .study-bookmark:is(:hover,[aria-pressed=true]),
+.presentation-heading-actions .study-bookmark:is(:hover,[aria-pressed=true]), .lesson-outline .study-search-toggle[aria-expanded=true] {
+  color: var(--find-accent); border-color: var(--find-accent);
+  background: color-mix(in srgb, var(--find-accent) 9%, var(--find-surface));
+}
+.study-bookmark[aria-pressed=true] svg { fill: currentColor; }
+:is(.study-search input, .study-search button, .study-bookmark, .study-search-toggle):focus-visible {
+  outline: 2px solid var(--find-accent); outline-offset: 1px;
+}
+.study-match { display: block; font-size: .79rem; line-height: 1.45; color: var(--find-muted); font-weight: 450; margin-top: 4px; white-space: normal; overflow-wrap: anywhere; }
+.study-match mark { background: #ffe599; color: #382607; border-radius: 2px; }
+.has-bookmark > span:last-child::before {
+  content: ""; display: inline-block; vertical-align: baseline; margin-right: 5px; width: 8px; height: 11px;
+  clip-path: polygon(0 0,100% 0,100% 100%,50% 70%,0 100%); background: var(--find-accent);
+}
+@media (max-width: 860px) {
+  .study-search input[type=search] { font-size: 16px; }
+  .study-search .study-search-tools button { min-width: 38px; min-height: 38px; }
+}

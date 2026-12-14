@@ -24,7 +24,8 @@
   <script defer src="/assets/js/site-appearance.js"></script>
   <script defer src="/assets/js/site-brand.js"></script>
   <link rel="stylesheet" href="/assets/css/module-brand.css">
-</head>
+    <link rel="stylesheet" href="/assets/css/study-search.css">
+  </head>
   <body>
     <div class="app-shell" id="app" aria-busy="true">
       <header class="topbar">
@@ -61,27 +62,41 @@
         <aside class="lesson-outline" aria-label="Plan lekcji">
           <div class="outline-header">
             <p class="outline-kicker">Plan lekcji</p>
+            <button class="study-search-toggle" id="lesson-search-toggle" type="button" aria-controls="lesson-search" aria-expanded="false">Szukaj</button>
             <button class="outline-toggle" id="outline-toggle" type="button" aria-label="Zwiń plan lekcji" aria-expanded="true" title="Zwiń plan lekcji">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
             </button>
           </div>
-          <ol id="outline-list"></ol>
-          <label class="sequence-toggle">
-            <input id="sequence-toggle" type="checkbox" role="switch" checked>
-            <span class="sequence-toggle-track" aria-hidden="true"><span></span></span>
-            <span class="sequence-toggle-copy">
-              <strong>Nauka po kolei</strong>
-              <small id="sequence-toggle-hint">Wyłącz, aby otworzyć wszystkie kroki.</small>
-            </span>
-          </label>
-          <div class="outline-tip">
-            <span aria-hidden="true">✓</span>
-            <p id="outline-tip-copy">Zadanie trzeba rozwiązać, aby odblokować kolejny krok.</p>
+          <div class="study-search" id="lesson-search">
+            <input type="search" id="lesson-step-search" placeholder="Treść lub numer kroku…" aria-label="Znajdź krok po numerze, tytule lub treści" aria-keyshortcuts="/" autocomplete="off">
+            <div class="study-search-tools">
+              <button type="button" data-saved aria-pressed="false">Zakładki (0)</button>
+              <button type="button" data-reset hidden>Wyczyść</button>
+              <button type="button" data-prev title="Poprzedni wynik (Shift + Enter)" aria-label="Poprzedni wynik" hidden>↑</button>
+              <button type="button" data-next title="Następny wynik (Enter)" aria-label="Następny wynik" hidden>↓</button>
+            </div>
+            <small id="lesson-search-status" aria-live="polite"></small>
           </div>
-          <button class="reset-progress-button" id="reset-progress-button" type="button" disabled>
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M5.6 15a8 8 0 1 0 .6-7.4L4 10"/></svg>
-            <span>Resetuj postęp</span>
-          </button>
+          <ol id="outline-list"></ol>
+          <details class="lesson-progress-settings">
+            <summary>Tryb nauki i postęp</summary>
+            <label class="sequence-toggle">
+              <input id="sequence-toggle" type="checkbox" role="switch" checked>
+              <span class="sequence-toggle-track" aria-hidden="true"><span></span></span>
+              <span class="sequence-toggle-copy">
+                <strong>Nauka po kolei</strong>
+                <small id="sequence-toggle-hint">Wyłącz, aby otworzyć wszystkie kroki.</small>
+              </span>
+            </label>
+            <div class="outline-tip">
+              <span aria-hidden="true">✓</span>
+              <p id="outline-tip-copy">Zadanie trzeba rozwiązać, aby odblokować kolejny krok.</p>
+            </div>
+            <button class="reset-progress-button" id="reset-progress-button" type="button" disabled>
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 4v6h6M5.6 15a8 8 0 1 0 .6-7.4L4 10"/></svg>
+              <span>Resetuj postęp</span>
+            </button>
+          </details>
         </aside>
 
         <section class="lesson-workspace" aria-live="polite">
@@ -106,9 +121,14 @@
             <div class="slide-meta">
               <span class="eyebrow" id="slide-number">Krok 1</span>
               <span class="slide-status" id="slide-status"></span>
+              <button type="button" id="lesson-reading-size" class="study-bookmark" aria-label="Większy tekst" title="Większy tekst" aria-pressed="false">Aa</button>
+              <button type="button" class="study-bookmark" id="lesson-bookmark" aria-label="Dodaj zakładkę" aria-pressed="false" disabled>
+                <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" fill="none" aria-hidden="true"><path d="M6 4h12v17l-6-4-6 4z"/></svg>
+              </button>
             </div>
             <div class="slide-content" id="slide-content"></div>
             <div class="task-host" id="task-host" hidden></div>
+            <button type="button" class="button secondary" id="lesson-return-step" hidden></button>
           </article>
 
           <section class="state-card completion-state" id="completion-state" hidden>
@@ -120,7 +140,8 @@
             <p id="completion-message">Wszystkie kroki zostały przejrzane, a zadania rozwiązane poprawnie.</p>
             <div class="state-actions">
               <a class="button primary" href="/members/">Wróć do panelu</a>
-              <button class="button secondary" id="restart-button" type="button">Powtórz lekcję</button>
+              <button class="button secondary" id="lesson-review" type="button">Przejrzyj lekcję</button>
+              <button class="button secondary" id="restart-button" type="button">Zacznij od nowa</button>
             </div>
           </section>
 
@@ -172,6 +193,7 @@
     <script src="/assets/js/google-media.js"></script>
     <script src="./lesson-parser.js"></script>
     <script src="/assets/js/lesson-answer-ai.js"></script>
+    <script src="/assets/js/study-search.js"></script>
     <script src="./script.js"></script>
   </body>
 </html>

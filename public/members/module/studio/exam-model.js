@@ -12,7 +12,113 @@
   ]);
   const SAFE_EXAM_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
   const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
+  const DEFAULT_TIME_ZONE = 'Europe/Warsaw';
+  const dateFormatters = new Map();
   let sequence = 0;
+
+  function timeZoneFormatter(timeZone = DEFAULT_TIME_ZONE) {
+    if (!dateFormatters.has(timeZone)) {
+      const formatter = new Intl.DateTimeFormat('en-CA', { timeZone, calendar: 'iso8601', hourCycle: 'h23',
+        year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      if (dateFormatters.size >= 24) dateFormatters.delete(dateFormatters.keys().next().value);
+      dateFormatters.set(timeZone, formatter);
+    }
+    return dateFormatters.get(timeZone);
+  }
+
+  function validTimeZone(value) {
+    if (typeof value !== 'string' || !value || value.length > 80) return false;
+    try { timeZoneFormatter(value); return true; } catch (_) { return false; }
+  }
+
+  function utcParts(parts) {
+    const date = new Date(0);
+    date.setUTCFullYear(parts.year, parts.month - 1, parts.day);
+    date.setUTCHours(parts.hour || 0, parts.minute || 0, parts.second || 0, parts.millisecond || 0);
+    return date;
+  }
+
+  function parseLocalDateTime(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(String(value || ''));
+    if (!match) return null;
+    const parts = { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]), hour: Number(match[4]), minute: Number(match[5]), second: Number(match[6] || 0), millisecond: Number((match[7] || '').padEnd(3, '0') || 0) };
+    const date = utcParts(parts);
+    if (parts.year < 1 || parts.year > 9999 || date.getUTCFullYear() !== parts.year || date.getUTCMonth() + 1 !== parts.month
+      || date.getUTCDate() !== parts.day || date.getUTCHours() !== parts.hour || date.getUTCMinutes() !== parts.minute || date.getUTCSeconds() !== parts.second) return null;
+    return parts;
+  }
+
+  function instantTimestamp(value) {
+    if (typeof value !== 'string') return NaN;
+    const match = /^(.+?)(Z|[+-]\d{2}:?\d{2})$/i.exec(value.trim());
+    if (!match || !parseLocalDateTime(match[1])) return NaN;
+    if (match[2] !== 'Z' && match[2] !== 'z') {
+      const offset = match[2].slice(1).replace(':', '');
+      const hours = Number(offset.slice(0, 2)), minutes = Number(offset.slice(2));
+      if (hours > 23 || minutes > 59) return NaN;
+    }
+    return Date.parse(value.trim());
+  }
+
+  function zonedParts(timestamp, timeZone) {
+    const values = {};
+    timeZoneFormatter(timeZone).formatToParts(new Date(timestamp)).forEach(part => { if (part.type !== 'literal') values[part.type] = Number(part.value); });
+    return values;
+  }
+
+  function localDateTime(value, timeZone = DEFAULT_TIME_ZONE) {
+    const timestamp = instantTimestamp(value);
+    if (!Number.isFinite(timestamp) || !validTimeZone(timeZone)) return parseLocalDateTime(value) ? String(value) : '';
+    const parts = zonedParts(timestamp, timeZone), pad = number => String(number).padStart(2, '0');
+    const milliseconds = new Date(timestamp).getUTCMilliseconds();
+    return `${String(parts.year).padStart(4, '0')}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}`
+      + (parts.second || milliseconds ? `:${pad(parts.second)}${milliseconds ? `.${String(milliseconds).padStart(3, '0')}` : ''}` : '');
+  }
+
+  function localDateTimeToInstant(value, timeZone = DEFAULT_TIME_ZONE, preferred = '') {
+    const parts = parseLocalDateTime(value);
+    if (!parts) return { ok: false, code: 'INVALID_LOCAL_DATE', candidates: [] };
+    if (!validTimeZone(timeZone)) return { ok: false, code: 'INVALID_TIME_ZONE', candidates: [] };
+    const wall = utcParts(parts).getTime(), offsets = new Set();
+    // Sample both sides of a clock change, then verify every possible instant.
+    for (const hours of [-36, -24, -12, 0, 12, 24, 36]) {
+      const probe = wall + hours * 3_600_000;
+      offsets.add(utcParts(zonedParts(probe, timeZone)).getTime() - (probe - parts.millisecond));
+    }
+    const candidates = [...offsets].map(offset => wall - offset).filter(timestamp => {
+      const actual = zonedParts(timestamp, timeZone);
+      return ['year', 'month', 'day', 'hour', 'minute', 'second'].every(key => actual[key] === parts[key]);
+    }).sort((a, b) => a - b).map(timestamp => new Date(timestamp).toISOString());
+    if (!candidates.length) return { ok: false, code: 'NONEXISTENT_LOCAL_TIME', candidates };
+    const preferredAt = instantTimestamp(preferred);
+    const preferredIso = Number.isFinite(preferredAt) ? new Date(preferredAt).toISOString() : '';
+    if (candidates.length > 1 && !candidates.includes(preferredIso)) return { ok: false, code: 'AMBIGUOUS_LOCAL_TIME', candidates };
+    return { ok: true, iso: candidates.includes(preferredIso) ? preferredIso : candidates[0], candidates };
+  }
+
+  function normalizeAvailabilitySchedule(input) {
+    const source = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+    const date = raw => {
+      if (raw == null || raw === '') return null;
+      const timestamp = instantTimestamp(raw);
+      return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : text(raw, 80);
+    };
+    return { mode: ['always', 'from', 'until', 'range'].includes(source.mode) ? source.mode : 'always',
+      from: date(source.from), until: date(source.until), timeZone: typeof source.timeZone === 'string' ? source.timeZone.trim().slice(0, 80) : DEFAULT_TIME_ZONE };
+  }
+
+  function validateAvailabilitySchedule(input) {
+    const config = normalizeAvailabilitySchedule(input), errors = [];
+    if (!validTimeZone(config.timeZone)) errors.push({ code: 'AVAILABILITY_TIME_ZONE_INVALID', path: 'availability.timeZone', message: 'Wybierz prawidłową strefę czasową.' });
+    for (const key of ['from', 'until']) {
+      if (!(config.mode === 'range' || config.mode === key)) continue;
+      if (!config[key]) errors.push({ code: `AVAILABILITY_${key.toUpperCase()}_REQUIRED`, path: `availability.${key}`, message: key === 'from' ? 'Ustaw datę i godzinę otwarcia egzaminu.' : 'Ustaw datę i godzinę zamknięcia egzaminu.' });
+      else if (!Number.isFinite(instantTimestamp(config[key]))) errors.push({ code: 'AVAILABILITY_DATE_INVALID', path: `availability.${key}`, message: 'Potwierdź datę i godzinę w wybranej strefie czasowej. Importowana data musi zawierać Z albo przesunięcie UTC.' });
+    }
+    if (config.mode === 'range' && Number.isFinite(instantTimestamp(config.from)) && Number.isFinite(instantTimestamp(config.until))
+      && instantTimestamp(config.until) <= instantTimestamp(config.from)) errors.push({ code: 'AVAILABILITY_RANGE_INVALID', path: 'availability.until', message: 'Zamknięcie egzaminu musi wypadać później niż otwarcie.' });
+    return { valid: !errors.length, errors, availability: config };
+  }
 
   function id(prefix) {
     sequence += 1;
@@ -69,6 +175,7 @@
       categories: list(source.categories || source.category).slice(0, 12),
       points: clamp(source.points, 0, 10_000, 1),
       negativePoints: clamp(source.negativePoints, 0, 10_000, 0),
+      timeLimitSeconds: source.timeLimitSeconds == null ? null : Math.round(clamp(source.timeLimitSeconds, 0, 86400, 0)),
       explanation: text(source.explanation),
       sourceText: text(source.sourceText || source.passage || '', 20_000),
       splitScreen: Boolean(source.splitScreen || source.sourceText || source.passage)
@@ -159,9 +266,7 @@
       },
       status: source.status === 'published' ? 'published' : 'draft',
       availability: {
-        mode: ['always', 'from', 'until', 'range'].includes(availabilitySource.mode) ? availabilitySource.mode : 'always',
-        from: availabilitySource.from || null,
-        until: availabilitySource.until || null,
+        ...normalizeAvailabilitySchedule(availabilitySource),
         audienceMode,
         userIds: audienceMode === 'selected' ? availabilityUserIds : []
       },
@@ -235,6 +340,7 @@
     if (!SAFE_EXAM_ID.test(exam.examId)) errors.push({ code: 'INVALID_EXAM_ID', message: 'ID egzaminu może zawierać małe litery, cyfry i myślniki.' });
     if (!exam.metadata.name) errors.push({ code: 'EXAM_NAME_REQUIRED', message: 'Wpisz nazwę egzaminu.' });
     if (!exam.questions.length && !exam.questionRefs.length) errors.push({ code: 'EXAM_QUESTIONS_REQUIRED', message: 'Dodaj co najmniej jedno pytanie.' });
+    errors.push(...validateAvailabilitySchedule(exam.availability).errors);
     if (exam.availability.audienceMode === 'selected' && !exam.availability.userIds.length) {
       errors.push({ code: 'AVAILABILITY_USERS_REQUIRED', message: 'Wybierz co najmniej jednego użytkownika albo ustaw dostęp dla wszystkich.' });
     }
@@ -287,6 +393,13 @@
   return Object.freeze({
     QUESTION_TYPES,
     SAFE_EXAM_ID,
+    DEFAULT_TIME_ZONE,
+    instantTimestamp,
+    localDateTime,
+    localDateTimeToInstant,
+    normalizeAvailabilitySchedule,
+    validTimeZone,
+    validateAvailabilitySchedule,
     canonicalMaterialId,
     createExam,
     createQuestion,

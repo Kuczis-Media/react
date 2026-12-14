@@ -33,11 +33,17 @@
     answerVersions: new Map(),
     saveTimer: 0,
     signalTimes: new Map(),
+    securityQueue: null,
+    securityReplayQueues: new Map(),
+    securityVisibility: '',
+    securityFocused: null,
+    securityFullscreen: false,
     transitioning: false,
     pendingNavigationIndex: null,
     navigationTask: null,
     navigatorAttemptId: null,
     deadlineSaveFor: '',
+    questionTimeoutKey: '',
     mutationQueue: Promise.resolve(),
     imageCache: new Map(),
     imageCacheGeneration: 0,
@@ -45,7 +51,11 @@
     submitting: false,
     questionDomCache: new Map(),
     questionDomCacheAttemptId: null,
-    splitScreen: false
+    unsyncedFinishedAnswers: null,
+    recoveryCheck: null,
+    autoSplit: true,
+    splitScreen: false,
+    lastNavigatorIndex: null
   };
 
   const ChemExamOfflineStore = {
@@ -54,6 +64,7 @@
     DB_VERSION: 1,
     _dbPromise: null,
     _memory: new Map(),
+    _versions: new Map(),
 
     open() {
       if (this._dbPromise) return this._dbPromise;
@@ -79,6 +90,7 @@
     save(attemptId, record) {
       if (!attemptId) return;
       const data = { attemptId, ...record, savedAt: Date.now() };
+      this._versions.set(attemptId, (this._versions.get(attemptId) || 0) + 1);
       this._memory.set(attemptId, data);
       try {
         if (typeof localStorage !== 'undefined') {
@@ -97,7 +109,9 @@
     async load(attemptId) {
       if (!attemptId) return null;
       if (this._memory.has(attemptId)) return this._memory.get(attemptId);
+      const version = this._versions.get(attemptId) || 0;
       const db = await this.open().catch(() => null);
+      if ((this._versions.get(attemptId) || 0) !== version) return this._memory.get(attemptId) || null;
       if (!db) {
         try {
           const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(`chemdisk.idb_fallback.${attemptId}`) : null;
@@ -111,6 +125,7 @@
           const tx = db.transaction(this.STORE_NAME, 'readonly');
           const req = tx.objectStore(this.STORE_NAME).get(attemptId);
           req.onsuccess = () => {
+            if ((this._versions.get(attemptId) || 0) !== version) { resolve(this._memory.get(attemptId) || null); return; }
             const res = req.result || null;
             if (res) this._memory.set(attemptId, res);
             resolve(res);
@@ -124,6 +139,7 @@
 
     remove(attemptId) {
       if (!attemptId) return;
+      this._versions.set(attemptId, (this._versions.get(attemptId) || 0) + 1);
       this._memory.delete(attemptId);
       try {
         if (typeof localStorage !== 'undefined') {
@@ -146,6 +162,7 @@
     EXAM_NOT_PUBLISHED: 'Ten egzamin nie jest jeszcze opublikowany.',
     EXAM_NOT_OPEN_YET: 'Egzamin nie jest jeszcze dostępny.',
     EXAM_CLOSED: 'Okno dostępności egzaminu zostało zamknięte.',
+    EXAM_SCHEDULE_INVALID: 'Terminy egzaminu wymagają poprawienia przez prowadzącego.',
     USER_NOT_ALLOWED: 'Ten egzamin nie jest przypisany do Twojego konta.',
     ATTEMPT_LIMIT_REACHED: 'Wykorzystano wszystkie dozwolone próby.',
     ATTEMPT_COOLDOWN: 'Następna próba będzie dostępna po zakończeniu cooldownu.',
@@ -158,6 +175,8 @@
     BACK_NAVIGATION_DISABLED: 'Cofanie zostało wyłączone dla tego egzaminu.',
     QUESTION_TIME_EXPIRED: 'Czas na to pytanie minął.',
     ANSWER_BATCH_INVALID: 'Nie udało się przygotować paczki odpowiedzi do zapisu.',
+    ANSWER_INVALID: 'Odpowiedź ma nieprawidłowy format. Popraw ją i zapisz ponownie.',
+    ANSWER_TOO_LONG: 'Odpowiedź przekracza dozwolony limit. Pełny tekst pozostaje na tym urządzeniu — skróć go przed zapisem.',
     UNANSWERED_QUESTIONS: 'Odpowiedz na wszystkie wymagane pytania przed zakończeniem.',
     EXAM_UNAVAILABLE: 'Egzamin jest chwilowo niedostępny.',
     SEQUENCE_LOCKED: 'Najpierw ukończ poprzedni moduł organizera.'
@@ -177,6 +196,7 @@
     elements.loading.hidden = view !== 'loading';
     elements.start.hidden = view !== 'start';
     elements.attempt.hidden = view !== 'attempt';
+    if (elements.splitScreenBtn) elements.splitScreenBtn.hidden = view !== 'attempt';
     elements.result.hidden = view !== 'result';
   }
 
@@ -186,7 +206,40 @@
   }
 
   function errorMessage(error) {
-    return ERROR_MESSAGES[error?.code || error?.message] || error?.message || ERROR_MESSAGES.EXAM_UNAVAILABLE;
+    const code = error?.code || error?.message;
+    const message = ERROR_MESSAGES[code] || error?.message || ERROR_MESSAGES.EXAM_UNAVAILABLE;
+    const timeZone = error?.payload?.timeZone || 'Europe/Warsaw';
+    const date = code === 'EXAM_NOT_OPEN_YET' ? error?.payload?.availableAt : code === 'EXAM_CLOSED' ? error?.payload?.closedAt : null;
+    const formatted = formatAvailabilityTime(date, timeZone);
+    return formatted ? `${message} ${code === 'EXAM_NOT_OPEN_YET' ? 'Otwarcie' : 'Zamknięcie'}: ${formatted} (${timeZone}).` : message;
+  }
+
+  function formatAvailabilityTime(value, timeZone) {
+    if (!value || !Number.isFinite(Date.parse(value))) return '';
+    try { return new Intl.DateTimeFormat('pl-PL', { timeZone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)); }
+    catch (_) { return ''; }
+  }
+
+  function renderAvailabilityNotice() {
+    const config = state.definition.availability;
+    let notice = elements.start.querySelector('.exam-availability-info');
+    if (!notice) {
+      notice = document.createElement('section'); notice.className = 'exam-availability-info';
+      notice.setAttribute('aria-label', 'Terminy dostępności egzaminu');
+      elements.facts.insertAdjacentElement('afterend', notice);
+    }
+    notice.hidden = !config || config.mode === 'always';
+    if (notice.hidden) return;
+    const timeZone = config.timeZone || 'Europe/Warsaw';
+    const from = formatAvailabilityTime(config.from, timeZone), until = formatAvailabilityTime(config.until, timeZone);
+    const title = document.createElement('strong'); title.textContent = 'Dostęp do egzaminu';
+    const dates = document.createElement('p');
+    const complete = config.mode === 'range' ? from && until : config.mode === 'from' ? from : until;
+    dates.textContent = !complete ? 'Terminy wymagają uzupełnienia przez prowadzącego.'
+      : config.mode === 'range' ? `Od ${from} do ${until}` : config.mode === 'from' ? `Od ${from}` : `Do ${until}`;
+    const help = document.createElement('small');
+    help.textContent = `Strefa: ${timeZone}. Terminy dotyczą rozpoczęcia i wznowienia próby. Czas na rozwiązywanie jest liczony osobno.`;
+    notice.replaceChildren(title, dates, help);
   }
 
   async function start() {
@@ -201,6 +254,7 @@
       const payload = await client.bootstrap({ ...state.reference, materialId: state.materialId, preview: state.preview });
       state.definition = payload.exam;
       state.attempts = payload.attempts || [];
+      replayFinishedSecurityEvents();
       syncServerTime(payload.serverNow);
       renderStart();
     } catch (error) { fatal(errorMessage(error)); }
@@ -231,7 +285,35 @@
     elements.questionList.addEventListener('click', questionAction);
     elements.theme.addEventListener('click', toggleTheme);
     elements.splitScreenBtn?.addEventListener('click', toggleSplitScreen);
-    window.addEventListener('pagehide', () => logLifecycle('leave', true));
+    window.addEventListener('pagehide', () => { persistPendingAnswers(); void logLifecycle('leave', true); });
+    window.addEventListener('pageshow', () => { void client.flushSecurityQueues?.(); });
+    document.addEventListener('visibilitychange', () => {
+      const visibility = document.visibilityState || (document.hidden ? 'hidden' : 'visible');
+      if (visibility !== state.securityVisibility) {
+        state.securityVisibility = visibility;
+        if (visibility === 'hidden') persistPendingAnswers();
+        void logLifecycle(visibility === 'hidden' ? 'visibility_hidden' : 'visibility_visible', visibility === 'hidden');
+      }
+      if (visibility === 'visible') void client.flushSecurityQueues?.();
+    });
+    window.addEventListener('blur', () => {
+      if (state.securityFocused === false) return;
+      state.securityFocused = false;
+      void logLifecycle('window_blur', true, { informational: true });
+    });
+    window.addEventListener('focus', () => {
+      if (state.securityFocused === false) void logLifecycle('window_focus', false, { informational: true });
+      state.securityFocused = true;
+      void client.flushSecurityQueues?.();
+    });
+    const fullscreenChanged = () => {
+      const fullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      if (fullscreen === state.securityFullscreen) return;
+      state.securityFullscreen = fullscreen;
+      void logLifecycle(fullscreen ? 'fullscreen_enter' : 'fullscreen_exit', false, { informational: true });
+    };
+    document.addEventListener('fullscreenchange', fullscreenChanged);
+    document.addEventListener('webkitfullscreenchange', fullscreenChanged);
     window.addEventListener('chem-auth-user-changed', clearImageCache);
     document.documentElement.addEventListener('mouseleave', () => logSignal('cursor_leave'));
     document.addEventListener('copy', () => logSignal('copy'));
@@ -239,12 +321,15 @@
     document.addEventListener('contextmenu', () => logSignal('context_menu'));
     document.addEventListener('keydown', handleKeyNavigation);
     window.addEventListener('online', () => {
+      void logLifecycle('connection_online', false);
+      void client.flushSecurityQueues?.();
       elements.saveState.textContent = 'Połączenie przywrócone · synchronizacja…';
       if (state.dirtyQuestions.size > 0 && state.attempt?.status === 'active') {
         void flushPendingAnswers(false);
       }
     });
     window.addEventListener('offline', () => {
+      void logLifecycle('connection_offline', false);
       elements.saveState.textContent = 'Tryb offline · odpowiedzi bezpieczne w pamięci';
     });
     window.addEventListener('beforeunload', (event) => {
@@ -259,8 +344,9 @@
 
   function handleKeyNavigation(event) {
     if (!state.attempt || state.attempt.status !== 'active') return;
-    const isInput = event.target.matches('input, textarea, select, [contenteditable="true"]');
-    const isAltNav = event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const isInput = event.target?.matches?.('input, textarea, select, [contenteditable="true"]');
+    const isAltNav = !isInput && event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
     const isPlainNav = !isInput && (event.key === 'ArrowLeft' || event.key === 'ArrowRight');
     if (isAltNav || isPlainNav) {
       if (event.key === 'ArrowLeft' && !elements.previous.disabled && !elements.previous.hidden) {
@@ -292,6 +378,7 @@
         ? `${Math.round(state.definition.timing.limitSeconds / 60)} min na egzamin`
         : `${state.definition.timing.questionLimitSeconds} s na pytanie`;
     [timing, `Próg ${metadata.passThreshold}%`, attemptLimitLabel()].forEach((label) => elements.facts.append(tag(label)));
+    renderAvailabilityNotice();
     elements.cover.hidden = true;
     if (metadata.cover?.ref) void setBackgroundImage(elements.cover, metadata.cover.ref, metadata.cover.repositoryId);
     const reactHistory = window.NextMedUI?.render('exam-history', elements.history, { attempts: state.attempts, onResume: resumeAttempt, onResult: showStoredResult });
@@ -355,6 +442,7 @@
   async function showStoredResult(attemptId) {
     try {
       const payload = await client.result({ ...state.reference, materialId: state.materialId, attemptId, preview: state.preview });
+      replayFinishedSecurityEvents([{ attemptId, status: 'submitted' }]);
       state.resultAttemptId = attemptId;
       renderResult(payload.result);
     } catch (error) { setMessage(elements.startMessage, errorMessage(error)); }
@@ -389,17 +477,42 @@
     state.pendingNavigationIndex = null;
     state.navigationTask = null;
     state.navigatorAttemptId = null;
+    state.lastNavigatorIndex = null;
+    state.autoSplit = true;
+    state.splitScreen = false;
     state.deadlineSaveFor = '';
+    state.questionTimeoutKey = '';
     clearQuestionDomCache();
     state.attempt = attempt;
+    state.unsyncedFinishedAnswers = null;
+    state.recoveryCheck = null;
     state.questionDomCacheAttemptId = attempt?.attemptId || '';
     state.resultAttemptId = attempt?.attemptId || '';
     if (restoreLocal && attempt?.status === 'active') restorePendingAnswers();
     else if (attempt?.status && attempt.status !== 'active') clearPendingAnswers(attempt.attemptId);
+    initializeSecurityEvents(attempt);
     if (attempt?.status === 'active') schedulePreRenderQuestions();
   }
 
   function clearPendingAnswers(attemptId = state.attempt?.attemptId) {
+    if (state.unsyncedFinishedAnswers?.attemptId === attemptId) return;
+    if (state.attempt?.attemptId === attemptId && state.attempt.status !== 'active'
+      && preserveFinishedAnswers(state.attempt)) return;
+    if (state.attempt?.attemptId === attemptId && state.attempt.status !== 'active'
+      && !(state.recoveryCheck?.attemptId === attemptId && state.recoveryCheck.done)) {
+      if (state.recoveryCheck?.attemptId === attemptId) return;
+      state.recoveryCheck = { attemptId, done: false };
+      void ChemExamOfflineStore.load(attemptId).then(() => {
+        if (state.attempt?.attemptId !== attemptId || state.attempt.status === 'active') return;
+        state.recoveryCheck = { attemptId, done: true };
+        if (preserveFinishedAnswers(state.attempt)) {
+          if (state.attempt.result) renderResult(state.attempt.result);
+        } else clearPendingAnswers(attemptId);
+      }).catch(() => {
+        if (state.recoveryCheck?.attemptId === attemptId) state.recoveryCheck.done = true;
+      });
+      return;
+    }
     const key = pendingStorageKey(attemptId);
     if (key) {
       try { sessionStorage.removeItem(key); } catch (_) {}
@@ -409,17 +522,36 @@
     }
   }
 
-  function capturePendingAnswers() {
+  function preserveFinishedAnswers(serverAttempt) {
+    if (!serverAttempt || serverAttempt.status === 'active') return false;
+    let stored;
+    try { stored = JSON.parse(sessionStorage.getItem(pendingStorageKey(serverAttempt.attemptId)) || 'null'); } catch (_) {}
+    const pending = state.attempt?.attemptId === serverAttempt.attemptId ? capturePendingAnswers().answers : {};
+    const previous = state.unsyncedFinishedAnswers?.attemptId === serverAttempt.attemptId ? state.unsyncedFinishedAnswers.answers : {};
+    const cached = ChemExamOfflineStore._memory.get(serverAttempt.attemptId);
+    const cachedAnswers = Object.fromEntries((cached?.dirtyQuestions || []).filter(id => Object.hasOwn(cached.answers || {}, id)).map(id => [id, cached.answers[id]]));
+    const candidates = { ...cachedAnswers, ...(stored?.answers || {}), ...previous, ...pending };
+    const answers = Object.fromEntries(Object.entries(candidates).filter(([id, answer]) =>
+      JSON.stringify(answer) !== JSON.stringify(serverAttempt.answers?.[id])));
+    if (!Object.keys(answers).length) { state.unsyncedFinishedAnswers = null; return false; }
+    const recovery = { attemptId: serverAttempt.attemptId, answers, updatedAt: new Date().toISOString() };
+    state.unsyncedFinishedAnswers = recovery;
+    try { sessionStorage.setItem(pendingStorageKey(serverAttempt.attemptId), JSON.stringify(recovery)); } catch (_) {}
+    return true;
+  }
+
+  function capturePendingAnswers(forWrite = false) {
     const answers = {};
     const versions = {};
-    if (!state.attempt) return { answers, versions, count: 0 };
+    if (!state.attempt) return { answers, versions, count: 0, revision: null };
     const confirmed = new Set(state.attempt.confirmedQuestionIds || []);
+    const timedOut = new Set(forWrite ? state.attempt.timedOutQuestionIds || [] : []);
     for (const questionId of state.dirtyQuestions) {
-      if (confirmed.has(questionId) || !state.attempt.questions.some((question) => question.questionId === questionId)) continue;
+      if (timedOut.has(questionId) || confirmed.has(questionId) || !state.attempt.questions.some((question) => question.questionId === questionId)) continue;
       answers[questionId] = cloneAnswer(state.attempt.answers?.[questionId]);
       versions[questionId] = state.answerVersions.get(questionId) || 0;
     }
-    return { answers, versions, count: Object.keys(answers).length };
+    return { answers, versions, count: Object.keys(answers).length, revision: state.attempt.revision };
   }
 
   function persistPendingAnswers() {
@@ -465,13 +597,22 @@
     }
 
     const currentAttemptId = state.attempt.attemptId;
+    const restoredVersions = new Map(state.answerVersions);
+    const initialIndex = state.attempt.currentIndex;
+    const initialRevision = state.attempt.revision;
     ChemExamOfflineStore.load(currentAttemptId).then((offline) => {
       if (!offline || state.attempt?.attemptId !== currentAttemptId || state.attempt?.status !== 'active') return;
+      if ((offline.examId && offline.examId !== state.reference?.examId)
+        || (offline.repositoryId && offline.repositoryId !== (state.reference?.repositoryId || 'default'))) return;
       const confirmed = new Set(state.attempt.confirmedQuestionIds || []);
       let restoredCount = 0;
       if (offline.answers && typeof offline.answers === 'object') {
         Object.entries(offline.answers).forEach(([qId, ans]) => {
           if (confirmed.has(qId) || !state.attempt.questions.some((q) => q.questionId === qId)) return;
+          // A slow IndexedDB read must not overwrite edits or acknowledgments
+          // made since restoration began, even if the old record was dirty.
+          if ((state.answerVersions.get(qId) || 0) !== (restoredVersions.get(qId) || 0)) return;
+          if (Object.hasOwn(stored?.answers || {}, qId) && Date.parse(stored.updatedAt || '') >= Date.parse(offline.updatedAt || '')) return;
           if (state.attempt.answers[qId] === undefined || state.attempt.answers[qId] === '' || offline.dirtyQuestions?.includes(qId)) {
             state.attempt.answers[qId] = cloneAnswer(ans);
             if (offline.dirtyQuestions?.includes(qId)) {
@@ -482,10 +623,12 @@
           }
         });
       }
-      if (Number.isInteger(offline.currentIndex) && offline.currentIndex >= 0 && offline.currentIndex < state.attempt.totalQuestions) {
+      const restorePosition = state.attempt.currentIndex === initialIndex && state.attempt.revision === initialRevision
+        && !state.transitioning && !state.navigationTask;
+      if (restorePosition && Number.isInteger(offline.currentIndex) && offline.currentIndex >= 0 && offline.currentIndex < state.attempt.totalQuestions) {
         state.attempt.currentIndex = offline.currentIndex;
       }
-      if (Number.isInteger(offline.highestReachedIndex)) {
+      if (restorePosition && Number.isInteger(offline.highestReachedIndex)) {
         state.attempt.highestReachedIndex = Math.max(state.attempt.highestReachedIndex, offline.highestReachedIndex);
       }
       if (restoredCount > 0) {
@@ -500,7 +643,9 @@
 
   function acceptServerAttempt(serverAttempt, sent = null) {
     if (!serverAttempt) return;
+    if (state.attempt?.attemptId && serverAttempt.attemptId !== state.attempt.attemptId) return;
     if (serverAttempt.status !== 'active') {
+      preserveFinishedAnswers(serverAttempt);
       state.attempt = serverAttempt;
       state.dirtyQuestions.clear();
       state.answerVersions.clear();
@@ -509,6 +654,7 @@
       return;
     }
     const local = capturePendingAnswers();
+    const localTimedOutIds = state.attempt?.timedOutQuestionIds || [];
     const optimisticIndex = state.transitioning && Number.isSafeInteger(state.pendingNavigationIndex)
       ? state.pendingNavigationIndex : null;
     if (sent) {
@@ -520,6 +666,8 @@
       });
     }
     state.attempt = serverAttempt;
+    serverAttempt.timedOutQuestionIds = [...new Set([...(serverAttempt.timedOutQuestionIds || []), ...localTimedOutIds])]
+      .filter(id => serverAttempt.questions.some(question => question.questionId === id));
     if (optimisticIndex != null && serverAttempt.questions[optimisticIndex]) {
       serverAttempt.currentIndex = optimisticIndex;
       serverAttempt.highestReachedIndex = Math.max(serverAttempt.highestReachedIndex, optimisticIndex);
@@ -543,7 +691,7 @@
     if (display.mode === 'page') {
       const size = display.questionsPerPage;
       const first = Math.floor(state.attempt.currentIndex / size) * size;
-      return state.attempt.questions.map((_, index) => index).slice(first, first + size);
+      return Array.from({ length: Math.min(size, state.attempt.questions.length - first) }, (_, index) => first + index);
     }
     return [state.attempt.currentIndex];
   }
@@ -628,7 +776,7 @@
       state.questionDomCache.set(question.questionId, article);
     } else {
       article.dataset.questionIndex = String(index);
-      const smallTag = article.querySelector ? article.querySelector('small') : null;
+      const smallTag = article.querySelector ? article.querySelector('.exam-question-type') : null;
       if (smallTag) smallTag.textContent = `${index + 1}. ${typeLabel(question.type)}`;
       syncAnswerValues(article, question, state.attempt.answers[question.questionId]);
       syncQuestionStatus(article, question);
@@ -673,7 +821,7 @@
     disconnectImageObserver();
     const indices = visibleIndices();
     const reactQuestions = window.NextMedUI?.render('exam-questions', elements.questionList, {
-      indices, attempt: state.attempt, splitScreen: state.splitScreen, getUrl: protectedImageUrl, onAnswer: recordAnswer,
+      indices, attempt: state.attempt, splitScreen: state.autoSplit ? undefined : state.splitScreen, getUrl: protectedImageUrl, onAnswer: recordAnswer,
       onConfirm: confirmQuestion, typeLabel
     });
     state.usesReactQuestions = Boolean(reactQuestions);
@@ -692,23 +840,30 @@
     elements.flag.setAttribute('aria-pressed', String(flagged));
   }
 
+  function usesSplitLayout(question) {
+    return state.autoSplit ? Boolean(question?.sourceText || question?.splitScreen) : state.splitScreen;
+  }
+
   function toggleSplitScreen() {
-    state.splitScreen = !state.splitScreen;
+    if (state.attempt?.status !== 'active' || elements.attempt.hidden) return;
+    state.splitScreen = !usesSplitLayout(state.attempt.questions[state.attempt.currentIndex]);
+    state.autoSplit = false;
     clearQuestionDomCache();
     renderQuestions();
-    updateSplitScreenBtn();
+    updateControls();
   }
 
   function updateSplitScreenBtn() {
-    if (!elements.splitScreenBtn) return;
-    const currentQ = state.attempt?.questions?.[state.attempt?.currentIndex];
-    const isSplit = Boolean(state.splitScreen || currentQ?.sourceText || currentQ?.splitScreen);
-    if (elements.splitScreenBtn.classList?.toggle) {
-      elements.splitScreenBtn.classList.toggle('is-active', isSplit);
-    }
-    if (elements.splitScreenBtn.setAttribute) {
-      elements.splitScreenBtn.setAttribute('aria-pressed', String(isSplit));
-    }
+    const button = elements.splitScreenBtn;
+    if (!button) return;
+    const isSplit = usesSplitLayout(state.attempt.questions[state.attempt.currentIndex]);
+    const label = isSplit ? 'Jedna kolumna' : 'Podziel ekran';
+    button.classList?.toggle('is-active', isSplit);
+    button.setAttribute('aria-pressed', String(isSplit));
+    button.setAttribute('aria-label', label);
+    button.title = label;
+    const copy = button.querySelector?.('.exam-tool-label');
+    if (copy) copy.textContent = label;
   }
 
   function appendImmediateCheck(parent, question) {
@@ -733,6 +888,15 @@
     }
   }
 
+  function appendQuestionSource(parent, question) {
+    const badge = tag('Tekst źródłowy / Doświadczenie CKE', 'small');
+    badge.className = 'exam-source-eyebrow';
+    const body = document.createElement('div');
+    body.className = 'exam-source-content';
+    window.ChemAssessmentText.render(body, question.sourceText, question.promptFormat);
+    parent.append(badge, body);
+  }
+
   function questionView(question, index) {
     const article = document.createElement('article');
     article.className = 'exam-question';
@@ -740,63 +904,37 @@
     article.dataset.questionIndex = String(index);
 
     const hasSource = Boolean(question.sourceText);
-    const useSplit = hasSource || state.splitScreen || Boolean(question.splitScreen);
-
+    const useSplit = usesSplitLayout(question);
+    let prompt = article, interactive = article;
     if (useSplit) {
-      if (article.classList?.toggle) article.classList.toggle('is-splitscreen', true);
-      const splitLayout = document.createElement('div');
-      splitLayout.className = 'exam-splitscreen-layout';
-
-      if (hasSource) {
-        const leftCol = document.createElement('aside');
-        leftCol.className = 'exam-splitscreen-col is-source';
-        const sourceBadge = tag('Tekst źródłowy / Doświadczenie CKE', 'small');
-        sourceBadge.className = 'exam-source-eyebrow';
-        const sourceBody = document.createElement('div');
-        sourceBody.className = 'exam-source-content';
-        window.ChemAssessmentText.render(sourceBody, question.sourceText, question.promptFormat);
-        leftCol.append(sourceBadge, sourceBody);
-
-        const rightCol = document.createElement('div');
-        rightCol.className = 'exam-splitscreen-col is-interactive';
-        rightCol.append(tag(`${index + 1}. ${typeLabel(question.type)}`, 'small'));
-        const heading = document.createElement('h2');
-        window.ChemAssessmentText.render(heading, question.prompt || question.template, question.promptFormat);
-        rightCol.append(heading);
-        if (question.images?.length) rightCol.append(imageGrid(question.images));
-        rightCol.append(answerControl(question, state.attempt?.answers?.[question.questionId]));
-        appendImmediateCheck(rightCol, question);
-        appendTimeoutWarning(rightCol, question);
-
-        splitLayout.append(leftCol, rightCol);
-      } else {
-        const leftCol = document.createElement('aside');
-        leftCol.className = 'exam-splitscreen-col is-source is-prompt-col';
-        leftCol.append(tag(`${index + 1}. ${typeLabel(question.type)}`, 'small'));
-        const heading = document.createElement('h2');
-        window.ChemAssessmentText.render(heading, question.prompt || question.template, question.promptFormat);
-        leftCol.append(heading);
-        if (question.images?.length) leftCol.append(imageGrid(question.images));
-
-        const rightCol = document.createElement('div');
-        rightCol.className = 'exam-splitscreen-col is-interactive';
-        rightCol.append(answerControl(question, state.attempt?.answers?.[question.questionId]));
-        appendImmediateCheck(rightCol, question);
-        appendTimeoutWarning(rightCol, question);
-
-        splitLayout.append(leftCol, rightCol);
-      }
-
-      article.append(splitLayout);
-      return article;
+      article.classList.toggle('is-splitscreen', true);
+      const layout = document.createElement('div');
+      layout.className = 'exam-splitscreen-layout';
+      const left = document.createElement('aside');
+      left.className = 'exam-splitscreen-col is-source' + (hasSource ? '' : ' is-prompt-col');
+      interactive = document.createElement('div');
+      interactive.className = 'exam-splitscreen-col is-interactive';
+      layout.append(left, interactive);
+      article.append(layout);
+      prompt = hasSource ? interactive : left;
+      if (hasSource) appendQuestionSource(left, question);
+    } else if (hasSource) {
+      const source = document.createElement('aside');
+      source.className = 'exam-source-stacked';
+      appendQuestionSource(source, question);
+      article.append(source);
     }
 
-    article.append(tag(`${index + 1}. ${typeLabel(question.type)}`, 'small'));
-    const heading = document.createElement('h2'); window.ChemAssessmentText.render(heading, question.prompt || question.template, question.promptFormat); article.append(heading);
-    if (question.images?.length) article.append(imageGrid(question.images));
-    article.append(answerControl(question, state.attempt?.answers?.[question.questionId]));
-    appendImmediateCheck(article, question);
-    appendTimeoutWarning(article, question);
+    const label = tag(`${index + 1}. ${typeLabel(question.type)}`, 'small');
+    label.className = 'exam-question-type';
+    prompt.append(label);
+    const heading = document.createElement('h2');
+    window.ChemAssessmentText.render(heading, question.prompt || question.template, question.promptFormat);
+    prompt.append(heading);
+    if (question.images?.length) prompt.append(imageGrid(question.images));
+    interactive.append(answerControl(question, state.attempt?.answers?.[question.questionId]));
+    appendImmediateCheck(interactive, question);
+    appendTimeoutWarning(interactive, question);
     return article;
   }
 
@@ -832,6 +970,7 @@
     }
     if (question.type === 'short_text' || question.type === 'number') {
       const control = document.createElement('input'); control.className = 'exam-text-answer'; control.type = question.type === 'number' ? 'text' : 'text'; control.inputMode = question.type === 'number' ? 'decimal' : 'text'; control.value = value ?? ''; control.dataset.answerInput = '1'; control.autocomplete = 'off';
+      control.maxLength = 10000;
       return control;
     }
     if (question.type === 'open_answer') {
@@ -903,6 +1042,7 @@
       control.className = 'exam-text-answer';
       control.dataset.answerInput = '1';
       control.dataset.blankId = blank.blankId;
+      control.maxLength = 2000;
       control.value = value?.[blank.blankId] || '';
       control.placeholder = part.slice(2, -2).trim() || `Luka ${blankIndex + 1}`;
       control.setAttribute('aria-label', `Luka ${blankIndex + 1}: ${control.placeholder}`);
@@ -926,13 +1066,14 @@
   function recordAnswer(questionId, answer) {
     if (!state.attempt || state.attempt.status !== 'active' || state.attempt.confirmedQuestionIds?.includes(questionId)
       || state.attempt.timedOutQuestionIds?.includes(questionId)) return;
+    const wasAnswered = answerPresent(state.attempt.answers[questionId]);
     state.attempt.answers[questionId] = answer;
     state.dirtyQuestions.add(questionId);
     state.answerVersions.set(questionId, (state.answerVersions.get(questionId) || 0) + 1);
     elements.saveState.textContent = 'Odpowiedź zapisana lokalnie';
     persistPendingAnswers();
     scheduleAnswerSave();
-    renderNavigator();
+    if (wasAnswered !== answerPresent(answer)) renderNavigator();
   }
 
   function readAnswer(article, question) {
@@ -947,7 +1088,7 @@
   }
 
   function scheduleAnswerSave() {
-    if (state.saveTimer || !state.dirtyQuestions.size || state.attempt?.status !== 'active') return;
+    if (state.saveTimer || state.attempt?.status !== 'active' || !capturePendingAnswers(true).count) return;
     state.saveTimer = window.setTimeout(() => {
       state.saveTimer = 0;
       void flushPendingAnswers(false);
@@ -958,9 +1099,11 @@
     if (state.navigationTask) await state.navigationTask;
     window.clearTimeout(state.saveTimer);
     state.saveTimer = 0;
-    const pending = capturePendingAnswers();
+    const pending = capturePendingAnswers(true);
     if (!pending.count) {
-      if (explicit) elements.saveState.textContent = 'Wszystkie odpowiedzi zapisane';
+      if (explicit) elements.saveState.textContent = state.dirtyQuestions.size
+        ? 'Czas na pytanie minął. Niezsynchronizowana kopia odpowiedzi pozostaje na tym urządzeniu.'
+        : 'Wszystkie odpowiedzi zapisane';
       return true;
     }
     elements.saveState.textContent = `Zapisywanie odpowiedzi (${pending.count})…`;
@@ -978,9 +1121,11 @@
       setMessage(elements.attemptMessage, errorMessage(error));
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
       elements.saveState.textContent = isOffline
-        ? 'Tryb offline: odpowiedzi zapisane lokalnie w pamięci urządzenia (0 utraty danych)'
+        ? 'Brak połączenia. Odpowiedzi pozostają na tym urządzeniu i czekają na synchronizację.'
+        : ['ANSWER_INVALID', 'ANSWER_TOO_LONG'].includes(error.code)
+          ? 'Odpowiedź wymaga poprawy. Kopia pozostaje na tym urządzeniu.'
         : 'Zapis chwilowo nieudany — ponowię automatycznie';
-      scheduleAnswerSave();
+      if (!['ANSWER_INVALID', 'ANSWER_TOO_LONG'].includes(error.code)) scheduleAnswerSave();
       return false;
     }
   }
@@ -992,9 +1137,22 @@
     await navigateTo(target);
   }
 
+  function focusQuestion(index) {
+    const attemptId = state.attempt.attemptId;
+    window.requestAnimationFrame?.(() => {
+      if (elements.attempt.hidden || state.attempt?.attemptId !== attemptId || state.attempt.currentIndex !== index) return;
+      const article = elements.questionList.querySelector(`[data-question-index="${index}"]`);
+      if (!article || article.contains?.(document.activeElement)) return;
+      article.tabIndex = -1;
+      article.focus({ preventScroll: true });
+      const top = article.getBoundingClientRect().top;
+      if (top < 80 || top > window.innerHeight * 0.4) article.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+    });
+  }
+
   async function navigateTo(targetIndex) {
     if (!state.attempt || state.attempt.status !== 'active') return;
-    if (targetIndex === state.attempt.currentIndex) return;
+    if (targetIndex === state.attempt.currentIndex) return focusQuestion(targetIndex);
     if (canBrowseWhileSaving()) return navigateFreely(targetIndex);
     if (state.transitioning) return;
     const previousIndex = state.attempt.currentIndex;
@@ -1008,11 +1166,12 @@
     state.pendingNavigationIndex = targetIndex;
     window.clearTimeout(state.saveTimer);
     state.saveTimer = 0;
-    const pending = capturePendingAnswers();
+    const pending = capturePendingAnswers(true);
     state.attempt.currentIndex = targetIndex;
     state.attempt.highestReachedIndex = Math.max(state.attempt.highestReachedIndex, targetIndex);
     if (state.attempt.exam.timing.mode === 'question') clearTimer();
     renderQuestions();
+    focusQuestion(targetIndex);
     renderNavigator();
     updateControls();
     setMessage(elements.attemptMessage, '', false);
@@ -1067,6 +1226,7 @@
     window.clearTimeout(state.saveTimer);
     state.saveTimer = 0;
     renderQuestions();
+    focusQuestion(targetIndex);
     renderNavigator();
     updateControls();
     elements.saveState.textContent = 'Zapisywanie w tle…';
@@ -1082,7 +1242,7 @@
     try {
       while (state.pendingNavigationIndex != null && state.attempt.status === 'active') {
         const targetIndex = state.pendingNavigationIndex;
-        const pending = capturePendingAnswers();
+        const pending = capturePendingAnswers(true);
         const payload = await mutate('navigate', { targetIndex, ...(pending.count ? { answers: pending.answers } : {}) });
         if (state.attempt.attemptId !== attemptId) return;
         acknowledgedIndex = payload.attempt.currentIndex;
@@ -1141,7 +1301,7 @@
     const flagged = !state.attempt.flags.includes(question.questionId);
     window.clearTimeout(state.saveTimer);
     state.saveTimer = 0;
-    const pending = capturePendingAnswers();
+    const pending = capturePendingAnswers(true);
     try {
       const payload = await mutate('navigate', {
         targetIndex: state.attempt.currentIndex,
@@ -1177,10 +1337,12 @@
   }
 
   async function confirmQuestion(questionId) {
-    if (state.transitioning) return;
+    if (state.transitioning || state.attempt?.status !== 'active'
+      || state.attempt.confirmedQuestionIds?.includes(questionId)
+      || state.attempt.timedOutQuestionIds?.includes(questionId)) return;
     window.clearTimeout(state.saveTimer);
     state.saveTimer = 0;
-    const pending = capturePendingAnswers();
+    const pending = capturePendingAnswers(true);
     const button = elements.questionList.querySelector(`[data-confirm-question="${CSS.escape(questionId)}"]`);
     if (button) button.disabled = true;
     try {
@@ -1192,7 +1354,8 @@
       renderAttempt();
     } catch (error) {
       if (error.payload?.attempt) acceptServerAttempt(error.payload.attempt);
-      if (button) button.disabled = false;
+      if (button) button.disabled = Boolean(state.attempt?.timedOutQuestionIds?.includes(questionId)
+        || state.attempt?.confirmedQuestionIds?.includes(questionId));
       scheduleAnswerSave();
       setMessage(elements.attemptMessage, errorMessage(error));
     }
@@ -1206,13 +1369,15 @@
     if (state.submitting) return;
     if (state.navigationTask) await state.navigationTask;
     if (state.attempt?.status !== 'active') return;
-    const answered = Object.values(state.attempt.answers || {}).filter(answerPresent).length;
+    const timedOut = new Set(state.attempt.timedOutQuestionIds || []);
+    const answered = Object.entries(state.attempt.answers || {}).filter(([questionId, answer]) =>
+      answerPresent(answer) && !(timedOut.has(questionId) && state.dirtyQuestions.has(questionId))).length;
     const unanswered = state.attempt.totalQuestions - answered;
     if (unanswered > 0 && !window.confirm(`Pozostało ${unanswered} pytań bez odpowiedzi. Zakończyć próbę?`)) return;
     state.submitting = true;
     window.clearTimeout(state.saveTimer);
     state.saveTimer = 0;
-    const pending = capturePendingAnswers();
+    const pending = capturePendingAnswers(true);
     elements.submit.disabled = true;
     try {
       const payload = await mutate('submit', {
@@ -1220,7 +1385,7 @@
         ...(pending.count ? { answers: pending.answers } : {})
       });
       acceptServerAttempt(payload.attempt, pending);
-      try { sessionStorage.removeItem(pendingStorageKey()); } catch (_) {}
+      clearPendingAnswers();
       renderResult(payload.result);
     } catch (error) {
       scheduleAnswerSave();
@@ -1231,30 +1396,113 @@
     }
   }
 
+  function answerBatches(answers) {
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return [answers];
+    const size = value => {
+      const text = JSON.stringify(value);
+      if (typeof window.TextEncoder === 'function') return new window.TextEncoder().encode(text).length;
+      let bytes = 0;
+      for (const char of text) { const code = char.codePointAt(0); bytes += code < 128 ? 1 : code < 2048 ? 2 : code < 65536 ? 3 : 4; }
+      return bytes;
+    };
+    const batches = []; let current = {}, bytes = 2;
+    for (const [questionId, answer] of Object.entries(answers)) {
+      const entrySize = size({ [questionId]: answer });
+      if (entrySize > 480 * 1024) throw Object.assign(new Error('ANSWER_TOO_LONG'), { code: 'ANSWER_TOO_LONG' });
+      if (Object.keys(current).length && bytes + entrySize > 200 * 1024) { batches.push(current); current = {}; bytes = 2; }
+      current[questionId] = answer; bytes += entrySize;
+    }
+    if (Object.keys(current).length || !batches.length) batches.push(current);
+    return batches;
+  }
+
   function mutate(action, body) {
     const attemptId = state.attempt.attemptId;
-    const operation = () => {
+    const versions = Object.fromEntries(Object.keys(body.answers || {}).map(id => [id, state.answerVersions.get(id) || 0]));
+    const operation = async () => {
       if (state.attempt?.attemptId !== attemptId) throw new Error('ATTEMPT_CHANGED');
-      return client.mutate(action, {
+      const batches = body.answers ? answerBatches(body.answers) : [undefined];
+      const send = (nextAction, data) => client.mutate(nextAction, {
         ...state.reference,
         preview: state.preview,
         body: {
           attemptId,
           revision: state.attempt.revision,
           operationId: operationId(),
-          ...body
+          ...data
         }
       });
+      for (const answers of batches.slice(0, -1)) {
+        const saved = await send('autosave-batch', { answers });
+        if (state.attempt?.attemptId !== attemptId) throw new Error('ATTEMPT_CHANGED');
+        if (!saved.attempt || saved.attempt.attemptId !== attemptId || saved.attempt.status !== 'active') {
+          throw Object.assign(new Error('EXAM_CLOSED'), { code: 'EXAM_CLOSED', payload: saved });
+        }
+        acceptServerAttempt(saved.attempt, { answers, versions });
+      }
+      return send(action, { ...body, ...(body.answers ? { answers: batches.at(-1) } : {}) });
     };
     const result = state.mutationQueue.then(operation, operation);
     state.mutationQueue = result.catch(() => undefined);
     return result;
   }
 
+  function replayFinishedSecurityEvents(attempts = state.attempts) {
+    if (typeof client?.createSecurityQueue !== 'function') return;
+    const finished = (attempts || []).filter(attempt => ['submitted', 'timed_out'].includes(attempt.status)).slice(-20);
+    finished.forEach(attempt => {
+      if (state.securityReplayQueues.has(attempt.attemptId)) return;
+      const queue = client.createSecurityQueue({ ...state.reference, attemptId: attempt.attemptId, preview: state.preview }, {
+        onResponse() { if (!queue.pending) { queue.stop(); state.securityReplayQueues.delete(attempt.attemptId); } }
+      });
+      if (!queue.pending) { queue.stop(); return; }
+      state.securityReplayQueues.set(attempt.attemptId, queue);
+      void queue.flush().then(() => {
+        if (!queue.pending) { queue.stop(); state.securityReplayQueues.delete(attempt.attemptId); }
+      });
+    });
+  }
+
+  function initializeSecurityEvents(attempt) {
+    state.securityQueue?.stop();
+    state.securityQueue = null;
+    state.securityVisibility = document.visibilityState || 'visible';
+    state.securityFocused = null;
+    state.securityFullscreen = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+    if (!attempt?.attemptId || typeof client?.createSecurityQueue !== 'function') return;
+    const attemptId = attempt.attemptId;
+    state.securityQueue = client.createSecurityQueue({ ...state.reference, attemptId, preview: state.preview }, {
+      now: () => Date.now() + state.serverOffset,
+      captureAnswers(events) {
+        if (state.attempt?.attemptId !== attemptId || state.attempt.status !== 'active'
+          || state.attempt.exam.security.leavePolicy !== 'end_attempt' || !events.some(event => event.eventType === 'leave')) return null;
+        return capturePendingAnswers(true);
+      },
+      onResponse(payload, delivery) {
+        if (state.attempt?.attemptId !== attemptId || !payload?.attempt || payload.attempt.status === 'active') return;
+        const pending = capturePendingAnswers();
+        if (pending.count && (!delivery.answersSent || payload.answerError)) {
+          persistPendingAnswers();
+          state.unsyncedFinishedAnswers = true;
+        }
+        acceptServerAttempt(payload.attempt, delivery.answersSent && !payload.answerError ? delivery.captured : null);
+        renderResult(payload.attempt.result);
+      }
+    });
+    void state.securityQueue.flush();
+  }
+
   async function logLifecycle(eventType, keepalive, details = {}) {
     if (state.attempt?.status !== 'active') return;
     const attemptId = state.attempt.attemptId;
-    const pending = capturePendingAnswers();
+    if (state.securityQueue) {
+      state.securityQueue.append(eventType, {
+        source: 'student_exam', questionId: state.attempt.questions[state.attempt.currentIndex]?.questionId || '',
+        index: state.attempt.currentIndex, pendingAnswers: state.dirtyQuestions.size, ...details
+      });
+      return state.securityQueue.flush({ keepalive: Boolean(keepalive) });
+    }
+    const pending = capturePendingAnswers(true);
     try {
       const payload = keepalive
         ? await client.mutate('event', {
@@ -1286,13 +1534,29 @@
     void logLifecycle(eventType, false, { source: 'student_exam' });
   }
 
+  function followNavigator(index) {
+    if (state.lastNavigatorIndex === index || elements.navigator.hidden) return;
+    state.lastNavigatorIndex = index;
+    window.requestAnimationFrame?.(() => {
+      if (index !== state.lastNavigatorIndex || elements.attempt.hidden) return;
+      const grid = elements.navigatorGrid;
+      const current = grid.children[index];
+      if (!current) return;
+      const item = current.getBoundingClientRect(), view = grid.getBoundingClientRect();
+      if (item.left < view.left || item.right > view.right) grid.scrollLeft += item.left - view.left - (view.width - item.width) / 2;
+      if (item.top < view.top || item.bottom > view.bottom) grid.scrollTop += item.top - view.top - (view.height - item.height) / 2;
+    });
+  }
+
   function renderNavigator() {
     const answered = Object.values(state.attempt.answers || {}).filter(answerPresent).length;
     elements.progressCopy.textContent = `${answered}/${state.attempt.totalQuestions}`;
     elements.progressBar.style.width = `${state.attempt.totalQuestions ? (answered / state.attempt.totalQuestions) * 100 : 0}%`;
     elements.navigator.hidden = !state.attempt.exam.navigation.allowFreeNavigation && state.attempt.exam.display.mode !== 'all';
+    const currentIndex = state.attempt.currentIndex;
+    followNavigator(currentIndex);
     if (window.NextMedUI?.render('exam-navigator', elements.navigatorGrid, {
-      attempt: state.attempt, visible: visibleIndices(), blocked: navigationBlocked(), answerPresent, onNavigate: navigateTo
+      attempt: state.attempt, currentIndex, blocked: navigationBlocked(), answerPresent, onNavigate: navigateTo
     })) return;
     if (state.navigatorAttemptId !== state.attempt.attemptId || elements.navigatorGrid.children.length !== state.attempt.questions.length) {
       elements.navigatorGrid.replaceChildren(...state.attempt.questions.map((question, index) => {
@@ -1301,13 +1565,14 @@
       }));
       state.navigatorAttemptId = state.attempt.attemptId;
     }
-    const visible = new Set(visibleIndices());
     const flagged = new Set(state.attempt.flags);
     Array.from(elements.navigatorGrid.children).forEach((button, index) => {
       const question = state.attempt.questions[index];
-      button.classList.toggle('is-current', visible.has(index));
-      button.setAttribute('aria-current', visible.has(index) ? 'step' : 'false');
-      button.classList.toggle('is-answered', answerPresent(state.attempt.answers[question.questionId]));
+      button.classList.toggle('is-current', index === currentIndex);
+      button.setAttribute('aria-current', index === currentIndex ? 'step' : 'false');
+      const answered = answerPresent(state.attempt.answers[question.questionId]);
+      button.setAttribute('aria-label', `Pytanie ${index + 1}, ${answered ? 'z odpowiedzią' : 'bez odpowiedzi'}${flagged.has(question.questionId) ? ', oznaczone' : ''}`);
+      button.classList.toggle('is-answered', answered);
       button.classList.toggle('is-flagged', flagged.has(question.questionId));
       button.disabled = navigationBlocked()
         || (!state.attempt.exam.navigation.allowFreeNavigation && index > state.attempt.highestReachedIndex + 1);
@@ -1325,7 +1590,7 @@
     });
     elements.previous.disabled = navigationBlocked() || indices[0] === 0 || !state.attempt.exam.navigation.allowBack;
     elements.next.disabled = navigationBlocked() || indices.at(-1) >= state.attempt.totalQuestions - 1;
-    elements.next.hidden = state.attempt.exam.display.mode === 'all';
+    elements.next.hidden = indices.at(-1) >= state.attempt.totalQuestions - 1;
     elements.previous.hidden = state.attempt.exam.display.mode === 'all';
     elements.submit.hidden = state.attempt.exam.display.mode !== 'all' && indices.at(-1) < state.attempt.totalQuestions - 1;
   }
@@ -1333,9 +1598,11 @@
   function startTimer() {
     clearTimer();
     if (state.attempt.exam.timing.mode === 'none') return;
+    if (state.attempt.exam.timing.mode === 'question' && (!Number.isFinite(Date.parse(state.attempt.currentQuestionExpiresAt))
+      || state.attempt.timedOutQuestionIds?.includes(state.attempt.questions[state.attempt.currentIndex]?.questionId))) return;
     elements.timer.hidden = state.attempt.exam.timing.display === 'hidden';
-    updateTimer();
     state.timerId = window.setInterval(updateTimer, 500);
+    updateTimer();
   }
 
   function updateTimer() {
@@ -1343,6 +1610,8 @@
     const now = Date.now() + state.serverOffset;
     const timing = state.attempt.exam.timing;
     const expiresAt = timing.mode === 'exam' ? state.attempt.expiresAt : state.attempt.currentQuestionExpiresAt;
+    if (!Number.isFinite(Date.parse(expiresAt))) { elements.timer.hidden = true; return; }
+    elements.timer.hidden = timing.display === 'hidden';
     const remaining = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
     const startedAt = timing.mode === 'question'
       ? state.attempt.currentQuestionStartedAt
@@ -1373,9 +1642,47 @@
       } catch (error) { setMessage(elements.attemptMessage, errorMessage(error)); }
       return;
     }
-    setMessage(elements.attemptMessage, 'Czas na bieżące pytanie minął. Przejdź dalej.');
-    const target = Math.min(state.attempt.totalQuestions - 1, state.attempt.currentIndex + 1);
-    await navigateTo(target);
+    if (state.attempt?.status !== 'active') return;
+    const attemptId = state.attempt.attemptId;
+    const question = state.attempt.questions[state.attempt.currentIndex];
+    if (!question) return;
+    const key = `${attemptId}:${question.questionId}`;
+    if (state.questionTimeoutKey === key) return;
+    state.questionTimeoutKey = key;
+    // Lock immediately, including the final question. Do not send a late draft:
+    // the server rejects it, but its full local copy must remain recoverable.
+    state.attempt.timedOutQuestionIds = [...new Set([...(state.attempt.timedOutQuestionIds || []), question.questionId])];
+    window.clearTimeout(state.saveTimer); state.saveTimer = 0;
+    persistPendingAnswers();
+    state.questionDomCache.delete(question.questionId);
+    state.transitioning = true;
+    renderQuestions(); renderNavigator(); updateControls();
+    setMessage(elements.attemptMessage, 'Czas na bieżące pytanie minął. Odpowiedź jest zablokowana.');
+    const targetIndex = Math.min(state.attempt.totalQuestions - 1, state.attempt.currentIndex + 1);
+    try {
+      // Same-index navigation stamps the final question's timeout without
+      // submitting the attempt or depending on an answer autosave.
+      const payload = await mutate('navigate', { targetIndex });
+      if (state.attempt?.attemptId !== attemptId) return;
+      acceptServerAttempt(payload.attempt);
+      if (state.attempt.status !== 'active') { renderResult(state.attempt.result); return; }
+      renderQuestions(); renderNavigator(); startTimer();
+      if (state.dirtyQuestions.has(question.questionId)) {
+        elements.saveState.textContent = 'Czas minął. Niezsynchronizowana kopia odpowiedzi pozostaje na tym urządzeniu.';
+      }
+    } catch (error) {
+      if (state.attempt?.attemptId !== attemptId) return;
+      if (error.payload?.attempt) acceptServerAttempt(error.payload.attempt);
+      if (state.attempt.status !== 'active') { renderResult(state.attempt.result); return; }
+      renderQuestions(); renderNavigator();
+      setMessage(elements.attemptMessage, `Czas na pytanie minął. Odpowiedź pozostaje zablokowana. ${errorMessage(error)}`);
+    } finally {
+      if (state.attempt?.attemptId === attemptId && state.questionTimeoutKey === key) {
+        state.questionTimeoutKey = '';
+        state.transitioning = false;
+        if (state.attempt.status === 'active') updateControls();
+      }
+    }
   }
 
   function clearTimer() {
@@ -1398,6 +1705,18 @@
       : pending
       ? `Sprawdzający musi jeszcze ocenić ${result.pendingQuestionCount || 1} ${result.pendingQuestionCount === 1 ? 'pytanie otwarte' : 'pytań otwartych'}. Po sprawdzeniu kliknij „Odśwież wynik”.`
       : state.definition.metadata.afterFinishMessage || 'Twoja próba została bezpiecznie zapisana.';
+    if (state.unsyncedFinishedAnswers?.attemptId === state.attempt?.attemptId) {
+      const notice = tag('Część odpowiedzi nie dotarła na serwer przed zamknięciem próby. Kopia na tym urządzeniu nie zmienia wyniku egzaminu. Pobierz ją i przekaż prowadzącemu.', 'span');
+      notice.className = 'exam-recovery-warning';
+      const download = tag('Pobierz kopię odpowiedzi', 'button'); download.type = 'button'; download.className = 'exam-button';
+      download.addEventListener('click', () => {
+        const content = { examId: state.reference?.examId, ...state.unsyncedFinishedAnswers };
+        const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: 'application/json' }));
+        const link = document.createElement('a'); link.href = url; link.download = `odpowiedzi-${state.reference?.examId || 'egzamin'}.json`; link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      });
+      elements.resultMessage.append(notice, download);
+    }
     elements.resultMetrics.replaceChildren();
     if (result.scorePercent != null) metric('Wynik', `${result.scorePercent}%`);
     if (result.points != null) metric('Punkty', `${result.points}/${result.maxPoints}`);
@@ -1471,6 +1790,7 @@
       });
       state.definition = payload.exam;
       state.attempts = payload.attempts || [];
+      replayFinishedSecurityEvents();
       syncServerTime(payload.serverNow);
     } catch (_) {}
   }

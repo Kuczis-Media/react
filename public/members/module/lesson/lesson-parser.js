@@ -11,8 +11,8 @@
   const SAFE_BOARD_PATH = /^(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\.json$/i;
   const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)(?!.*\.\.)[a-z0-9][a-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
   const SAFE_QUESTION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$/;
-  const MAX_AI_AUTHOR_CONTEXT_CHARS = 6000;
-  const MAX_AI_CONTEXT_CHARS = 12000;
+  const MAX_AI_AUTHOR_CONTEXT_CHARS = 16000;
+  const MAX_AI_CONTEXT_CHARS = 48000;
   const MAX_OPEN_QUESTION_CHARS = 8000;
   const MAX_STUDENT_ANSWER_CHARS = 6000;
   const MAX_ANSWER_KEY_CHARS = 10000;
@@ -160,18 +160,18 @@
           text: 'odpowiedź tekstowa'
         }[task.type] || 'zadanie';
     const parts = [`Zadanie (${type})`];
-    const question = cleanAiContextText(task.question || task.label, 1000, false);
+    const question = cleanAiContextText(task.question || task.label, 8000, false);
     if (question) parts.push(`Polecenie: ${question}`);
     if (task.text) {
       let gapIndex = 0;
-      const text = cleanAiContextText(task.text, 3000, true).replace(/\{\{([^{}]*)\}\}/g, (_, label) => {
+      const text = cleanAiContextText(task.text, 12000, true).replace(/\{\{([^{}]*)\}\}/g, (_, label) => {
         gapIndex += 1;
         return `[luka ${gapIndex}${String(label || '').trim() ? `: ${String(label).trim()}` : ''}]`;
       });
       if (text && text !== question) parts.push(`Treść:\n${text}`);
     }
     const options = (Array.isArray(task.options) ? task.options : [])
-      .map((option) => cleanAiContextText(option, 500, false))
+      .map((option) => cleanAiContextText(option, 1500, false))
       .filter(Boolean);
     if (options.length) {
       parts.push(`Możliwe odpowiedzi:\n${options.map((option, index) => `${String.fromCharCode(65 + index)}. ${option}`).join('\n')}`);
@@ -179,18 +179,21 @@
     const responses = Array.isArray(currentResponse) ? currentResponse : [currentResponse];
     const current = responses
       .map((response, index) => {
-        const value = cleanAiContextText(response, 500, false);
+        const value = cleanAiContextText(response, 6000, false);
         return value ? `${responses.length > 1 ? `Luka ${index + 1}: ` : ''}${value}` : '';
       })
       .filter(Boolean);
     if (current.length) parts.push(`Aktualna odpowiedź ucznia: ${current.join('; ')}`);
-    return cleanAiContextText(parts.join('\n'), 5000, true);
+    return cleanAiContextText(parts.join('\n'), 24000, true);
   }
 
-  function lessonMediaAiContext(root) {
+  function lessonMediaAiContext(root, includeAnswerKey = false, includeTask = true) {
     if (!root || typeof root.querySelectorAll !== 'function') return '';
     const rows = [];
     const seen = new Set();
+    const nodes = (selector) => Array.from(root.querySelectorAll(selector))
+      .filter(node => (includeAnswerKey || !node.closest?.('.lesson-answer-review, .lesson-answer-key'))
+        && (includeTask || !node.closest?.('.lesson-question, .lesson-student-answer, .task-card, .preview-task')));
     const add = (label, value) => {
       const text = cleanAiContextText(value, 1600, false);
       if (!text) return;
@@ -200,39 +203,58 @@
       rows.push(`${label}: ${text}`);
     };
 
-    root.querySelectorAll('[data-lesson-media-alt]').forEach((figure) => {
+    nodes('[data-lesson-media-alt]').forEach((figure) => {
       add('Ilustracja', figure.dataset?.lessonMediaAlt || figure.getAttribute?.('data-lesson-media-alt'));
     });
-    root.querySelectorAll('img[alt]').forEach((image) => add('Ilustracja', image.getAttribute('alt')));
-    root.querySelectorAll('.lesson-google-slides').forEach((figure) => {
+    nodes('img[alt]').forEach((image) => add('Ilustracja', image.getAttribute('alt')));
+    nodes('.lesson-google-slides').forEach((figure) => {
       add(
         'Osadzona prezentacja Google Slides (tytuł, nie treść iframe)',
         figure.querySelector('figcaption')?.textContent || figure.querySelector('iframe')?.getAttribute('title')
       );
     });
-    root.querySelectorAll('.lesson-youtube iframe[title]').forEach((frame) => {
+    nodes('.lesson-youtube iframe[title]').forEach((frame) => {
       add('Osadzony film (tytuł)', frame.getAttribute('title'));
     });
-    root.querySelectorAll('.lesson-atonom').forEach((figure) => {
+    nodes('.lesson-atonom').forEach((figure) => {
       add('Interaktywny model', figure.dataset?.atonomFormula || figure.querySelector('figcaption')?.textContent);
     });
-    root.querySelectorAll('[data-lesson-ai-formula]').forEach((figure) => {
+    nodes('[data-lesson-ai-formula]').forEach((figure) => {
       add('Wzór lub równanie', figure.dataset?.lessonAiFormula || figure.getAttribute?.('data-lesson-ai-formula'));
     });
-    root.querySelectorAll('.lesson-flashcard').forEach((card, index) => {
+    nodes('.lesson-flashcard').forEach((card, index) => {
       const front = card.querySelector('.flashcard-front strong')?.textContent;
       const back = card.querySelector('.flashcard-back strong')?.textContent;
       if (front || back) add(`Fiszka ${index + 1}`, `${front || ''}${back ? ` → ${back}` : ''}`);
     });
-    return cleanAiContextText(rows.join('\n'), 5000, true);
+    return cleanAiContextText(rows.join('\n'), MAX_AI_CONTEXT_CHARS, true);
   }
 
-  function visibleLessonAiContext(root) {
+  function visibleLessonAiContext(root, includeTask = true) {
     if (!root || typeof root.cloneNode !== 'function') return '';
+    if (!includeTask && root.matches?.('.lesson-question, .lesson-student-answer, .task-card, .preview-task')) return '';
     const clone = root.cloneNode(true);
     if (typeof clone.querySelectorAll === 'function') {
+      // MathJax replaces the original TeX with SVG/CHTML. Recover the source
+      // before extracting text, otherwise equations disappear from AI context.
+      try {
+        const originals = Array.from(root.querySelectorAll('mjx-container'));
+        const mathJax = root.ownerDocument?.defaultView?.MathJax;
+        const mathItems = mathJax?.startup?.document?.getMathItemsWithin?.(root) || [];
+        clone.querySelectorAll('mjx-container').forEach((node, index) => {
+          const item = Array.from(mathItems).find(entry => entry.typesetRoot === originals[index]);
+          const tex = item?.math || node.querySelector('annotation[encoding="application/x-tex"]')?.textContent;
+          if (tex && clone.ownerDocument) node.replaceWith(clone.ownerDocument.createTextNode(` $${tex}$ `));
+        });
+      } catch (_) {
+        // Plain Markdown and slides without MathJax need no recovery.
+      }
       clone.querySelectorAll([
         '.lesson-ai-help',
+        '.lesson-answer-review',
+        '.lesson-answer-key',
+        '.lesson-student-answer',
+        ...(includeTask ? [] : ['.lesson-question']),
         '.lesson-preview-meta',
         '.lesson-managed-image-placeholder',
         '.lesson-flashcards',
@@ -251,8 +273,13 @@
         'style',
         '[aria-hidden="true"]'
       ].join(', ')).forEach((node) => node.remove());
+      if (clone.ownerDocument) {
+        clone.querySelectorAll('br').forEach(node => node.replaceWith(clone.ownerDocument.createTextNode('\n')));
+        clone.querySelectorAll('p, h1, h2, h3, h4, h5, h6, li, tr, td, th, div, section, summary, blockquote, pre')
+          .forEach(node => node.append(clone.ownerDocument.createTextNode('\n')));
+      }
     }
-    return cleanAiContextText(clone.textContent || '', 9000, true);
+    return cleanAiContextText(clone.textContent || '', MAX_AI_CONTEXT_CHARS, true);
   }
 
   function buildLessonAiContext(options = {}) {
@@ -268,11 +295,19 @@
     if (includeTask) {
       const task = taskAiContext(options.task, options.currentResponse);
       if (task) parts.push(task);
+      if (typeof options.root?.querySelectorAll === 'function') {
+        options.root.querySelectorAll('.lesson-student-answer').forEach(card => {
+          if (card.closest?.('.lesson-answer-review, .lesson-answer-key')) return;
+          const question = cleanAiContextText(card.dataset?.question, MAX_OPEN_QUESTION_CHARS, true);
+          const answer = cleanAiContextText(card.querySelector?.('[data-student-answer-input]')?.value, MAX_STUDENT_ANSWER_CHARS, true);
+          if (question) parts.push(`Pytanie otwarte:\n${question}${answer ? `\nAktualna odpowiedź ucznia:\n${answer}` : ''}`);
+        });
+      }
     }
     if (includeSlide) {
-      const media = lessonMediaAiContext(options.root);
+      const media = lessonMediaAiContext(options.root, options.includeAnswerKey === true, includeTask);
       if (media) parts.push(`Media i elementy interaktywne:\n${media}`);
-      const visible = visibleLessonAiContext(options.root);
+      const visible = visibleLessonAiContext(options.root, includeTask);
       if (visible) parts.push(`Widoczna treść slajdu:\n${visible}`);
     }
     return cleanAiContextText(parts.join('\n\n'), options.maxChars || MAX_AI_CONTEXT_CHARS, true);
@@ -447,6 +482,7 @@
     const content = [];
     let task = null;
     let taskLines = null;
+    let taskContentEnd = -1;
     let slideSettingsLines = null;
     let slideSettingsSeen = false;
     let transition = 'fade';
@@ -504,6 +540,7 @@
             `Slajd ${index + 1}: dozwolone jest tylko jedno zadanie.`
           );
         }
+        taskContentEnd = content.length;
         taskLines = [];
         continue;
       }
@@ -543,10 +580,26 @@
       ? stepMetadata.id : stableStepId(markdown);
     const include = ['ON', 'OFF', 'INHERIT'].includes(String(stepMetadata?.includeInLesson || '').toUpperCase())
       ? String(stepMetadata.includeInLesson).toUpperCase() : 'INHERIT';
+    let renderedMarkdown = markdown;
+    if (task) {
+      const explicit = /(?:^|\n)[ \t]*:::question[ \t]*\n([\s\S]*?)\n[ \t]*:::[ \t]*(?=\n|$)/.exec(markdown);
+      if (explicit) task.question = explicit[1].trim();
+      else if (taskContentEnd >= 0 && !content.slice(taskContentEnd).join('\n').trim()) {
+        // Earlier Studio versions saved a simple question as the final plain
+        // paragraph before the task. Mark that existing paragraph, without
+        // changing source Markdown or stable progress identifiers.
+        const preceding = content.slice(0, taskContentEnd).join('\n').trimEnd();
+        const boundary = preceding.lastIndexOf('\n\n'), paragraph = (boundary < 0 ? preceding : preceding.slice(boundary + 2)).trim();
+        if (paragraph && !/^(?:\s*:::|\s*```|\s*#{1,6}\s|\s*>|\s*[-*+]\s|\s*\d+[.)]\s)/m.test(paragraph)) {
+          task.question = paragraph;
+          renderedMarkdown = `${boundary < 0 ? '' : preceding.slice(0, boundary)}\n\n:::question\n${paragraph}\n:::`.trim();
+        }
+      }
+    }
     return {
       id: metadataId,
       markdown,
-      html: renderMarkdown(markdown),
+      html: renderMarkdown(renderedMarkdown),
       title: heading ? stripMarkdown(heading[1]) : `Krok ${index + 1}`,
       transition,
       layout,
@@ -1195,7 +1248,8 @@
       if (/\.txt$/i.test(prompt) && !point) {
         return '<p class="lesson-interactive-error">Prompt TXT wymaga numeru punktu.</p>';
       }
-      return `<section class="lesson-support-card lesson-ai-help" data-ai-prompt="${escapeHtml(prompt)}" data-ai-repository="${escapeHtml(repository)}" data-ai-point="${escapeHtml(point || '1')}" data-ai-author-context="${escapeHtml(JSON.stringify(authorContext))}" data-ai-include-slide="${includeSlide ? 'true' : 'false'}" data-ai-include-task="${includeTask ? 'true' : 'false'}"><span class="lesson-support-icon" aria-hidden="true">✦</span><span class="lesson-support-copy"><small>Pomoc do bieżącego slajdu</small><strong>${escapeHtml(title)}</strong><span>${escapeHtml(description)}</span></span><button class="lesson-support-action" type="button" data-lesson-ai-open>${escapeHtml(button)} <b aria-hidden="true">→</b></button></section>`;
+      const general = !includeSlide && !includeTask && !authorContext;
+      return `<section class="lesson-support-card lesson-ai-help" data-ai-prompt="${escapeHtml(prompt)}" data-ai-repository="${escapeHtml(repository)}" data-ai-point="${escapeHtml(point || '1')}" data-ai-author-context="${escapeHtml(JSON.stringify(authorContext))}" data-ai-include-slide="${includeSlide ? 'true' : 'false'}" data-ai-include-task="${includeTask ? 'true' : 'false'}"><span class="lesson-support-icon" aria-hidden="true">✦</span><span class="lesson-support-copy"><small>${general ? 'Rozmowa bez kontekstu slajdu' : 'Pomoc do bieżącego slajdu'}</small><strong>${escapeHtml(title)}</strong><span>${escapeHtml(description)}</span><small class="lesson-study-hint" data-lesson-ai-status role="status" aria-live="polite"${general ? '' : ' hidden'}>${general ? 'Autor nie dołącza treści slajdu, zadania ani dodatkowego kontekstu.' : ''}</small></span><button class="lesson-support-action" type="button" data-lesson-ai-open>${escapeHtml(button)} <b aria-hidden="true">→</b></button></section>`;
     }
     if (type === 'board') {
       const variant = values.variant === 'bitpaper' ? 'bitpaper' : 'whiteboard';

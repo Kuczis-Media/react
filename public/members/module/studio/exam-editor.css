@@ -1,0 +1,212 @@
+/* Exam authoring: simple chrome and readable, responsive answer cards. */
+#exam-workspace { min-width: 0; }
+#exam-workspace .workspace-toolbar { overflow: visible; }
+#exam-workspace .workspace-toolbar h1 { font-size: 22px; letter-spacing: -.025em; }
+#exam-workspace :is(.button, .mini-button) { box-shadow: none; }
+#exam-workspace .exam-builder-shell { grid-template-columns: 220px minmax(0, 1fr) 230px; }
+#exam-workspace :is(.exam-builder-navigation, .exam-summary-panel) { padding: 16px; }
+#exam-workspace .exam-editor-panel { padding: 24px; container-type: inline-size; }
+#exam-workspace .exam-editor-heading { margin-bottom: 14px; align-items: flex-start; }
+#exam-workspace .exam-editor-heading h2 { font-size: 21px; letter-spacing: -.02em; }
+#exam-workspace .exam-editor { display: grid; gap: 18px; max-width: 1140px; margin-inline: auto; }
+#exam-workspace .exam-form-section { padding: 18px; border-radius: 10px; box-shadow: none; background: var(--chem-surface); }
+#exam-workspace .exam-form-section > header { margin-bottom: 16px; }
+#exam-workspace .exam-form-section h3 { font-size: 16px; font-weight: 650; letter-spacing: -.015em; }
+#exam-workspace .exam-form-section > header p { font-size: 12px; line-height: 1.65; }
+#exam-workspace .exam-field { min-width: 0; gap: 7px; }
+#exam-workspace .exam-field > span { font-size: 12px; font-weight: 550; }
+#exam-workspace :is(.exam-field, .answer-field) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="color"]), select, textarea) { width: 100%; min-width: 0; max-width: 100%; border-radius: 7px; padding: 10px 11px; font-size: 13px; line-height: 1.6; box-sizing: border-box; }
+#exam-workspace :is(.exam-field, .answer-field) textarea { resize: vertical; }
+#exam-workspace :is(.exam-field small, .answer-help, .exam-count-copy) { color: var(--chem-muted); font-size: 12px; line-height: 1.6; }
+#exam-workspace .exam-field-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+#exam-workspace :is(input, textarea, select, button):focus-visible { outline: 2px solid var(--chem-primary); outline-offset: 3px; }
+#exam-workspace .exam-editor-panel > .exam-validation { margin: 0 auto 16px; max-width: 1140px; padding: 10px 12px; border-radius: 7px; font-size: 12px; line-height: 1.55; }
+#exam-workspace .exam-editor-panel > .exam-builder-status { margin-top: 16px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+#exam-workspace .exam-status-badge { border-radius: 6px; font-size: 11px; text-align: center; }
+#exam-workspace .exam-tab-list button { border-radius: 6px; font-size: 12px; min-height: 37px; font-weight: 550; }
+#exam-workspace .exam-nav-group > p { letter-spacing: .025em; font-weight: 600; }
+#exam-workspace .exam-inline-actions { gap: 8px; align-items: center; margin-bottom: 12px; }
+#exam-workspace .exam-quick-template-select { min-width: 0; max-width: 100%; padding: 10px; border-radius: 7px; font-size: 12px; }
+#exam-workspace [data-question-search] { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--chem-line); background: var(--chem-surface); color: var(--chem-text); font: inherit; font-size: 13px; border-radius: 7px; }
+#exam-workspace .exam-question-list { margin: 0; }
+#exam-workspace .exam-question-catalog { margin-top: 16px; border-top: 1px solid var(--chem-line); }
+#exam-workspace .exam-question-catalog > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding: 14px 0 2px; color: var(--chem-text); cursor: pointer; list-style: none; }
+#exam-workspace .exam-question-catalog > summary::-webkit-details-marker { display: none; }
+#exam-workspace .exam-question-catalog > summary strong { font-size: 13px; font-weight: 600; }
+#exam-workspace .exam-question-catalog > summary span { color: var(--chem-muted); font-size: 12px; }
+#exam-workspace .exam-question-catalog > summary::after { content: '⌄'; margin-left: auto; color: var(--chem-muted); }
+#exam-workspace .exam-question-catalog[open] > summary { margin-bottom: 12px; }
+#exam-workspace .exam-question-catalog[open] > summary::after { content: '⌃'; }
+#exam-workspace .exam-question-catalog > input { margin-bottom: 10px; }
+#exam-workspace .exam-current-question-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; }
+#exam-workspace .exam-current-question-heading h3 { scroll-margin-top: 16px; }
+#exam-workspace .exam-current-question-heading > p { grid-column: 1; margin: 0; }
+#exam-workspace .exam-question-navigation { grid-column: 2; grid-row: 1 / 3; display: flex; gap: 6px; }
+#exam-workspace .exam-question-navigation button { min-height: 36px; font-size: 12px; }
+#exam-workspace .exam-question-page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; max-height: 360px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+#exam-workspace .exam-question-card { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 0; border-radius: 7px; box-shadow: none; }
+#exam-workspace .exam-question-card.is-selected { border-color: var(--chem-primary); box-shadow: none; }
+#exam-workspace .exam-question-select { min-width: 0; padding: 11px 12px 8px; }
+#exam-workspace .exam-question-select strong { font-size: 12px; line-height: 1.5; font-weight: 550; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#exam-workspace .exam-question-select small { font-size: 11px; color: var(--chem-muted); }
+#exam-workspace .exam-question-actions { display: flex; flex-wrap: wrap; padding: 0 12px 10px; gap: 5px; }
+#exam-workspace .exam-question-actions .mini-button { font-size: 11px; padding: 5px 8px; min-height: 30px; }
+#exam-workspace .studio-list-pagination { margin-top: 12px; flex-wrap: wrap; }
+#exam-workspace .exam-question-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+#exam-workspace :is(.exam-question-canvas-area, .exam-question-inspector-area) { min-width: 0; }
+#exam-workspace .exam-question-canvas-area { display: grid; gap: 16px; }
+#exam-workspace .exam-canvas-top-bar { margin: 0; gap: 8px; }
+#exam-workspace .exam-canvas-top-bar .exam-field { min-width: 150px; flex-basis: 260px; }
+#exam-workspace .exam-question-inspector-area { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 18px; border-top: 1px solid var(--chem-line); }
+#exam-workspace .exam-question-inspector-area > :is(h4, .exam-field-row, details) { grid-column: 1 / -1; }
+#exam-workspace .exam-inspector-heading { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+#exam-workspace .exam-inspector-box { padding: 12px; margin: 0; border-radius: 7px; background: var(--chem-surface-soft); }
+#exam-workspace .exam-inspector-box strong { font-size: 12px; }
+#exam-workspace .exam-inspector-box .exam-field-row { grid-template-columns: minmax(0, 1fr); }
+#exam-workspace .exam-preset-pill { min-height: 32px; border-radius: 5px; font: inherit; font-size: 11px; padding: 5px 8px; }
+#exam-workspace .exam-preset-pill.is-active { color: var(--chem-primary); background: var(--chem-primary-soft); border-color: var(--chem-primary); }
+#exam-workspace .assessment-editor { padding: 0; border: 0; background: transparent; gap: 10px; }
+#exam-workspace .assessment-editor > strong { font-size: 13px; font-weight: 600; }
+#exam-workspace .assessment-editor > textarea { min-height: 130px; border-radius: 7px; font-size: 15px; line-height: 1.75; padding: 12px; }
+#exam-workspace .assessment-toolbar { gap: 5px; }
+#exam-workspace .assessment-toolbar button { min-width: 34px; min-height: 34px; border-radius: 5px; font-size: 12px; }
+#exam-workspace :is(.assessment-tools, .assessment-appearance, .assessment-preview-details, .exam-source-details, .exam-explanation-details, .exam-question-media-details, .exam-question-settings) { min-width: 0; border: 1px solid var(--chem-line); background: transparent; border-radius: 7px; padding: 11px 12px; }
+#exam-workspace :is(.assessment-tools, .assessment-appearance, .assessment-preview-details, .exam-source-details, .exam-explanation-details, .exam-question-media-details, .exam-question-settings) > summary { cursor: pointer; color: var(--chem-text); font-size: 12px; font-weight: 550; line-height: 1.6; }
+#exam-workspace :is(.assessment-tools, .assessment-appearance, .assessment-preview-details, .exam-source-details, .exam-explanation-details, .exam-question-media-details, .exam-question-settings)[open] > summary { margin-bottom: 12px; }
+#exam-workspace .assessment-formula-builder { margin: 0; border-radius: 7px; background: transparent; box-shadow: none; }
+#exam-workspace .assessment-formula-builder > summary { padding: 10px 12px; }
+#exam-workspace .assessment-formula-icon { width: 30px; height: 30px; border-radius: 5px; }
+#exam-workspace .assessment-formula-builder summary strong { font-size: 12px; }
+#exam-workspace .assessment-formula-builder summary small { font-size: 11px; }
+#exam-workspace .assessment-question-preview { margin: 0; box-shadow: none; }
+#exam-workspace .assessment-tools > details { margin-top: 10px; }
+#exam-workspace .assessment-format-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+#exam-workspace .exam-media-panel { margin: 0; padding: 12px; gap: 12px; border-radius: 7px; background: transparent; }
+#exam-workspace .exam-media-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+#exam-workspace .exam-media-heading > div { flex: 1 1 180px; }
+#exam-workspace .exam-media-heading strong { font-size: 12px; }
+#exam-workspace .exam-media-heading small { font-size: 11px; line-height: 1.6; }
+#exam-workspace .exam-media-heading select { grid-column: 1 / -1; width: 100%; max-width: 100%; min-width: 0; font-size: 12px; }
+#exam-workspace .exam-media-dropzone { min-height: 85px; padding: 12px; border-width: 1px; border-radius: 7px; transform: none; }
+#exam-workspace .exam-media-dropzone:hover, #exam-workspace .exam-media-dropzone.is-dragover { transform: none; }
+#exam-workspace .exam-media-drop-icon { display: none; }
+#exam-workspace .exam-media-dropzone small { font-size: 11px; }
+#exam-workspace .exam-media-item { border-radius: 7px; }
+#exam-workspace .exam-media-copy { grid-column: 2; }
+#exam-workspace .exam-media-item > img[hidden] { display: none; }
+#exam-workspace .exam-media-item[data-preview-error]::before { content: 'Brak podglądu'; color: var(--chem-muted); font-size: 10px; text-align: center; }
+#exam-workspace .exam-media-note { font-size: 11px; }
+#exam-workspace .answer-configurator { padding: 0; margin: 0; border: 0; background: transparent; }
+#exam-workspace .answer-configurator h4 { font-size: 14px; font-weight: 600; }
+#exam-workspace .answer-choice-grid { gap: 10px; }
+#exam-workspace .answer-choice-card { min-width: 0; padding: 10px; border-radius: 7px; gap: 8px; background: var(--chem-surface); box-shadow: none; }
+#exam-workspace .answer-choice-card.is-correct { border-color: var(--chem-primary); background: color-mix(in srgb, var(--chem-primary) 4%, var(--chem-surface)); box-shadow: none; }
+#exam-workspace .answer-choice-card.is-dragover { outline: 2px solid var(--chem-primary); outline-offset: 2px; background: var(--chem-primary-soft); }
+#exam-workspace .answer-choice-letter { width: 26px; height: 26px; border: 1px solid var(--chem-line); background: var(--chem-surface-soft); color: var(--chem-text); font-weight: 600; border-radius: 5px; }
+#exam-workspace .answer-choice-toggle { width: auto; height: 30px; gap: 7px; border: 0; border-radius: 4px; background: transparent; transition: none; }
+#exam-workspace .answer-choice-toggle:hover { transform: none; border-color: var(--chem-primary); }
+#exam-workspace .answer-choice-card.is-correct .answer-choice-toggle { background: transparent; border: 0; box-shadow: none; }
+#exam-workspace .answer-choice-toggle:focus-within { outline: 2px solid var(--chem-primary); outline-offset: 3px; }
+#exam-workspace .answer-choice-toggle input { position: static; opacity: 1; width: 18px; height: 18px; margin: 0; accent-color: var(--chem-primary); }
+#exam-workspace .answer-choice-check-icon { display: none; }
+#exam-workspace .answer-choice-correct-label { color: var(--chem-muted); font-size: 12px; font-weight: 500; }
+#exam-workspace .answer-choice-card.is-correct .answer-choice-correct-label { color: var(--chem-primary); font-weight: 600; }
+#exam-workspace .answer-choice-formula { min-width: 32px; }
+#exam-workspace .answer-choice-card .answer-field { margin: 0; gap: 6px; }
+#exam-workspace .answer-choice-card .answer-field > span { font-size: 11px; color: var(--chem-muted); }
+#exam-workspace .answer-choice-card .answer-field textarea { min-height: 66px; max-height: 300px; field-sizing: content; background: var(--chem-surface); font-size: 14px; }
+#exam-workspace .answer-choice-actions { margin-top: auto; gap: 5px; }
+#exam-workspace .answer-choice-actions .mini-button { min-height: 32px; font-size: 11px; padding: 5px 8px; }
+#exam-workspace .answer-attached { font-size: 11px; line-height: 1.6; color: var(--chem-muted); }
+#exam-workspace .exam-open-answer-note { padding: 12px; background: var(--chem-surface-soft); border-left: 2px solid var(--chem-primary); color: var(--chem-muted); font-size: 12px; line-height: 1.7; margin: 0; }
+#exam-workspace .exam-schedule-card { display: grid; gap: 16px; padding: 16px; border: 1px solid var(--chem-line); border-radius: 8px; }
+#exam-workspace .exam-schedule-date { min-width: 0; }
+#exam-workspace .exam-schedule-date select { max-width: 100%; min-width: 0; padding: 9px; font: inherit; color: var(--chem-text); border: 1px solid var(--chem-line); border-radius: 6px; background: var(--chem-surface); }
+#exam-workspace .exam-schedule-quick { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+#exam-workspace .exam-schedule-quick small { flex-basis: 100%; color: var(--chem-muted); font-size: 12px; }
+#exam-workspace :is(.exam-schedule-summary, .exam-schedule-note) { margin: 0; color: var(--chem-muted); font-size: 12px; line-height: 1.65; }
+#exam-workspace .exam-schedule-summary { padding: 12px; border-radius: 6px; background: var(--chem-surface-soft); }
+#exam-workspace :is(.exam-schedule-error, .exam-schedule-summary.is-error) { color: var(--chem-danger, #bd3344); font-size: 12px; line-height: 1.6; }
+#exam-workspace .exam-step-actions { margin-top: 20px; font-size: 12px; }
+#exam-workspace .exam-question-media-details > .exam-media-panel { margin-top: 8px; border: 0; padding: 0; }
+#exam-workspace .exam-question-settings > :not(summary) { margin-top: 14px; }
+@container (min-width: 880px) {
+  #exam-workspace .exam-question-layout { grid-template-columns: minmax(0, 1fr) 220px; }
+  #exam-workspace .exam-question-inspector-area { display: block; padding: 0 0 0 16px; border: 0; border-left: 1px solid var(--chem-line); }
+  #exam-workspace .exam-question-inspector-area > * { margin-bottom: 16px; }
+}
+@media (max-width: 1540px) {
+  #exam-workspace .exam-builder-shell { grid-template-columns: 220px minmax(0, 1fr); }
+  #exam-workspace .exam-summary-panel { display: none; }
+}
+@media (max-width: 1000px) {
+  #exam-workspace .exam-builder-shell { display: block; height: auto; min-height: 0; overflow: visible; }
+  #exam-workspace .exam-builder-navigation { border: 0; border-bottom: 1px solid var(--chem-line); }
+  #exam-workspace .exam-tab-list { display: none; }
+  #exam-workspace .exam-mobile-section { display: grid; }
+  #exam-workspace .exam-editor-panel { padding: 18px; overflow: visible; }
+  #exam-workspace .exam-current-question-heading h3 { scroll-margin-top: calc(var(--studio-header-height, 76px) + var(--workspace-toolbar-height, 90px) + 16px); }
+  #exam-workspace .exam-builder-navigation > details { margin-bottom: 12px; }
+}
+@media (max-width: 600px) {
+  #exam-workspace .workspace-toolbar h1 { font-size: 19px; }
+  #exam-workspace .workspace-toolbar .toolbar-actions { flex-wrap: wrap; }
+  #exam-workspace .workspace-toolbar .toolbar-actions .button { min-height: 38px; font-size: 11px; padding: 8px 10px; }
+  #exam-workspace .exam-editor-panel { padding: 12px; }
+  #exam-workspace .exam-editor-heading { gap: 10px; }
+  #exam-workspace .exam-form-section { padding: 13px; }
+  #exam-workspace .exam-question-page { grid-template-columns: minmax(0, 1fr); max-height: 260px; }
+  #exam-workspace :is(.exam-field-row, .exam-question-inspector-area, .assessment-format-controls, .answer-choice-grid) { grid-template-columns: minmax(0, 1fr); }
+  #exam-workspace .exam-media-heading { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  #exam-workspace .exam-media-heading > div { flex-basis: auto; }
+  #exam-workspace :is(.exam-field, .answer-field) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea), #exam-workspace .assessment-editor > textarea, #exam-workspace [data-question-search] { font-size: 16px; }
+  #exam-workspace .exam-step-actions { gap: 8px; flex-wrap: wrap; }
+  #exam-workspace .exam-current-question-heading { grid-template-columns: minmax(0, 1fr); }
+  #exam-workspace .exam-question-navigation { grid-column: 1; grid-row: auto; }
+  #exam-workspace .exam-question-navigation button { flex: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #exam-workspace *, #exam-workspace *::before { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
+}
+
+#exam-workspace .exam-status-badge[data-status="modified"] { background: var(--chem-surface); font-weight: 600; }
+#exam-workspace .exam-status-badge[data-status="modified"]::before {
+  content: ""; display: inline-block; vertical-align: middle; width: 7px; height: 7px; margin-right: 7px;
+  border-radius: 50%; background: #d78a29;
+}
+#exam-workspace .exam-editor-panel > .exam-validation.is-valid {
+  margin-bottom: 12px; padding: 0; background: transparent; color: var(--chem-muted); font-weight: 500;
+}
+#exam-workspace .exam-add-question > header { margin-bottom: 10px; }
+#exam-workspace .exam-add-question .exam-inline-actions { margin: 0; }
+#exam-workspace .exam-add-question .exam-quick-template-select { background-color: var(--chem-surface); }
+#exam-workspace .exam-add-question .exam-question-catalog { margin-top: 12px; }
+#exam-workspace .exam-add-question .exam-question-catalog summary { padding-top: 10px; }
+#exam-workspace .exam-nav-group > p { letter-spacing: .03em; font-weight: 650; }
+#exam-workspace .repository-library > summary strong { font-size: 12px; }
+#exam-workspace .repository-library > summary small { font-size: 11px; }
+#exam-workspace .repository-library:not([open]) > summary { min-height: 44px; }
+@media (max-width: 1000px) {
+  #exam-workspace .exam-builder-navigation { padding: 12px; }
+  #exam-workspace .exam-builder-navigation > details { margin-bottom: 10px; }
+  #exam-workspace .exam-mobile-section { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
+  #exam-workspace .exam-mobile-section select {
+    min-width: 0; font-size: 16px; min-height: 42px; padding: 8px;
+    background: var(--chem-surface); color: var(--chem-text); border: 1px solid var(--chem-line); border-radius: 8px;
+  }
+  #exam-workspace .exam-editor-heading { align-items: center; margin-bottom: 12px; }
+  #exam-workspace:not(.is-reviewing) #exam-editor-eyebrow { display: none; }
+  #exam-workspace .exam-editor-panel > .exam-validation.is-valid { display: none; }
+  #exam-workspace .exam-add-question .exam-inline-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #exam-workspace .exam-add-question .exam-inline-actions > * {
+    font-size: 12px; min-height: 42px; white-space: normal; padding: 8px 5px; line-height: 1.3;
+  }
+  #exam-workspace .exam-add-question .exam-quick-template-select { grid-row: 3; grid-column: 1 / -1; width: 100%; }
+  #exam-workspace .exam-add-question .exam-question-catalog summary { min-height: 42px; }
+}
+
+@media (min-width: 601px) and (max-width: 960px) {
+  #exam-workspace .workspace-toolbar { flex-direction: column; align-items: flex-start; gap: 10px; height: auto; }
+  #exam-workspace .workspace-toolbar .toolbar-actions { flex-wrap: wrap; justify-content: flex-start; }
+  #exam-workspace .workspace-toolbar .eyebrow { display: none; }
+}

@@ -5097,3 +5097,115 @@ html[data-theme="dark"] .bento-btn-primary {
 body.command-palette-open {
   overflow: hidden;
 }
+
+/* Panel kursanta — nagłówek i materiały */
+#dashboard-content .topbar { min-height: 66px; padding-block: 10px; background: var(--surface); border-bottom: 1px solid var(--line); }
+#dashboard-content .search-box { background: var(--surface-soft); border-radius: 10px; }
+@media (min-width: 861px) {
+  #dashboard-content .search-box { flex: 1 1 320px; min-width: 130px; max-width: 510px; }
+  #dashboard-content .top-account { max-width: 190px; }
+}
+#dashboard-content .search-box input::placeholder { color: var(--muted); opacity: 1; }
+#dashboard-content .page-wrap { padding-top: 20px; min-width: 0; }
+#dashboard-content .welcome {
+  min-height: auto; padding: 22px 26px; border: 0; border-radius: 16px;
+  background: linear-gradient(110deg, #162e45, #144950); box-shadow: none; animation: none;
+}
+#dashboard-content .welcome-copy { width: min(840px, 80%); }
+#dashboard-content .eyebrow { letter-spacing: .12em; }
+#dashboard-content .welcome h1 { margin: 6px 0 8px; font-size: clamp(1.45rem, 2.2vw, 2.05rem); line-height: 1.17; letter-spacing: -.032em; overflow-wrap: anywhere; }
+#dashboard-content .welcome p { max-width: 80ch; font-size: .87rem; line-height: 1.55; margin: 0; }
+#dashboard-content .welcome-meta { margin-top: 13px; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+#dashboard-content .welcome-visual { right: 12px; width: 18%; }
+#dashboard-content .welcome-visual svg { max-width: 100%; }
+#dashboard-content .orb { display: none; }
+#dashboard-content .dashboard-message { margin: 12px 0; padding: 11px 16px; }
+#dashboard-content #dashboard-bento, #dashboard-content #study-dashboard { margin: 12px 0; }
+#dashboard-bento .bento-card-resume {
+  grid-column: 1 / -1; display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(140px, 22%) auto;
+  grid-template-areas: "badge meta button" "title track button"; gap: 4px 24px; padding: 16px 20px;
+  box-shadow: none; border-radius: 14px; transform: none;
+}
+#dashboard-bento .bento-badge { grid-area: badge; justify-self: start; font-size: .67rem; padding: 0; background: none; letter-spacing: .08em; }
+#dashboard-bento .bento-card-title { grid-area: title; font-size: 1.06rem; overflow-wrap: anywhere; }
+#dashboard-bento .bento-card-meta { grid-area: meta; font-size: .78rem; }
+#dashboard-bento .bento-progress-track { grid-area: track; margin: 0; height: 6px; border: 0; }
+#dashboard-bento .bento-btn { grid-area: button; margin: 0; min-height: 42px; border-radius: 9px; }
+#dashboard-content #study-dashboard { padding: 14px 20px; border-radius: 14px; box-shadow: none; }
+#dashboard-content #study-dashboard h2 { font-size: 1.08rem; }
+#dashboard-content #study-dashboard [role=status] { font-size: .82rem; margin-block: 4px 0; }
+#dashboard-content.is-filtering-materials :is(#dashboard-bento, #study-dashboard, #start) { display: none; }
+#dashboard-content.is-filtering-materials .course-tools { margin-top: 0; }
+#dashboard-content .course-tools { margin: 24px 0 20px; min-width: 0; scroll-margin-top: 80px; }
+.course-tools-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.course-tools-head h2 { font-size: 1.32rem; margin: 0; color: var(--ink); letter-spacing: -.035em; }
+#material-count { font-size: .84rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.course-tools button {
+  display: inline-flex; gap: 6px; justify-content: center; align-items: center; min-height: 38px; padding: 7px 12px;
+  border: 1px solid var(--line); font: inherit; font-size: .83rem; font-weight: 550; color: var(--ink);
+  background: var(--surface); border-radius: 9px; cursor: pointer; white-space: nowrap;
+}
+.course-tools button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+#material-types { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 10px; }
+.course-tools button:hover { border-color: var(--primary); }
+.course-tools button[aria-pressed=true] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary); }
+#material-types button[aria-pressed=true] { background: var(--primary); color: var(--surface); }
+#material-view { margin-left: auto; }
+#material-clear { background: transparent; padding-inline: 5px; border-color: transparent; color: var(--primary); text-decoration: underline; }
+#dashboard-content [hidden] { display: none !important; }
+#dashboard-content .sections { margin-top: 0; gap: 32px; }
+#markdown-sections .section-heading { margin-bottom: 12px; }
+#markdown-sections .section-heading h2 { font-size: clamp(1.08rem, 2vw, 1.32rem); letter-spacing: -.025em; color: var(--ink); }
+#markdown-sections .section-heading p, #markdown-sections .accordion-copy > span { font-size: .85rem; line-height: 1.55; }
+#markdown-sections .resource-accordion { border-radius: 12px; box-shadow: none; }
+#markdown-sections .resource-accordion > summary { padding-block: 15px; }
+#markdown-sections .accordion-meta { color: var(--muted); letter-spacing: .01em; text-transform: none; font-size: .8rem; }
+#markdown-sections .resource-card { border-radius: 13px; box-shadow: none; animation: none; transform: none; min-width: 0; overflow-wrap: anywhere; }
+#markdown-sections .resource-card h3 { color: var(--ink); }
+#markdown-sections .resource-card p { font-size: .84rem; line-height: 1.5; }
+#markdown-sections .resource-card .card-open { font-size: .81rem; }
+#markdown-sections .resource-card:hover { border-color: var(--primary); }
+#markdown-sections.is-compact .card-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+#markdown-sections.is-compact .resource-card {
+  display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center;
+  grid-template-areas: "icon title action" "icon description action" "icon progress action";
+  gap: 0 14px; min-height: 0; padding: 14px 16px; border-radius: 10px;
+}
+#markdown-sections.is-compact .card-icon { grid-area: icon; width: 38px; height: 38px; margin: 0; align-self: center; }
+#markdown-sections.is-compact .resource-card h3 { grid-area: title; margin: 0; }
+#markdown-sections.is-compact .resource-card p { grid-area: description; margin: 3px 0 0; }
+#markdown-sections.is-compact .card-progress-host { grid-area: progress; }
+#markdown-sections.is-compact .card-open { grid-area: action; margin: 0; align-self: center; }
+#markdown-sections.is-compact .external-mark { display: none; }
+@media (max-width: 900px) {
+  #dashboard-content .welcome-copy { width: 100%; }
+  #dashboard-content .welcome-visual { display: none; }
+  #dashboard-bento .bento-card-resume { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "badge button" "title button" "meta button" "track button"; gap: 5px 16px; }
+  #material-types { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding-bottom: 5px; }
+}
+@media (max-width: 600px) {
+  #dashboard-content .page-wrap { padding-top: 12px; }
+  #dashboard-content .search-box input { font-size: 16px; }
+  #dashboard-content .search-box input::placeholder { font-size: .82rem; }
+  #dashboard-content .welcome { padding: 16px 18px; border-radius: 14px; }
+  #dashboard-content .welcome p { font-size: .8rem; }
+  #dashboard-content .welcome-meta { margin-top: 9px; }
+  #dashboard-content .dashboard-message { padding: 9px 12px; font-size: .8rem; }
+  #dashboard-bento .bento-card-resume { padding: 14px 16px; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "badge badge" "title title" "meta button" "track button"; gap: 4px 10px; }
+  #dashboard-bento .bento-card-meta { overflow-wrap: anywhere; }
+  #dashboard-bento .bento-btn { padding: 9px 11px; font-size: .8rem; }
+  #dashboard-content #study-dashboard { padding: 12px 14px; }
+  #dashboard-content .course-tools { margin: 18px 0 12px; }
+  #material-types button, #material-view { min-height: 42px; }
+  #material-clear { order: 4; }
+  #markdown-sections.is-compact .resource-card {
+    grid-template-columns: 32px minmax(0, 1fr); gap: 0 9px;
+    grid-template-areas: "icon title" "icon description" "icon progress" "icon action"; padding: 12px;
+  }
+  #markdown-sections.is-compact .card-icon { width: 32px; height: 32px; align-self: start; }
+  #markdown-sections.is-compact .card-open { margin-top: 6px; }
+}
+
+#course-shortcuts { min-height: 42px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: .82rem; padding: 8px 14px; cursor: pointer; border-radius: 10px; }
+#course-shortcuts:hover { border-color: var(--primary); }
+@media (max-width: 760px) { #course-shortcuts { display: none; } }

@@ -331,10 +331,12 @@ test('administrator UI covers users, Forms, dashboard and private content status
   const html = fs.readFileSync(path.join(root, 'public/members/module/studio/admin/index.html'), 'utf8');
   const script = fs.readFileSync(path.join(root, 'public', 'members', 'dashboard.js'), 'utf8');
 
-  for (const tab of ['users', 'forms', 'dashboard', 'content', 'ai', 'landing']) {
+  for (const tab of ['users', 'forms', 'dashboard', 'content', 'ai']) {
     assert.match(html, new RegExp(`data-admin-tab=["']${tab}["']`));
     assert.match(html, new RegExp(`data-admin-panel=["']${tab}["']`));
   }
+  assert.doesNotMatch(html, /data-admin-(?:tab|panel)=["']landing["']/);
+  assert.doesNotMatch(html, /id=["']landing-delivery-form["']/);
   assert.match(html, /Contents:\s*Read and write/);
   assert.match(html, /id="admin-content-env-template"/);
   assert.match(script, /GITHUB_CONTENT_TOKEN=/);

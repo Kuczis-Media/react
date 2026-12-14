@@ -466,6 +466,48 @@ test('AI grader sends source, ALT and hidden criteria as text without image URLs
   assert.equal(result.grades.alt.ratio, 1);
 });
 
+test('quiz submission sends the stored image ALT, explanation, key and current open answer while grading choices and accepted text without AI', async t => {
+  const repository = require('../netlify/content-repository');
+  const definition = quizModel.createQuiz({ quizId: 'pelny-kontekst', metadata: { title: 'Pełny kontekst', status: 'published' },
+    settings: { showFeedback: false }, questions: [
+      { questionId: 'open', type: 'open', points: 2, gradingMode: 'ai', prompt: 'Odczytaj wynik doświadczenia.',
+        image: { ref: 'photos/secret-image.png', repositoryId: 'chemia', alt: 'Na wykresie wartość końcowa wynosi 7 mmol.' },
+        answerKey: 'TAJNY KLUCZ: 7 mmol', aiInstruction: 'Akceptuj równoważne jednostki.', explanation: 'TAJNE OMÓWIENIE: odczytujemy koniec krzywej.' },
+      { questionId: 'choice', type: 'single', options: [{ optionId: 'yes', text: 'Woda', correct: true }, { optionId: 'no', text: 'Tlen' }] },
+      { questionId: 'text', type: 'text', acceptedAnswers: ['H2O', 'woda'] }
+    ] });
+  const user = { id: 'author-quiz-context', app_metadata: { roles: ['admin'] } };
+  t.mock.method(global, 'fetch', async () => new Response(JSON.stringify(user)));
+  t.mock.method(repository, 'readAsset', async () => ({ content: JSON.stringify(definition), repositoryId: 'chemia' }));
+  let calls = 0;
+  openAnswerGrader.setSendRequest(async input => {
+    calls++;
+    const tasks = JSON.parse(input.messages[0].content).questions;
+    assert.equal(tasks.length, 1); const task = tasks[0];
+    assert.equal(task.question, definition.questions[0].prompt);
+    assert.equal(task.answer, '7 mmol — moja odpowiedź');
+    assert.equal(task.answerKey, definition.questions[0].answerKey);
+    assert.equal(task.aiInstruction, definition.questions[0].aiInstruction);
+    assert.equal(task.explanation, definition.questions[0].explanation);
+    assert.deepEqual(task.imageDescriptions, ['Na wykresie wartość końcowa wynosi 7 mmol.']);
+    assert.equal(input.attachments, undefined);
+    assert.doesNotMatch(JSON.stringify(input), /secret-image\.png/);
+    return { text: '{"grades":[{"questionId":"open","ratio":1}]}' };
+  });
+  const body = { action: 'submit', repositoryId: 'chemia', quizId: definition.quizId, preview: true,
+    answers: { open: '7 mmol — moja odpowiedź', choice: ['yes'], text: 'woda' } };
+  const send = payload => quizFunction.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer fixture', 'content-type': 'application/json', origin: 'https://course.example', host: 'course.example' }, body: JSON.stringify(payload) },
+    { clientContext: { user, identity: { url: 'https://course.example/.netlify/identity' } } });
+  const response = await send(body);
+  assert.equal(response.statusCode, 200, response.body);
+  const result = JSON.parse(response.body).result;
+  assert.equal(result.gradingStatus, 'graded'); assert.equal(result.percent, 100);
+  assert.doesNotMatch(response.body, /TAJNY|TAJNE/);
+  assert.equal(calls, 1);
+  const forged = await send({ ...body, answerKey: 'Klucz podmieniony w przeglądarce' });
+  assert.equal(forged.statusCode, 400); assert.equal(calls, 1);
+});
+
 test('missing context leaves an answer pending, records the reason and never invents a zero score', async () => {
   const question = { questionId: 'q', gradingMode: 'ai', points: 2, prompt: 'Odczytaj wynik', answerKey: 'Zgodnie z wykresem' };
   openAnswerGrader.setSendRequest(async () => ({ text: JSON.stringify({ grades: [{ questionId: 'q', status: 'needs_review', reason: 'ALT nie podaje wartości na osi.' }] }) }));
@@ -486,7 +528,7 @@ test('missing key and oversized context skip the provider; remaining questions h
     return { text: JSON.stringify({ grades: batch.map(({ questionId }) => ({ questionId, ratio: 1 })) }) };
   });
   const base = { gradingMode: 'ai', points: 1, prompt: 'Pytanie', answerKey: 'Klucz' };
-  const invalid = [{ ...base, questionId: 'missing', answerKey: '' }, { ...base, questionId: 'large', prompt: 'x'.repeat(8000), sourceText: 'x'.repeat(8000), answerKey: 'x'.repeat(10000), images: Array.from({length:12},()=>({alt:'x'.repeat(1000)})) }];
+  const invalid = [{ ...base, questionId: 'missing', answerKey: '' }, { ...base, questionId: 'large', prompt: 'x'.repeat(8000), sourceText: 'x'.repeat(80001), answerKey: 'x'.repeat(10000), images: Array.from({length:12},()=>({alt:'x'.repeat(1000)})) }];
   const invalidResult = await openAnswerGrader.evaluateAiQuestions(invalid, {missing:'Tak',large:'Tak'});
   assert.equal(calls, 0);
   assert.deepEqual(invalidResult.issues.map(v=>v.code), ['AI_GRADING_MISSING_KEY', 'AI_GRADING_CONTEXT_TOO_LONG']);
@@ -511,4 +553,32 @@ test('exam source survives Studio serialization, backend snapshot and student vi
   });
   const result=await openAnswerGrader.evaluateAiQuestions(definition.questions,{q:'4 mmol'},{userId:'admin'});
   assert.equal(result.grades.q.ratio,1);
+});
+
+test('AI receives the complete supported exam answer, source, key, explanation and every ALT without cutting the last argument', async () => {
+  const tail = '\n\nKOŃCOWY ARGUMENT: zażółć gęślą jaźń 🧪';
+  const prefix = '\tWstęp\r\n';
+  const answer = prefix + 'a'.repeat(8000 - prefix.length - tail.length) + tail;
+  const question = { questionId: 'complete', type: 'open_answer', gradingMode: 'ai', points: 2,
+    prompt: 'P'.repeat(19000) + ' KONIEC PYTANIA', sourceText: 'Ź'.repeat(19000) + ' KONIEC ŹRÓDŁA',
+    answerKey: 'K'.repeat(9000) + ' KONIEC KLUCZA', aiInstruction: 'I'.repeat(1900) + ' KONIEC KRYTERIÓW',
+    explanation: 'E'.repeat(9000) + ' KONIEC OMÓWIENIA', images: [{ alt: 'ALT: istotna obserwacja' }] };
+  let calls = 0;
+  openAnswerGrader.setSendRequest(async input => {
+    calls++;
+    assert.ok(input.messages[0].content.length > 30000 && input.messages[0].content.length <= 80000);
+    const task = JSON.parse(input.messages[0].content).questions[0];
+    for (const [field, expected] of [['question', question.prompt], ['sourceText', question.sourceText], ['answerKey', question.answerKey],
+      ['aiInstruction', question.aiInstruction], ['explanation', question.explanation], ['answer', answer]]) assert.equal(task[field], expected);
+    assert.deepEqual(task.imageDescriptions, ['ALT: istotna obserwacja']);
+    assert.equal(input.attachments, undefined);
+    return { text: '{"grades":[{"questionId":"complete","ratio":1}]}' };
+  });
+  const result = await openAnswerGrader.evaluateAiQuestions([question], { complete: answer }, { userId: 'admin' });
+  assert.equal(calls, 1); assert.equal(result.grades.complete.ratio, 1);
+  const tooLong = answer + ' X';
+  const deferred = await openAnswerGrader.evaluateAiQuestions([question], { complete: tooLong }, { userId: 'admin' });
+  assert.equal(calls, 1, 'an oversized legacy answer is never graded from a shortened prefix');
+  assert.equal(deferred.issues[0].code, 'AI_GRADING_ANSWER_TOO_LONG');
+  assert.equal(openAnswerGrader.gradeOpenQuestion(question, tooLong, { aiGrades: deferred.grades }).reviewStatus, 'pending');
 });

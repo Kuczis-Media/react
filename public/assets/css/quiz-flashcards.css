@@ -288,3 +288,58 @@ html[data-theme="dark"] .quiz-workspace .quiz-player-option {
 .quiz-flashcard-ai-message .quiz-flashcard-text { margin-top: 8px; }
 .quiz-flashcard-ai-conversation { max-height: 520px; overflow-y: auto; overscroll-behavior: contain; }
 .quiz-flashcard-image > button { margin-top: 8px; font-size: .85rem; }
+
+.quiz-flashcard-ai .study-help-actions, .quiz-flashcard-ai .study-help-suggestions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.quiz-flashcard-ai .study-help-suggestions { margin-top: 12px; }
+.quiz-flashcard-ai .study-help-suggestions button, .quiz-flashcard-ai .study-help-actions button:not(:first-child) {
+  min-height: 36px; border-radius: 8px; font-family: inherit; font-size: 13px; font-weight: 550; line-height: 1.35;
+  padding: 8px 11px; color: inherit; background: transparent; border: 1px solid var(--chem-line, #d5deea); cursor: pointer; box-shadow: none;
+}
+.quiz-flashcard-ai .study-help-actions button { min-height: 42px; }
+.quiz-flashcard-ai .study-help-actions button:first-child { padding: 10px 15px; border-radius: 8px; background: #106b60; border: 1px solid #106b60; font: inherit; font-weight: 600; color: white; cursor: pointer; }
+.quiz-flashcard-ai .study-help-actions button:disabled { cursor: wait; opacity: .6; }
+.quiz-flashcard-ai .study-help-suggestions button:hover { border-color: var(--chem-primary, #148575); }
+.quiz-flashcard-ai [hidden], .quiz-flashcard-ai-status:empty { display: none !important; }
+.quiz-flashcard-ai-conversation { position: relative; }
+.quiz-flashcard-ai-message .quiz-flashcard-text { white-space: pre-line; }
+.quiz-flashcard-ai > summary { color: var(--chem-primary, #0b7667); }
+.quiz-flashcard-ai > .quiz-editor-hint { font-size: 13px; margin: 4px 0 12px; }
+@media (max-width: 600px) {
+  .quiz-flashcard-ai .study-help-suggestions button { min-height: 40px; }
+}
+
+.quiz-deck-study .study-card-finder {
+  margin: 12px 0 16px; border: 1px solid var(--chem-line, #d5deea);
+  background: var(--chem-surface, #fff); border-radius: 12px; text-align: left;
+  min-width: 0; color: var(--chem-text, inherit); font: inherit; overflow-wrap: anywhere;
+}
+.study-card-finder[hidden], .study-card-finder [hidden] { display: none !important; }
+.study-card-finder summary { padding: 12px 16px; cursor: pointer; font-size: .9rem; font-weight: 600; }
+.study-card-finder summary::marker { color: var(--chem-primary, #13786d); }
+.study-card-finder summary:focus-visible { outline: 2px solid var(--chem-primary, #13786d); outline-offset: -3px; border-radius: 8px; }
+.study-card-finder > input[type=search] {
+  box-sizing: border-box; width: calc(100% - 24px); margin-inline: 12px; padding: 10px 12px;
+  color: inherit; background: inherit; border: 1px solid var(--chem-line, #d5deea); font: inherit; font-size: 16px; border-radius: 8px;
+}
+.study-card-finder > small { display: block; padding: 10px 16px; color: var(--chem-muted, inherit); }
+.study-card-results { overflow-y: auto; max-height: min(440px, 48dvh); scrollbar-width: thin; }
+.study-card-results > details { border-top: 1px solid var(--chem-line, #d5deea); }
+.study-card-results > details[open] { background: color-mix(in srgb, var(--chem-primary, #13786d) 5%, transparent); }
+.study-card-results .flashcards-detail-body { padding: 2px 16px 16px; }
+.study-card-results .flashcards-detail-body h4 { margin: 10px 0 4px; font-size: .8rem; }
+.study-card-results .quiz-flashcard-face { min-height: unset; font-size: 1rem; text-align: left; }
+.study-card-paging { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin: 12px; }
+.study-card-finder > button { margin: 8px 12px 12px; }
+
+.quiz-deck-study .study-card-finder > button,
+.quiz-deck-study .study-card-paging button {
+  background: var(--chem-surface, white); color: var(--chem-primary, #106b60); box-shadow: none;
+  border: 1px solid var(--chem-line, #d5deea); border-radius: 8px; min-height: 40px; padding: 8px 10px;
+}
+.quiz-deck-study .study-card-finder > button { width: calc(100% - 24px); margin: 0 12px 12px; }
+.quiz-deck-study .study-card-paging button { margin: 0; flex: 1; width: auto; }
+.quiz-deck-study .study-card-finder :is(.study-card-paging button, button.mini-button):hover:not(:disabled) {
+  border-color: var(--chem-primary, #106b60); background: var(--chem-primary-soft, #def2eb); color: var(--chem-text, #13322b); box-shadow: none;
+}
+html[data-theme="dark"] .quiz-deck-study :is(.quiz-flashcard, .study-card-actions) > .quiz-player-button:not(.is-secondary) { color: #0c2622; }
+html[data-theme="dark"] .quiz-deck-study :is(.quiz-flashcard, .study-card-actions) > .quiz-player-button:not(.is-secondary):hover { color: white; }

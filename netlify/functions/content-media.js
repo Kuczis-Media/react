@@ -25,20 +25,23 @@ exports.handler = async function contentMediaHandler(event = {}, context = {}) {
   if (!auth.ok) return responseForFailure(auth);
 
   const query = event.queryStringParameters || {};
-  const allowed = new Set(['scope', 'materialKind', 'materialId', 'ref', 'repo', 'variant']);
+  const allowed = new Set(['scope', 'materialKind', 'materialId', 'ref', 'repo', 'variant', 'revision']);
   if (Object.keys(query).some((key) => !allowed.has(key))) return json({ error: 'UNEXPECTED_QUERY' }, 400);
   if (query.variant != null && query.variant !== 'thumbnail') return json({ error: 'INVALID_MEDIA_REFERENCE' }, 400);
+  if (query.revision != null && (query.variant || typeof query.revision !== 'string' || !/^[a-f0-9]{40,64}$/i.test(query.revision))) {
+    return json({ error: 'INVALID_CONTENT_SHA' }, 400);
+  }
   try {
     const media = await contentRepository.readMedia(
       typeof query.scope === 'string' ? query.scope : 'local',
       typeof query.materialKind === 'string' ? query.materialKind : '',
       typeof query.materialId === 'string' ? query.materialId : '',
       typeof query.ref === 'string' ? query.ref : '',
-      { repositoryId: typeof query.repo === 'string' ? query.repo : '', variant: query.variant || '' }
+      { repositoryId: typeof query.repo === 'string' ? query.repo : '', variant: query.variant || '', revision: query.revision || '' }
     );
 
     // --- SHA-based ETag for conditional requests (304 Not Modified) ---
-    const etag = media.sha ? `"${media.sha}"` : '';
+    const etag = media.sha && !media.thumbnailFallback ? `"${media.sha}"` : '';
     if (etag) {
       const clientEtag = String(
         (event.headers && (event.headers['if-none-match'] || event.headers['If-None-Match'])) || ''
@@ -58,7 +61,7 @@ exports.handler = async function contentMediaHandler(event = {}, context = {}) {
     }
 
     // The URL is authenticated and does not contain a revision.
-    const cacheControl = 'private, max-age=3600, must-revalidate';
+    const cacheControl = media.thumbnailFallback ? 'private, no-store' : 'private, max-age=3600, must-revalidate';
 
     return {
       statusCode: 200,
@@ -66,6 +69,7 @@ exports.handler = async function contentMediaHandler(event = {}, context = {}) {
         'Content-Type': media.mimeType,
         'Content-Length': String(media.buffer.byteLength),
         'Cache-Control': cacheControl,
+        ...(media.thumbnailFallback ? { 'X-Media-Thumbnail': 'fallback' } : {}),
         Vary: 'Authorization',
         'Content-Disposition': 'inline',
         'X-Content-Type-Options': 'nosniff',

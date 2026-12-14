@@ -70,7 +70,12 @@
     libraryPaging: pagedListApi?.createState(),
     mediaUploading: false,
     mediaTarget: 'question',
-    mediaObjectUrls: []
+    mediaObjectUrls: [],
+    questionPaging: pagedListApi?.createState(12),
+    questionQuery: '',
+    bankQuery: '',
+    questionCatalogOpen: true,
+    questionSettingsOpen: false
   };
 
   function create(tag, className, text) {
@@ -87,12 +92,13 @@
 
   function saveDrafts() {
     if (!state.exam || !state.bank) return;
+    const dirty = hasUnsavedExamChanges();
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify(state.exam));
-      localStorage.setItem(OWNER_KEY, JSON.stringify({ draftId: state.exam.examId, id: state.remoteExamId, sha: state.remoteSha, repositoryId: state.repositoryId, dirty: hasUnsavedExamChanges(), bankDirty: state.bankDirty, bankSha: state.bankSha }));
+      localStorage.setItem(OWNER_KEY, JSON.stringify({ draftId: state.exam.examId, id: state.remoteExamId, sha: state.remoteSha, repositoryId: state.repositoryId, dirty, bankDirty: state.bankDirty, bankSha: state.bankSha }));
       localStorage.setItem(BANK_KEY, JSON.stringify(state.bank));
     } catch (_) {}
-    if (elements.badge) updateSaveBadge();
+    if (elements.badge) updateSaveBadge(dirty);
   }
 
   function definitionSignature(exam = state.exam) {
@@ -103,8 +109,14 @@
     return Boolean(state.exam && definitionSignature() !== state.savedDefinition);
   }
 
-  function updateSaveBadge() {
-    const dirty = hasUnsavedExamChanges() || state.bankDirty;
+  function examNotice(title, message, type = 'success') {
+    elements.status.classList.toggle('is-error', type === 'error');
+    elements.status.textContent = message;
+    document.dispatchEvent(new CustomEvent('studio-exam-notice', { detail: { title, message, type } }));
+  }
+
+  function updateSaveBadge(examDirty = hasUnsavedExamChanges()) {
+    const dirty = examDirty || state.bankDirty;
     elements.badge.textContent = state.saving ? 'Zapisywanie…' : dirty
       ? 'Niezapisane zmiany'
       : state.remoteSha ? state.exam.status === 'published' ? 'Opublikowany' : 'Zapisany szkic' : 'Szkic na tym urządzeniu';
@@ -190,6 +202,10 @@
       preview: byId('exam-preview-button'), remove: byId('exam-delete-button'), saveDraft: byId('exam-save-draft-button'),
       publish: byId('exam-publish-button')
     });
+    if (window.matchMedia?.('(max-width: 1000px)').matches) {
+      elements.library.closest('details').open = false;
+      state.questionCatalogOpen = false;
+    }
     const draft = readDraft(DRAFT_KEY, null);
     state.exam = modelApi.createExam(draft || { examId: newExamId() });
     const owner = readDraft(OWNER_KEY, null);
@@ -200,7 +216,10 @@
       state.bankDirty = owner.bankDirty === true;
       state.bankSha = typeof owner.bankSha === 'string' ? owner.bankSha : '';
     }
-    if (!draft) state.savedDefinition = definitionSignature();
+    // Older Studio versions also flushed a pristine placeholder on leaving other tools.
+    if (!draft || (owner?.draftId === state.exam.examId && owner.repositoryId === '' && !owner.id && owner.dirty === false)) {
+      state.savedDefinition = definitionSignature();
+    }
     state.bank = modelApi.createQuestionBank(readDraft(BANK_KEY, null));
     state.selectedQuestionId = state.exam.questions[0]?.questionId || '';
     bind();
@@ -250,6 +269,7 @@
     elements.editor.addEventListener('keydown', handleEditorKeydown);
     elements.repository.addEventListener('change', async () => {
       if (state.bankDirty && !window.confirm('Zmiana biblioteki odrzuci niezapisane zmiany banku pytań. Kontynuować?')) { elements.repository.value = state.repositoryId; return; }
+      resetQuestionLists();
       state.bankDirty = false;
       state.openRequest = (state.openRequest || 0) + 1;
       state.repositoryId = elements.repository.value;
@@ -399,6 +419,7 @@
       const result = await library.readExam(examId, { repositoryId });
       if (request !== state.openRequest || state.repositoryId !== repositoryId) return;
       state.exam = modelApi.createExam(JSON.parse(result.content));
+      resetQuestionLists();
       clearReviewSelection();
       state.remoteSha = result.sha || '';
       state.remoteExamId = state.exam.examId;
@@ -428,6 +449,7 @@
       }
       if (state.bankDirty) throw new Error('Zapisz zmiany banku pytań przed otwarciem egzaminu z innej biblioteki.');
       state.repositoryId = repositoryId;
+      resetQuestionLists();
       state.remoteSha = '';
       state.remoteExamId = '';
       state.bankSha = '';
@@ -441,6 +463,7 @@
     if (!window.confirm('Utworzyć nowy egzamin? Bieżący szkic na tym urządzeniu zostanie zastąpiony. Zapisz go najpierw, jeśli chcesz zachować zmiany.')) return;
     state.openRequest = (state.openRequest || 0) + 1;
     state.exam = modelApi.createExam({ examId: newExamId() });
+    resetQuestionLists();
     state.savedDefinition = definitionSignature();
     clearReviewSelection();
     state.remoteSha = '';
@@ -458,10 +481,13 @@
 
   function render() {
     if (!state.exam || !elements.editor) return;
+    const previousSettings = elements.editor.querySelector('.exam-question-settings');
+    if (previousSettings) state.questionSettingsOpen = previousSettings.open;
     elements.editor.closest('.exam-workspace')?.classList.toggle('is-reviewing', state.tab === 'review');
     // Keep save/error messages reachable when review hides the definition summary.
-    const statusHost = state.tab === 'review' ? elements.editor.parentElement : elements.summary.closest('.exam-summary-panel');
+    const statusHost = elements.editor.parentElement;
     if (statusHost && elements.status.parentElement !== statusHost) statusHost.append(elements.status);
+    elements.editor.before(elements.validation);
     byId('exam-editor-eyebrow').textContent = state.tab === 'review' ? 'Odpowiedzi uczestników' : 'Definicja egzaminu';
     state.mediaObjectUrls.splice(0).forEach((url) => URL.revokeObjectURL(url));
     elements.tabs.querySelectorAll('[data-exam-tab]').forEach((button) => {
@@ -482,7 +508,7 @@
       byId('exam-step-next').textContent = `Dalej: ${TAB_LABELS[AUTHORING_STEPS[step + 1]] || ''} →`;
     }
     updateSaveBadge();
-    byId('exam-images-button').textContent = state.tab === 'bank' ? '▧ Obrazy banku pytań' : '▧ Obrazy egzaminu';
+    byId('exam-images-button').querySelector('span').textContent = state.tab === 'bank' ? 'Obrazy banku pytań' : 'Obrazy egzaminu';
     window.NextMedUI?.releaseWithin(elements.editor);
     elements.editor.replaceChildren();
     const renderer = {
@@ -586,7 +612,8 @@
       const copy = create('div', 'exam-media-copy');
       copy.append(create('small', '', entry.label), create('code', '', entry.image.ref));
       const alt = document.createElement('input');
-      alt.type = 'text'; alt.value = entry.image.alt || ''; alt.placeholder = 'Opis ALT';
+      alt.type = 'text'; alt.value = entry.image.alt || ''; alt.placeholder = 'Opis ilustracji (ALT)'; alt.maxLength = 300;
+      alt.setAttribute('aria-label', `Opis ilustracji: ${entry.label}`);
       alt.dataset.examMediaAlt = '1'; alt.dataset.mediaTarget = entry.target; alt.dataset.mediaRef = entry.image.ref;
       copy.append(alt);
       const remove = create('button', 'mini-button is-danger', scope === 'cover' ? 'Usuń okładkę' : 'Usuń z pytania');
@@ -595,7 +622,7 @@
       item.append(preview, copy, remove); list.append(item);
     });
     if (!entries.length) list.append(create('p', 'exam-media-empty', 'Nie dodano jeszcze obrazu.'));
-    panel.append(heading, inputNode, dropzone, list, create('p', 'exam-media-note', 'Usunięcie obrazu z pytania nie usuwa pliku. Plikami zarządzisz w bibliotece obrazów.'));
+    panel.append(heading, inputNode, dropzone, list, create('p', 'exam-media-note', 'AI korzysta z opisów ALT, dlatego opisz istotną treść ilustracji. Usunięcie obrazu z pytania nie usuwa pliku z biblioteki.'));
     return panel;
   }
 
@@ -615,7 +642,7 @@
         if (!current()) return null;
         state.remoteSha = saved.sha || ''; state.remoteExamId = id; exam.status = 'draft';
         state.savedDefinition = definitionSignature(JSON.parse(content));
-        saveDrafts(); updateSaveBadge();
+        saveDrafts();
         elements.status.textContent = 'Biblioteka obrazów tego egzaminu jest gotowa.';
         document.dispatchEvent(new CustomEvent('chemdisk-content-changed', { detail: { kind: 'exam', repositoryId } }));
         return owner;
@@ -639,7 +666,8 @@
     return asset => {
       if ((bankTarget ? state.bank !== bank : state.exam !== exam) || state.repositoryId !== repositoryId) return false;
       const image = { ref: asset.reference || asset.ref, repositoryId: asset.repositoryId || repositoryId,
-        alt: String(asset.displayName || asset.filename || 'Ilustracja').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300) };
+        alt: String(asset.displayName || asset.filename || 'Ilustracja').replace(/\.[^.]+$/, '').replace(/-[a-z0-9]{8,}-[a-z0-9]{5}$/i, '')
+          .replace(/[-_]+/g, ' ').trim().slice(0, 300) || 'Ilustracja' };
       if (target === 'cover') exam.metadata.cover = image;
       else {
         // Changing a question's type replaces its object while keeping its ID.
@@ -692,41 +720,72 @@
     return owner?.materialKind === (bank ? 'question_bank' : 'exam') ? owner : null;
   }
 
+  function examImageUsage(owner) {
+    const counts = new Map();
+    const bank = owner.materialKind === 'question_bank';
+    const count = image => {
+      if (!image?.ref?.startsWith(bank ? 'bank-photos/' : 'photos/')) return;
+      if (image.repositoryId && image.repositoryId !== owner.repositoryId) return;
+      counts.set(image.ref, (counts.get(image.ref) || 0) + 1);
+    };
+    if (!bank) count(state.exam.metadata.cover);
+    const questions = bank ? [...state.bank.questions, ...state.exam.questions] : state.exam.questions;
+    for (const question of questions) {
+      question.images?.forEach(count);
+      question.options?.forEach(option => option.images?.forEach(count));
+      question.items?.forEach(item => item.images?.forEach(count));
+      question.pairs?.forEach(pair => {
+        pair.leftImages?.forEach(count);
+        pair.rightImages?.forEach(count);
+      });
+    }
+    return counts;
+  }
+
   async function openExamMediaManager(panel) {
     if (!window.ChemMediaManager?.open) return;
     const destination = mediaDestination(panel);
+    const target = panel?.querySelector('[data-exam-media-target]');
+    const cover = panel?.dataset.examMediaScope === 'cover';
+    const targetLabel = cover ? 'Okładka egzaminu' : target?.selectedOptions[0]?.textContent || 'Treść pytania';
     const owner = await ensureMediaOwnerForPanel(panel);
     if (!owner || !owner.current()) return;
     void window.ChemMediaManager.open({
       ...owner, lockLocal: true, title: owner.materialKind === 'question_bank' ? 'Obrazy banku pytań' : 'Obrazy tego egzaminu',
-      ...(destination ? { onSelect(asset) {
-        try {
-          if (!owner.current() || !destination(asset)) return;
-          saveDrafts(); render();
-          elements.status.className = 'exam-builder-status';
-          elements.status.textContent = 'Obraz przypisano do pytania lub okładki. Zapisz szkic lub opublikuj zmiany, aby zachować to przypisanie.';
-        } catch (error) { elements.status.classList.add('is-error'); elements.status.textContent = error.message; }
-      } } : {})
+      draftUsage: examImageUsage(owner),
+      ...(destination ? {
+        description: `Miejsce wstawienia · ${targetLabel.slice(0, 100)}`,
+        selectLabel: cover ? 'Ustaw jako okładkę' : target?.value?.startsWith('answer:') ? 'Dodaj do odpowiedzi' : 'Dodaj do pytania',
+        onSelect(asset) {
+          try {
+            if (!owner.current() || !destination(asset)) return;
+            saveDrafts(); render();
+            examNotice(cover ? 'Ustawiono okładkę' : 'Dodano obraz', 'Zapisz szkic lub opublikuj zmiany, aby zachować przypisanie.');
+          } catch (error) { examNotice('Nie przypisano obrazu', error.message, 'error'); }
+        }
+      } : {})
     });
   }
 
   async function loadMediaThumbnail(image, ref, mediaRepositoryId) {
+    const examId = state.exam.examId, repositoryId = mediaRepositoryId || state.repositoryId;
     try {
       let blob;
       if (window.ChemContentLibrary?.readMediaBlob) {
         const shared = String(ref || '').startsWith('assets/shared/');
         const bank = String(ref || '').startsWith('bank-photos/');
-        blob = await window.ChemContentLibrary.readMediaBlob({
+        const request = {
           scope: shared ? 'shared' : 'local',
           materialKind: shared ? '' : bank ? 'question_bank' : 'exam',
-          materialId: shared ? '' : bank ? 'question-bank.json' : state.exam.examId,
-          reference: ref, variant: 'thumbnail',
-          repositoryId: mediaRepositoryId || state.repositoryId
-        });
+          materialId: shared ? '' : bank ? 'question-bank.json' : examId,
+          reference: ref, repositoryId
+        };
+        try { blob = await window.ChemContentLibrary.readMediaBlob({ ...request, variant: 'thumbnail' }); }
+        catch { if (!image.isConnected) return; blob = await window.ChemContentLibrary.readMediaBlob(request); }
       } else {
         const token = await window.ChemAuth.getAccessToken();
         const url = new URL('/.netlify/functions/exam', window.location.origin);
-        url.search = new URLSearchParams({ action: 'image', repo: state.repositoryId, exam: state.exam.examId, ref, preview: '1' });
+        url.search = new URLSearchParams({ action: 'image', repo: repositoryId, exam: examId, ref, preview: '1' });
         const response = await fetch(url, { credentials: 'same-origin', cache: 'default', headers: { Authorization: `Bearer ${token}` } });
         if (!response.ok) return;
         blob = await response.blob();
@@ -734,8 +793,29 @@
       const objectUrl = URL.createObjectURL(blob);
       if (!image.isConnected) { URL.revokeObjectURL(objectUrl); return; }
       state.mediaObjectUrls.push(objectUrl);
+      image.dataset.examPreviewUrl = objectUrl;
       image.src = objectUrl; image.hidden = false;
-    } catch (_) {}
+    } catch (_) { if (image.isConnected) image.parentElement?.setAttribute('data-preview-error', 'true'); }
+  }
+
+  function releaseMediaPreviews(panel) {
+    panel?.querySelectorAll('[data-exam-preview-url]').forEach(image => {
+      const url = image.dataset.examPreviewUrl;
+      const index = state.mediaObjectUrls.indexOf(url);
+      if (index >= 0) state.mediaObjectUrls.splice(index, 1);
+      URL.revokeObjectURL(url);
+      delete image.dataset.examPreviewUrl;
+    });
+  }
+
+  function refreshMediaPanel(panel) {
+    if (panel && !panel.isConnected) panel = Array.from(elements.editor.querySelectorAll('[data-exam-media-scope]')).find(candidate =>
+      candidate.dataset.examMediaScope === panel.dataset.examMediaScope && candidate.dataset.questionScope === panel.dataset.questionScope && candidate.dataset.questionId === panel.dataset.questionId);
+    if (!panel?.isConnected) return;
+    const question = mediaQuestion(panel);
+    if (panel.dataset.examMediaScope === 'question' && !question) return;
+    releaseMediaPreviews(panel);
+    panel.replaceWith(mediaPanel(panel.dataset.examMediaScope, question, panel.dataset.questionScope));
   }
 
   function renderInformation() {
@@ -764,16 +844,21 @@
   }
 
   function renderQuestions() {
-    const header = section('Pytania egzaminu', 'Dodawaj własne pytania lub korzystaj z banku. Zmiana pytania w banku może wpłynąć także na inne egzaminy, które go używają.');
+    const header = section('Dodaj pytanie');
+    header.classList.add('exam-add-question');
     const actions = create('div', 'exam-inline-actions');
-    const add = create('button', 'button button-primary', '＋ Dodaj pytanie');
+    const add = create('button', 'button button-primary', '＋ Pytanie ABCD');
     add.type = 'button'; add.dataset.examAction = 'add-question';
+    const quickTypes = [['multiple_choice', '＋ Wiele odpowiedzi'], ['open_answer', '＋ Pytanie otwarte']].map(([type, label]) => {
+      const button = create('button', 'button button-soft', label); button.type = 'button';
+      button.dataset.examAddType = type; button.addEventListener('click', () => addTypedQuestion(type)); return button;
+    });
 
     const templateSelect = document.createElement('select');
     templateSelect.className = 'exam-quick-template-select';
-    templateSelect.setAttribute('aria-label', 'Szybki szablon pytania');
+    templateSelect.setAttribute('aria-label', 'Dodaj pytanie innego rodzaju');
     const defaultOpt = document.createElement('option');
-    defaultOpt.value = ''; defaultOpt.textContent = '＋ Wybierz szablon…';
+    defaultOpt.value = ''; defaultOpt.textContent = 'Inny rodzaj pytania…';
     templateSelect.append(defaultOpt);
     Object.entries(TYPE_LABELS).forEach(([val, lbl]) => {
       const opt = document.createElement('option');
@@ -787,7 +872,7 @@
       }
     });
 
-    const bankBtn = create('button', 'button button-soft', '📚 Bank pytań');
+    const bankBtn = create('button', 'button button-soft', 'Bank pytań');
     bankBtn.type = 'button';
     bankBtn.title = 'Przejdź do repozytorium banku pytań';
     bankBtn.addEventListener('click', () => {
@@ -798,31 +883,46 @@
       render();
     });
 
-    const liveBtn = create('button', 'button button-soft exam-live-preview-btn', '▶ Graj / Podgląd');
-    liveBtn.type = 'button';
-    liveBtn.title = 'Uruchom symulator egzaminu (skrót do podglądu)';
-    liveBtn.dataset.examAction = 'live-preview';
-    liveBtn.addEventListener('click', livePreviewQuestion);
-
-    actions.append(add, templateSelect, bankBtn, liveBtn, create('span', 'exam-count-copy', `${state.exam.questions.length} własnych · ${state.exam.questionRefs.length} z banku`));
+    actions.append(add, ...quickTypes, templateSelect, bankBtn);
     header.append(actions);
+    const catalog = create('details', 'exam-question-catalog'); catalog.open = state.questionCatalogOpen;
+    const selected = state.exam.questions.find((question) => question.questionId === state.selectedQuestionId);
+    const selectedIndex = state.exam.questions.indexOf(selected);
+    const catalogSummary = create('summary');
+    catalogSummary.append(create('strong', '', `Lista pytań (${state.exam.questions.length + state.exam.questionRefs.length})`), create('span', '', selectedIndex >= 0 ? `Edytujesz pytanie ${selectedIndex + 1}` : 'Wybierz pytanie do edycji'));
+    catalog.append(catalogSummary);
+    catalog.addEventListener('toggle', () => { if (catalog.isConnected) state.questionCatalogOpen = catalog.open; });
+    const search = input('', state.questionQuery, { type: 'search', placeholder: 'Znajdź pytanie po treści lub tagu…' });
+    search.removeAttribute('data-exam-path'); search.dataset.questionSearch = '1'; search.setAttribute('aria-label', 'Szukaj pytania w egzaminie');
+    catalog.append(search);
     const list = create('div', 'exam-question-list exam-filmstrip');
-    const reactList = window.NextMedUI?.render('studio-exam-list', list, {
-      questions: [...state.exam.questions.map((question) => ({ question })), ...state.exam.questionRefs.map((questionId) => ({
+    list.dataset.questionList = '1';
+    catalog.append(list); header.append(catalog); elements.editor.append(header);
+    renderQuestionList(list);
+    if (selected) elements.editor.append(renderQuestionEditor(selected, 'exam'));
+  }
+
+  function renderQuestionList(list, bank = false) {
+    window.NextMedUI?.releaseWithin(list); list.replaceChildren();
+    const query = (bank ? state.bankQuery : state.questionQuery).trim().toLocaleLowerCase('pl-PL');
+    const source = bank ? state.bank.questions.map((question) => ({ question }))
+      : [...state.exam.questions.map((question) => ({ question })), ...state.exam.questionRefs.map((questionId) => ({
         question: state.bank.questions.find((candidate) => candidate.questionId === questionId) || { questionId, type: 'single_choice', prompt: 'Brak pytania w banku' }, reference: true
-      }))], selected: [state.selectedQuestionId, state.selectedBankQuestionId], labels: TYPE_LABELS
+      }))];
+    const filtered = source.map((entry, index) => ({ ...entry, index })).filter(({ question }) => !query || [question.prompt, question.template, question.questionId, ...(question.tags || []), ...(question.categories || [])].join(' ').toLocaleLowerCase('pl-PL').includes(query));
+    const key = bank ? 'bank-questions' : 'exam-questions';
+    const page = pagedListApi?.page(state.questionPaging, key, filtered) || { items: filtered, total: filtered.length };
+    const cards = create('div', 'exam-question-page');
+    const reactList = window.NextMedUI?.render('studio-exam-list', cards, {
+      questions: page.items, bank, references: state.exam.questionRefs,
+      selected: bank ? [state.selectedBankQuestionId] : [state.selectedQuestionId, state.selectedBankQuestionId], labels: TYPE_LABELS
     });
     if (!reactList) {
-      state.exam.questions.forEach((question, index) => list.append(questionCard(question, index, false)));
-      state.exam.questionRefs.forEach((questionId, index) => {
-        const question = state.bank.questions.find((candidate) => candidate.questionId === questionId);
-        const card = questionCard(question || { questionId, type: 'single_choice', prompt: 'Brak pytania w banku' }, state.exam.questions.length + index, true);
-        list.append(card);
-      });
+      page.items.forEach(({ question, reference, index }) => cards.append(bank ? bankCard(question, index) : questionCard(question, index, reference)));
     }
-    elements.editor.append(header, list);
-    const selected = state.exam.questions.find((question) => question.questionId === state.selectedQuestionId);
-    if (selected) elements.editor.append(renderQuestionEditor(selected, 'exam'));
+    list.append(cards);
+    if (!page.total) list.append(create('p', 'answer-help', query ? 'Brak pytań pasujących do wyszukiwania.' : 'Dodaj pierwsze pytanie, aby rozpocząć.'));
+    if (pagedListApi && page.total > state.questionPaging.pageSize) list.append(pagedListApi.controls(document, state.questionPaging, page, { label: 'pytań', onMore: () => renderQuestionList(list, bank) }));
   }
 
   function questionCard(question, index, bankReference) {
@@ -870,10 +970,24 @@
   }
 
   function renderQuestionEditor(question, scope) {
-    const editor = section('Konfigurator pytania', 'Wpisz treść, wybierz sposób odpowiedzi i ustaw punktację. Identyfikatory są obsługiwane automatycznie.');
+    const collection = scope === 'bank' ? state.bank.questions : state.exam.questions;
+    const index = collection.indexOf(question);
+    const label = scope === 'bank' ? 'Pytanie banku' : state.exam.questionRefs.length ? 'Pytanie własne' : 'Pytanie';
+    const editor = section(`${label} ${index + 1} z ${collection.length}`, 'Wpisz polecenie i odpowiedzi. Zaznacz poprawne warianty.');
     editor.classList.add('exam-question-editor');
     editor.dataset.questionScope = scope;
     editor.dataset.questionId = question.questionId;
+    const heading = editor.querySelector('header'); heading.classList.add('exam-current-question-heading');
+    heading.querySelector('h3').tabIndex = -1;
+    const questionNavigation = create('nav', 'exam-question-navigation'); questionNavigation.setAttribute('aria-label', 'Przejdź do edycji pytania');
+    for (const [offset, label] of [[-1, '← Poprzednie'], [1, 'Następne →']]) {
+      const button = create('button', 'mini-button', label); button.type = 'button';
+      button.disabled = !collection[index + offset]; button.setAttribute('aria-label', offset < 0 ? 'Edytuj poprzednie pytanie' : 'Edytuj następne pytanie');
+      button.dataset.examAction = scope === 'bank' ? 'select-bank-question' : 'select-question';
+      button.dataset.questionId = collection[index + offset]?.questionId || '';
+      questionNavigation.append(button);
+    }
+    heading.append(questionNavigation);
 
     const layout = create('div', 'exam-question-layout');
     const canvasArea = create('div', 'exam-question-canvas-area');
@@ -881,18 +995,14 @@
 
     // Canvas top bar
     const topBar = create('div', 'exam-canvas-top-bar');
-    const typeField = field('Typ pytania', select('@type', question.type, Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label }))));
-    const liveBtn = create('button', 'mini-button button-soft exam-card-preview-btn', '▶ Podgląd egzaminu');
-    liveBtn.type = 'button';
-    liveBtn.dataset.examAction = 'live-preview';
-    liveBtn.addEventListener('click', livePreviewQuestion);
+    const typeField = field('Rodzaj odpowiedzi', select('@type', question.type, Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label }))));
 
     const dupBtn = create('button', 'mini-button', 'Powiel (Ctrl+D)');
     dupBtn.type = 'button';
     dupBtn.dataset.examAction = scope === 'bank' ? 'duplicate-bank-question' : 'duplicate-question';
     dupBtn.dataset.questionId = question.questionId;
 
-    topBar.append(typeField, liveBtn, dupBtn);
+    topBar.append(typeField, dupBtn);
     canvasArea.append(topBar);
 
     // WYSIWYG Prompt Editor
@@ -901,36 +1011,45 @@
         question.prompt = prompt; question.promptFormat = format;
         if (scope === 'bank') state.bankDirty = true;
         saveDrafts(); renderSummary(); elements.badge.textContent = 'Niezapisane zmiany';
-      })
+      }, { compact: true })
     );
 
     // Source text / passage for split screen
     const sourceDetails = create('details', 'exam-source-details');
     if (question.sourceText) sourceDetails.open = true;
-    const sourceSummary = create('summary', '', '📖 Tekst źródłowy / Wprowadzenie CKE (Split-Screen)');
+    const sourceSummary = create('summary', '', 'Tekst źródłowy / wprowadzenie do zadania');
     const sourceTextarea = textarea('@sourceText', question.sourceText || '', { rows: 3, maxLength: 20_000, placeholder: 'Wpisz tekst wprowadzający do zadania lub opis doświadczenia (np. Do zadań 12-14: W probówkach I i II przeprowadzono...)' });
     sourceTextarea.setAttribute('aria-label', 'Tekst źródłowy / wprowadzenie CKE');
-    sourceDetails.append(sourceSummary, field('', sourceTextarea, 'Wpisanie tekstu źródłowego automatycznie uruchamia widok Split-Screen (stały tekst po lewej, pytania po prawej).'));
+    sourceDetails.append(sourceSummary, field('', sourceTextarea, 'Uczeń zobaczy ten tekst obok pytania. Na telefonie tekst pojawi się nad zadaniem. Tekst jest też częścią kontekstu oceny AI.'));
     canvasArea.append(sourceDetails);
-
-    // Media Dropzone
-    canvasArea.append(mediaPanel('question', question, scope));
 
     // Answers Fields (Large Cards with 1-click Checkmark)
     canvasArea.append(...questionTypeFields(question, scope));
 
+    const mediaDetails = create('details', 'exam-question-media-details');
+    const imageCount = questionMediaTargets(question).reduce((count, target) => count + (imagesForTarget(question, target.value)?.length || 0), 0);
+    mediaDetails.open = imageCount > 0;
+    mediaDetails.append(create('summary', '', `Obrazy do pytania i odpowiedzi${imageCount ? ` (${imageCount})` : ''}`), mediaPanel('question', question, scope));
+    canvasArea.append(mediaDetails);
+
     // Explanation
-    canvasArea.append(field('Wyjaśnienie po wyniku', textarea('@explanation', question.explanation, { rows: 3 })));
+    const explanation = create('details', 'exam-explanation-details'); explanation.open = Boolean(question.explanation);
+    explanation.append(create('summary', '', 'Wyjaśnienie po sprawdzeniu'), field('Omówienie odpowiedzi', textarea('@explanation', question.explanation, { rows: 3, maxLength: 10000 }), 'Uczestnik zobaczy je zgodnie z ustawieniami wyników.'));
+    canvasArea.append(explanation);
 
     // --- Right Inspector Area ---
-    inspectorArea.append(create('h4', 'exam-inspector-heading', 'Parametry zadania'));
+    inspectorArea.append(create('h4', 'exam-inspector-heading', 'Punktacja i ustawienia'));
+    const extraSettings = create('details', 'exam-question-settings');
+    extraSettings.open = state.questionSettingsOpen;
+    extraSettings.append(create('summary', '', 'Czas, tagi i układ pytania'));
 
     // 1. Time limit presets
     const timeBox = create('div', 'exam-inspector-box');
-    timeBox.append(create('strong', '', '⏱ Limit czasu na pytanie'));
+    timeBox.append(create('strong', '', 'Czas na to pytanie'));
     const timePills = create('div', 'exam-preset-pills');
-    const currentTime = question.timeLimitSeconds != null ? question.timeLimitSeconds : (state.exam?.timing?.questionLimitSeconds || 0);
+    const currentTime = question.timeLimitSeconds ?? null;
     [
+      { label: 'Domyślny z egzaminu', sec: null },
       { label: '10s', sec: 10 },
       { label: '20s', sec: 20 },
       { label: '30s', sec: 30 },
@@ -943,30 +1062,35 @@
       const pill = create('button', 'exam-preset-pill', preset.label);
       pill.type = 'button';
       pill.classList.toggle('is-active', currentTime === preset.sec);
+      pill.dataset.timePreset = String(preset.sec);
+      pill.setAttribute('aria-pressed', String(currentTime === preset.sec));
       pill.addEventListener('click', () => {
         question.timeLimitSeconds = preset.sec;
-        if (state.exam?.timing && preset.sec > 0) {
-          state.exam.timing.questionLimitSeconds = preset.sec;
-        }
         if (scope === 'bank') state.bankDirty = true;
         saveDrafts(); renderSummary(); elements.badge.textContent = 'Niezapisane zmiany';
         render();
       });
       timePills.append(pill);
     });
-    timeBox.append(timePills);
-    inspectorArea.append(timeBox);
+    const customTime = input('@timeLimitSeconds', currentTime, { type: 'number', min: 0, max: 86400, step: 1, placeholder: `Domyślnie: ${state.exam.timing.questionLimitSeconds} s` });
+    timeBox.append(timePills, field('Własny limit (sekundy)', customTime, `Puste pole: ustawienie egzaminu (${state.exam.timing.questionLimitSeconds} s). Wartość 0: bez limitu.`));
+    if (state.exam.timing.mode !== 'question') {
+      timeBox.append(create('small', 'answer-help', 'Zegar pytań jest teraz wyłączony. Ten limit zacznie działać po wybraniu czasu na pytanie.'));
+      const timingButton = create('button', 'mini-button', 'Przejdź do ustawień czasu'); timingButton.type = 'button';
+      timingButton.addEventListener('click', () => { state.tab = 'time'; render(); elements.editorTitle.focus(); }); timeBox.append(timingButton);
+    }
+    extraSettings.append(timeBox);
 
     // 2. Points presets & inputs
     const pointsBox = create('div', 'exam-inspector-box');
-    pointsBox.append(create('strong', '', '🏆 Punktacja'));
+    pointsBox.append(create('strong', '', 'Punktacja'));
     const pointsPills = create('div', 'exam-preset-pills');
     [
       { label: '1 pkt', pts: 1 },
       { label: '2 pkt', pts: 2 },
       { label: '3 pkt', pts: 3 },
-      { label: '0 pkt (Trening)', pts: 0 },
-      { label: 'CKE (5 pkt)', pts: 5 }
+      { label: '0 pkt', pts: 0 },
+      { label: '5 pkt', pts: 5 }
     ].forEach((preset) => {
       const pill = create('button', 'exam-preset-pill', preset.label);
       pill.type = 'button';
@@ -988,39 +1112,8 @@
     );
     inspectorArea.append(pointsBox);
 
-    // 3. Choice mode switch (Single vs Multiple)
-    if (['single_choice', 'multiple_choice'].includes(question.type)) {
-      const modeBox = create('div', 'exam-inspector-box');
-      modeBox.append(create('strong', '', 'Wariant odpowiedzi'));
-      const modePills = create('div', 'exam-preset-pills');
-      const singlePill = create('button', 'exam-preset-pill', 'Jedna odpowiedź');
-      singlePill.type = 'button';
-      singlePill.classList.toggle('is-active', question.type === 'single_choice');
-      singlePill.addEventListener('click', () => {
-        if (question.type !== 'single_choice') {
-          question.type = 'single_choice';
-          if (question.correctAnswerIds?.length > 1) question.correctAnswerIds = question.correctAnswerIds.slice(0, 1);
-          if (scope === 'bank') state.bankDirty = true;
-          saveDrafts(); render();
-        }
-      });
-      const multiPill = create('button', 'exam-preset-pill', 'Wiele odpowiedzi');
-      multiPill.type = 'button';
-      multiPill.classList.toggle('is-active', question.type === 'multiple_choice');
-      multiPill.addEventListener('click', () => {
-        if (question.type !== 'multiple_choice') {
-          question.type = 'multiple_choice';
-          if (scope === 'bank') state.bankDirty = true;
-          saveDrafts(); render();
-        }
-      });
-      modePills.append(singlePill, multiPill);
-      modeBox.append(modePills);
-      inspectorArea.append(modeBox);
-    }
-
-    // 4. Categories & Tags
-    inspectorArea.append(
+    // Optional classification and layout
+    extraSettings.append(
       row(
         field('Kategorie', input('@categories', question.categories.join(', '))),
         field('Tagi', input('@tags', question.tags.join(', ')))
@@ -1029,7 +1122,7 @@
 
     // 4. Split-Screen layout toggle
     const splitBox = create('div', 'exam-inspector-box');
-    splitBox.append(create('strong', '', '◫ Układ ekranu (Split-Screen)'));
+    splitBox.append(create('strong', '', 'Układ pytania'));
     const splitLabel = create('label', 'checkbox-line');
     const splitInput = document.createElement('input');
     splitInput.type = 'checkbox';
@@ -1040,14 +1133,15 @@
       if (scope === 'bank') state.bankDirty = true;
       saveDrafts(); renderSummary(); elements.badge.textContent = 'Niezapisane zmiany';
     });
-    splitLabel.append(splitInput, document.createTextNode(' Włącz widok dwukolumnowy Split-Screen'));
+    splitLabel.append(splitInput, document.createTextNode(' Pokaż materiały obok odpowiedzi'));
     splitBox.append(splitLabel);
-    inspectorArea.append(splitBox);
+    extraSettings.append(splitBox);
 
     // 5. Advanced question ID
     const advanced = create('details', 'answer-advanced');
     advanced.append(create('summary', '', 'Zaawansowane: identyfikator pytania'), field('ID pytania', input('@questionId', question.questionId, { maxLength: 128 }), 'Nie zmieniaj po rozpoczęciu egzaminu przez uczniów.'));
-    inspectorArea.append(advanced);
+    extraSettings.append(advanced);
+    inspectorArea.append(extraSettings);
 
     layout.append(canvasArea, inspectorArea);
     editor.append(layout);
@@ -1058,10 +1152,22 @@
     const changed = (structural) => {
       if (scope === 'bank') state.bankDirty = true;
       saveDrafts(); renderSummary(); elements.badge.textContent = 'Niezapisane zmiany';
-      if (structural) render();
+      if (structural) {
+        const editor = elements.editor.querySelector('.exam-question-editor');
+        const panel = editor?.querySelector('[data-exam-media-scope="question"]');
+        if (panel) { releaseMediaPreviews(panel); panel.replaceWith(mediaPanel('question', question, scope)); }
+      }
     };
     if (Array.isArray(question.options) || ['matching', 'ordering', 'fill_blanks'].includes(question.type)) {
-      return [window.ChemAnswerFields.exam(question, changed)];
+      return [window.ChemAnswerFields.exam(question, changed, { onMedia(target) {
+        state.mediaTarget = target;
+        const editor = elements.editor.querySelector('.exam-question-editor');
+        const panel = editor?.querySelector('[data-exam-media-scope="question"]');
+        if (panel) {
+          const replacement = mediaPanel('question', question, scope); releaseMediaPreviews(panel); panel.replaceWith(replacement);
+          void openExamMediaManager(replacement);
+        }
+      } })];
     }
     if (question.type === 'short_text') return [
       window.ChemAnswerFields.textList(question.acceptedAnswers, (values) => { question.acceptedAnswers = values; changed(); }),
@@ -1081,7 +1187,8 @@
         : question.gradingMode === 'ungraded'
           ? 'Odpowiedź będzie zapisana, ale pytanie zostanie wyłączone z sumy punktów.'
           : 'AI nie uruchamia się przy oddaniu egzaminu. Autor może później ocenić oczekujące odpowiedzi jednym przyciskiem w raporcie.'),
-      field('Klucz odpowiedzi', textarea('@answerKey', question.answerKey, { rows: 7, maxLength: 10000 }), 'Wymagany w trybie AI. Opisz poprawną odpowiedź i elementy, które powinny otrzymać część punktów.'),
+      create('p', 'exam-open-answer-note', 'Uczeń wpisuje własną odpowiedź (do 8000 znaków). Cała zapisana odpowiedź trafia do oceny wraz z poleceniem, wprowadzeniem, kluczem, kryteriami i opisami obrazów. Klucz i kryteria są widoczne tylko dla sprawdzającego.'),
+      field('Klucz odpowiedzi i punktacja cząstkowa', textarea('@answerKey', question.answerKey, { rows: 5, maxLength: 10000, placeholder: 'Opisz poprawną odpowiedź oraz za co przyznać poszczególne punkty…' }), 'Wymagany w trybie AI. Opisz poprawną odpowiedź i elementy, które powinny otrzymać część punktów.'),
       field('Dodatkowe kryteria dla AI', textarea('@aiInstruction', question.aiInstruction, { rows: 4, maxLength: 2000 }), 'Opcjonalna rubryka lub reguły przyznawania punktów.'),
       checkbox('@multiline', question.multiline, 'Odpowiedź wielowierszowa')
     ];
@@ -1092,16 +1199,13 @@
     const tools = create('div', 'exam-inline-actions');
     const add = create('button', 'button button-primary', '＋ Nowe pytanie w banku');
     add.type = 'button'; add.dataset.examAction = 'add-bank-question';
-    const search = input('', '', { placeholder: 'Filtruj po treści, tagu lub kategorii…' });
+    const search = input('', state.bankQuery, { type: 'search', placeholder: 'Filtruj po treści, tagu lub kategorii…' });
     search.removeAttribute('data-exam-path'); search.dataset.bankSearch = '1';
     tools.append(add, search);
     main.append(tools);
     const list = create('div', 'exam-question-list');
     list.dataset.bankList = '1';
-    if (!window.NextMedUI?.render('studio-exam-list', list, {
-      questions: state.bank.questions.map((question) => ({ question })), bank: true, references: state.exam.questionRefs,
-      selected: [state.selectedBankQuestionId], labels: TYPE_LABELS
-    })) state.bank.questions.forEach((question, index) => list.append(bankCard(question, index)));
+    renderQuestionList(list, true);
     main.append(list);
     elements.editor.append(main);
     const selected = state.bank.questions.find((question) => question.questionId === state.selectedBankQuestionId);
@@ -1216,13 +1320,7 @@
   function renderAccess() {
     const main = section('Dostępność', 'Dostęp jest weryfikowany przy każdym rozpoczęciu i wznowieniu próby. Użytkownik nadal musi mieć aktywny dostęp do kursu.');
     main.append(
-      field('Okno dostępności', select('availability.mode', state.exam.availability.mode, [
-        { value: 'always', label: 'Zawsze' }, { value: 'from', label: 'Od daty' }, { value: 'until', label: 'Do daty' }, { value: 'range', label: 'Zakres dat' }
-      ])),
-      row(
-        field('Od', input('availability.from', dateTimeLocal(state.exam.availability.from), { type: 'datetime-local' })),
-        field('Do', input('availability.until', dateTimeLocal(state.exam.availability.until), { type: 'datetime-local' }))
-      ),
+      availabilityScheduleEditor(),
       field('Odbiorcy egzaminu', select('availability.audienceMode', state.exam.availability.audienceMode, [
         { value: 'all', label: 'Wszyscy użytkownicy z dostępem do kursu' },
         { value: 'selected', label: 'Tylko wybrane osoby' }
@@ -1232,6 +1330,121 @@
     );
     if (state.exam.availability.audienceMode === 'selected') main.append(audiencePicker());
     elements.editor.append(main);
+    updateAvailabilityFeedback();
+  }
+
+  function availabilityScheduleEditor() {
+    const config = state.exam.availability;
+    const card = create('div', 'exam-schedule-card');
+    card.append(field('Kiedy można rozpocząć lub wznowić egzamin?', select('availability.mode', config.mode, [
+      { value: 'always', label: 'Bez ograniczenia dat' }, { value: 'from', label: 'Od wybranego terminu' },
+      { value: 'until', label: 'Do wybranego terminu' }, { value: 'range', label: 'W określonym przedziale czasu' }
+    ])));
+    if (config.mode !== 'always') {
+      const zones = new Map([['Europe/Warsaw', 'Europe/Warsaw — Polska'], ['UTC', 'UTC — czas uniwersalny'],
+        ['Europe/London', 'Europe/London'], ['Europe/Berlin', 'Europe/Berlin'], ['America/New_York', 'America/New_York']]);
+      const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (deviceZone && !zones.has(deviceZone)) zones.set(deviceZone, `${deviceZone} — strefa urządzenia`);
+      if (!zones.has(config.timeZone)) zones.set(config.timeZone, config.timeZone || 'Wybierz strefę');
+      card.append(field('Strefa czasowa podanych godzin', select('availability.timeZone', config.timeZone,
+        [...zones].map(([value, label]) => ({ value, label }))), 'Zmiana strefy zmienia wyświetlanie godzin. Zapisane terminy pozostają tymi samymi momentami.'));
+      const dates = create('div', 'exam-field-row exam-schedule-dates');
+      for (const key of ['from', 'until']) {
+        if (!(config.mode === 'range' || config.mode === key)) continue;
+        const group = create('div', 'exam-schedule-date'); group.dataset.scheduleDate = key;
+        const date = input(`availability.${key}`, dateTimeLocal(config[key]), { type: 'datetime-local', step: 'any', min: '0001-01-01T00:00', max: '9999-12-31T23:59:59' });
+        date.required = true; date.setAttribute('aria-describedby', `exam-schedule-${key}-error`);
+        const error = create('small', 'exam-schedule-error'); error.id = `exam-schedule-${key}-error`;
+        const occurrence = create('select'); occurrence.dataset.scheduleOccurrence = key;
+        occurrence.setAttribute('aria-label', `${key === 'from' ? 'Otwarcie' : 'Zamknięcie'} — wybierz wystąpienie powtórzonej godziny`);
+        occurrence.addEventListener('change', () => {
+          if (!Number.isFinite(modelApi.instantTimestamp(occurrence.value))) return;
+          state.exam.availability[key] = occurrence.value;
+          saveDrafts(); renderSummary(); updateAvailabilityFeedback();
+        });
+        const confirm = create('button', 'mini-button', 'Potwierdź godzinę w tej strefie'); confirm.type = 'button'; confirm.dataset.scheduleConfirm = key;
+        confirm.addEventListener('click', () => { updateAvailabilityPath(`availability.${key}`, date.value); saveDrafts(); renderSummary(); });
+        group.append(field(key === 'from' ? 'Otwarcie egzaminu' : 'Zamknięcie egzaminu', date), error, occurrence, confirm);
+        dates.append(group);
+      }
+      card.append(dates);
+      const quick = create('div', 'exam-schedule-quick'); quick.setAttribute('role', 'group'); quick.setAttribute('aria-label', 'Szybkie ustawienie końca dostępności');
+      quick.append(create('small', '', 'Ustaw zamknięcie po otwarciu (lub od teraz, jeśli otwarcie jest puste):'));
+      for (const [hours, label] of [[1, '1 godzinie'], [24, '24 godzinach'], [168, '7 dniach']]) {
+        const shortcut = create('button', 'mini-button', label); shortcut.type = 'button'; shortcut.dataset.scheduleHours = String(hours);
+        shortcut.addEventListener('click', () => {
+          const currentStart = ['from', 'range'].includes(state.exam.availability.mode) ? modelApi.instantTimestamp(state.exam.availability.from) : NaN;
+          const start = Number.isFinite(currentStart) ? currentStart : Math.ceil(Date.now() / 60_000) * 60_000;
+          state.exam.availability.from = new Date(start).toISOString();
+          state.exam.availability.until = new Date(start + hours * 3_600_000).toISOString();
+          state.exam.availability.mode = 'range';
+          saveDrafts(); render();
+        });
+        quick.append(shortcut);
+      }
+      card.append(quick, create('p', 'exam-schedule-note', 'Okno dostępności określa możliwość wejścia do egzaminu. Czas na rozwiązywanie ustawiasz osobno w zakładce „Czas”.'));
+    }
+    const summary = create('p', 'exam-schedule-summary'); summary.setAttribute('role', 'status'); summary.setAttribute('aria-live', 'polite');
+    card.append(summary);
+    return card;
+  }
+
+  function updateAvailabilityFeedback() {
+    const card = elements.editor.querySelector('.exam-schedule-card');
+    if (!card) return;
+    const config = state.exam.availability, validation = modelApi.validateAvailabilitySchedule(config);
+    const invalidStart = ['from', 'range'].includes(config.mode) && config.from && !Number.isFinite(modelApi.instantTimestamp(config.from));
+    card.querySelectorAll('[data-schedule-hours]').forEach(button => { button.disabled = Boolean(state.saving || invalidStart || !modelApi.validTimeZone(config.timeZone)); });
+    for (const key of ['from', 'until']) {
+      const group = card.querySelector(`[data-schedule-date="${key}"]`);
+      if (!group) continue;
+      const input = group.querySelector('input'), error = group.querySelector('.exam-schedule-error');
+      const occurrence = group.querySelector('[data-schedule-occurrence]'), confirm = group.querySelector('[data-schedule-confirm]');
+      const conversion = modelApi.localDateTimeToInstant(input.value, config.timeZone, config[key]);
+      const issue = validation.errors.find(entry => entry.path === `availability.${key}`);
+      let message = issue?.message || '';
+      if (input.value && conversion.code === 'NONEXISTENT_LOCAL_TIME') message = 'Ta godzina nie istnieje w wybranej strefie z powodu zmiany czasu. Wybierz wcześniejszą lub późniejszą godzinę.';
+      if (conversion.code === 'AMBIGUOUS_LOCAL_TIME') message = 'Ta godzina występuje dwa razy przy zmianie czasu. Wybierz właściwe wystąpienie poniżej.';
+      error.textContent = message; error.hidden = !message;
+      if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+      occurrence.hidden = conversion.candidates.length < 2;
+      if (!occurrence.hidden) {
+        occurrence.replaceChildren();
+        const placeholder = create('option', '', 'Wybierz wystąpienie godziny'); placeholder.value = ''; occurrence.append(placeholder);
+        conversion.candidates.forEach((value, index) => {
+          const offset = (Date.parse(`${input.value}Z`) - Date.parse(value)) / 3_600_000;
+          const offsetMinutes = Math.round(Math.abs(offset) * 60);
+          const offsetLabel = `${offset >= 0 ? '+' : '-'}${String(Math.floor(offsetMinutes / 60)).padStart(2, '0')}:${String(offsetMinutes % 60).padStart(2, '0')}`;
+          const option = create('option', '', `${index === 0 ? 'Pierwsze' : 'Drugie'} — UTC${offsetLabel}`);
+          option.value = value; occurrence.append(option);
+        });
+        occurrence.value = Number.isFinite(modelApi.instantTimestamp(config[key])) ? new Date(config[key]).toISOString() : '';
+      }
+      confirm.hidden = !config[key] || Number.isFinite(modelApi.instantTimestamp(config[key])) || !conversion.ok;
+    }
+    const summary = card.querySelector('.exam-schedule-summary');
+    summary.classList.toggle('is-error', !validation.valid);
+    const zoneError = validation.errors.find(error => error.path === 'availability.timeZone');
+    if (zoneError) { summary.textContent = zoneError.message; return; }
+    if (!validation.valid) { summary.textContent = 'Uzupełnij lub popraw oznaczone terminy przed publikacją.'; return; }
+    const format = value => new Intl.DateTimeFormat('pl-PL', { timeZone: config.timeZone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+    summary.textContent = config.mode === 'always' ? 'Egzamin nie ma ograniczenia dat. Nadal obowiązują dostęp do kursu i wybrana grupa odbiorców.'
+      : config.mode === 'from' ? `Dostęp od ${format(config.from)} (${config.timeZone}).`
+        : config.mode === 'until' ? `Dostęp do ${format(config.until)} (${config.timeZone}). O tej godzinie wejście zostanie zamknięte.`
+          : `Dostęp od ${format(config.from)} do ${format(config.until)} (${config.timeZone}).`;
+  }
+
+  function updateAvailabilityPath(path, raw) {
+    const key = path.split('.')[1];
+    if (key === 'mode' || key === 'timeZone') {
+      state.exam.availability[key] = raw;
+      render();
+      return;
+    }
+    const previous = state.exam.availability[key];
+    const result = raw ? modelApi.localDateTimeToInstant(raw, state.exam.availability.timeZone, previous) : null;
+    state.exam.availability[key] = result?.ok ? result.iso : raw || null;
+    updateAvailabilityFeedback();
   }
 
   function audiencePicker() {
@@ -1643,6 +1856,9 @@
       start: 'Rozpoczęcie próby', resume: 'Wznowienie próby', refresh: 'Odświeżenie strony',
       leave: 'Opuszczenie strony', timeout: 'Upłynięcie czasu', submit: 'Zakończenie próby',
       visibility_hidden: 'Ukrycie karty', visibility_visible: 'Powrót do karty',
+      window_blur: 'Okno straciło aktywność', window_focus: 'Powrót do okna',
+      fullscreen_enter: 'Włączenie pełnego ekranu', fullscreen_exit: 'Wyłączenie pełnego ekranu',
+      connection_offline: 'Utrata połączenia', connection_online: 'Przywrócenie połączenia',
       cursor_leave: 'Kursor opuścił obszar strony', copy: 'Kopiowanie', paste: 'Wklejanie',
       context_menu: 'Otwarcie menu prawego przycisku', save_answer: 'Zapis odpowiedzi',
       change_question: 'Zmiana pytania', confirm_answer: 'Zatwierdzenie odpowiedzi'
@@ -1652,7 +1868,7 @@
     return create(
       'p',
       alert ? 'exam-attempt-alert-row' : '',
-      `${new Date(entry.timestamp).toLocaleString('pl-PL')} · ${labels[entry.type] || entry.type}${question}`
+      `${new Date(entry.occurredAt || entry.timestamp).toLocaleString('pl-PL')} · ${labels[entry.type] || entry.type}${question}`
     );
   }
 
@@ -1692,6 +1908,13 @@
   }
 
   function handleInput(event) {
+    if (event.target.dataset.questionSearch) {
+      state.questionQuery = event.target.value;
+      pagedListApi?.reset(state.questionPaging, 'exam-questions');
+      const list = elements.editor.querySelector('[data-question-list]');
+      if (list) renderQuestionList(list);
+      return;
+    }
     if (event.type === 'input' && event.target.matches('[data-exam-media-alt]')) { handleMediaControl(event); return; }
     if (event.target.dataset.reviewSearch) { state.reviewQuery = event.target.value; renderReviewRoster(); return; }
     if (event.target.dataset.reviewFilter) { state.reviewFilter = event.target.value; renderReviewRoster(); return; }
@@ -1726,6 +1949,10 @@
   }
 
   function updatePath(path, raw, type) {
+    if (['availability.from', 'availability.until', 'availability.mode', 'availability.timeZone'].includes(path)) {
+      updateAvailabilityPath(path, raw);
+      return;
+    }
     const parts = path.split('.');
     let target = state.exam;
     while (parts.length > 1) target = target[parts.shift()];
@@ -1733,7 +1960,6 @@
     let value = raw;
     if (type === 'number') value = raw === '' ? null : Number(raw);
     if (['metadata.tags', 'metadata.categories', 'availability.userIds'].includes(path)) value = splitList(raw);
-    if (path === 'availability.from' || path === 'availability.until') value = raw ? new Date(raw).toISOString() : null;
     if (path === 'randomization.categoryQuotas') value = String(raw).split('\n').map((line) => {
       const match = /^\s*(.+?):\s*(\d+)\s*$/.exec(line);
       return match ? { category: match[1].trim(), count: Number(match[2]) } : null;
@@ -1775,16 +2001,26 @@
     if (!question) return;
     const fieldName = control.dataset.examPath.slice(1);
     if (fieldName === 'type') {
-      const replacement = modelApi.createQuestion({ ...question, type: raw, questionId: question.questionId });
+      if (raw === question.type) return;
+      const choiceTypes = ['single_choice', 'multiple_choice', 'true_false'];
+      const losesFields = !choiceTypes.includes(raw) || !choiceTypes.includes(question.type) || raw === 'true_false' || question.type === 'true_false';
+      const losesKeys = raw === 'single_choice' && question.correctAnswerIds?.length > 1;
+      if ((losesFields || losesKeys) && !window.confirm(losesKeys
+        ? 'Pytanie ma kilka poprawnych odpowiedzi. Zachować tylko pierwszą poprawną odpowiedź?'
+        : 'Zmiana rodzaju pytania zastąpi pola odpowiedzi i klucz. Polecenie, obrazy pytania i wprowadzenie pozostaną. Kontynuować?')) { control.value = question.type; return; }
+      const replacement = modelApi.createQuestion({ ...question, type: raw, questionId: question.questionId,
+        ...(raw === 'true_false' ? { options: undefined, correctAnswerIds: undefined } : {}) });
       collection.splice(collection.indexOf(question), 1, replacement);
       if (editor.dataset.questionScope === 'bank') state.bankDirty = true;
       render();
+      focusQuestionEditor();
       return;
     }
     if (fieldName === 'gradingMode') {
       question.gradingMode = ['ai', 'manual', 'ungraded'].includes(raw) ? raw : 'ai';
       if (editor.dataset.questionScope === 'bank') state.bankDirty = true;
       render();
+      elements.editor.querySelector('[data-exam-path="@gradingMode"]')?.focus({ preventScroll: true });
       return;
     }
     if (fieldName === 'questionId') {
@@ -1797,7 +2033,13 @@
         state.selectedBankQuestionId = nextId;
         state.bankDirty = true;
       } else state.selectedQuestionId = nextId;
-    } else if (['points', 'negativePoints', 'correctNumber', 'tolerance', 'timeLimitSeconds'].includes(fieldName)) question[fieldName] = Number(raw) || 0;
+    } else if (fieldName === 'timeLimitSeconds') {
+      question.timeLimitSeconds = raw === '' ? null : Number(raw) || 0;
+      editor.querySelectorAll('.exam-preset-pill[data-time-preset]').forEach(pill => {
+        const active = pill.dataset.timePreset === String(question.timeLimitSeconds);
+        pill.classList.toggle('is-active', active); pill.setAttribute('aria-pressed', String(active));
+      });
+    } else if (['points', 'negativePoints', 'correctNumber', 'tolerance'].includes(fieldName)) question[fieldName] = Number(raw) || 0;
     else if (['categories', 'tags', 'acceptedAnswers', 'correctAnswerIds'].includes(fieldName)) question[fieldName] = splitList(raw, fieldName === 'acceptedAnswers' ? /\n/ : /[,\n]/);
     else if (fieldName === 'images') question.images = parseImages(raw);
     else if (fieldName === 'options') {
@@ -1875,25 +2117,29 @@
   }
 
   function handleMediaDragOver(event) {
-    const dropzone = event.target.closest('.exam-media-dropzone');
+    const dropzone = event.target.closest('.exam-media-dropzone, [data-answer-target]');
     if (!dropzone) return;
+    if (event.dataTransfer?.types?.length && !Array.from(event.dataTransfer.types).includes('Files')) return;
     event.preventDefault();
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
     dropzone.classList.add('is-dragover');
   }
 
   function handleMediaDragLeave(event) {
-    const dropzone = event.target.closest('.exam-media-dropzone');
+    const dropzone = event.target.closest('.exam-media-dropzone, [data-answer-target]');
     if (dropzone && !dropzone.contains(event.relatedTarget)) dropzone.classList.remove('is-dragover');
   }
 
   function handleMediaDrop(event) {
-    const dropzone = event.target.closest('.exam-media-dropzone');
+    const dropzone = event.target.closest('.exam-media-dropzone, [data-answer-target]');
     if (!dropzone) return;
     event.preventDefault();
     dropzone.classList.remove('is-dragover');
     const files = Array.from(event.dataTransfer?.files || []).filter((file) => file.type.startsWith('image/'));
-    if (files.length) void uploadExamMediaFiles(files, dropzone.closest('[data-exam-media-scope]'));
+    if (dropzone.dataset.answerTarget) state.mediaTarget = dropzone.dataset.answerTarget;
+    const panel = dropzone.closest('[data-exam-media-scope]') || dropzone.closest('.exam-question-editor')?.querySelector('[data-exam-media-scope]');
+    if (panel && dropzone.dataset.answerTarget) panel.querySelector('[data-exam-media-target]').value = state.mediaTarget;
+    if (files.length) void uploadExamMediaFiles(files, panel);
   }
 
   function handleMediaPaste(event) {
@@ -1902,8 +2148,12 @@
       .map((item) => item.getAsFile())
       .filter(Boolean);
     if (!files.length) return;
+    if (event.defaultPrevented || event.target.closest('dialog')) return;
+    const answer = event.target.closest('[data-answer-target]');
+    if (answer) state.mediaTarget = answer.dataset.answerTarget;
     const panel = event.target.closest('[data-exam-media-scope]') || elements.editor.querySelector('[data-exam-media-scope]');
     if (!panel) return;
+    if (answer) panel.querySelector('[data-exam-media-target]').value = state.mediaTarget;
     event.preventDefault();
     void uploadExamMediaFiles(files, panel);
   }
@@ -1970,17 +2220,41 @@
     draggedQuestionId = null;
   }
 
-  function livePreviewQuestion() {
-    saveDrafts();
-    previewExam();
-  }
-
   function addTypedQuestion(type) {
     const question = modelApi.createQuestion({ type });
     state.exam.questions.push(question);
     state.selectedQuestionId = question.questionId;
+    revealQuestion(false);
+    state.questionCatalogOpen = false;
     saveDrafts();
     render();
+    focusQuestionPrompt();
+  }
+
+  function revealQuestion(bank) {
+    const key = bank ? 'bank-questions' : 'exam-questions';
+    const collection = bank ? state.bank.questions : state.exam.questions;
+    const selected = bank ? state.selectedBankQuestionId : state.selectedQuestionId;
+    state[bank ? 'bankQuery' : 'questionQuery'] = '';
+    if (state.questionPaging) state.questionPaging.limits[key] = (Math.floor(Math.max(0, collection.findIndex(question => question.questionId === selected)) / state.questionPaging.pageSize) + 1) * state.questionPaging.pageSize;
+  }
+
+  function resetQuestionLists() {
+    state.questionQuery = '';
+    state.bankQuery = '';
+    state.selectedBankQuestionId = '';
+    state.questionCatalogOpen = !window.matchMedia?.('(max-width: 1000px)').matches;
+    pagedListApi?.reset(state.questionPaging);
+  }
+
+  function focusQuestionPrompt() {
+    const prompt = elements.editor.querySelector('.assessment-editor > textarea');
+    prompt?.focus(); prompt?.select();
+  }
+
+  function focusQuestionEditor() {
+    const heading = elements.editor.querySelector('.exam-current-question-heading h3');
+    heading?.focus({ preventScroll: true }); heading?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
   }
 
   function handleEditorKeydown(event) {
@@ -2008,14 +2282,26 @@
 
   async function uploadExamMediaFiles(files, panel) {
     if (!panel || state.mediaUploading || !files.length) return;
-    const selected = files.slice(0, panel.dataset.examMediaScope === 'cover' ? 1 : 8);
+    const cover = panel.dataset.examMediaScope === 'cover';
+    const target = panel.querySelector('[data-exam-media-target]')?.value || state.mediaTarget || 'question';
+    const current = cover ? [] : imagesForTarget(mediaQuestion(panel), target) || [];
+    const limit = cover ? 1 : Math.max(0, Math.min(8, (target === 'question' ? 12 : 4) - current.length));
+    if (files.length > limit) {
+      examNotice('Sprawdź liczbę obrazów', limit
+        ? `Wybrano ${files.length}. W tym miejscu możesz dodać jednocześnie do ${limit}. Pozostałe pliki możesz wgrać do biblioteki.`
+        : 'Usuń jeden z przypisanych obrazów, aby dodać kolejny.', 'warning');
+      return;
+    }
+    const selected = files;
     const allowed = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml']);
     if (selected.some(file => !allowed.has(file.type) || file.size <= 0 || file.size > 4 * 1024 * 1024)) {
-      elements.status.className = 'exam-builder-status is-error';
-      elements.status.textContent = 'Wybierz obraz PNG, JPG, WebP, GIF lub SVG o rozmiarze do 4 MB.'; return;
+      examNotice('Nie dodano obrazu', 'Wybierz obraz PNG, JPG, WebP, GIF lub SVG o rozmiarze do 4 MB.', 'error'); return;
     }
     const destination = mediaDestination(panel), exam = state.exam;
     state.mediaUploading = true;
+    panel.setAttribute('aria-busy', 'true');
+    const dropzone = panel.querySelector('.exam-media-dropzone');
+    if (dropzone) { dropzone.setAttribute('aria-disabled', 'true'); dropzone.querySelector('strong').textContent = 'Dodawanie obrazów…'; }
     let uploadedCount = 0, owner;
     try {
       owner = await ensureMediaOwnerForPanel(panel);
@@ -2032,10 +2318,18 @@
       }
       if (owner.current()) elements.status.textContent = `Dodano obrazy: ${uploadedCount}. Zapisz szkic, aby zachować zmiany w pytaniach.`;
     } catch (error) {
-      if (state.exam === exam) { elements.status.classList.add('is-error'); elements.status.textContent = error.message || 'Nie udało się dodać obrazu. Spróbuj ponownie.'; }
+      if (state.exam === exam) examNotice('Nie dodano obrazu', error.message || 'Spróbuj ponownie.', 'error');
     } finally {
       state.mediaUploading = false;
-      if (state.exam === exam) { render(); if (uploadedCount) elements.badge.textContent = 'Niezapisane zmiany'; }
+      if (state.exam === exam) {
+        refreshMediaPanel(panel);
+        if (uploadedCount) {
+          const currentPanel = Array.from(elements.editor.querySelectorAll('[data-exam-media-scope]')).find(candidate => candidate.dataset.questionId === panel.dataset.questionId && candidate.dataset.questionScope === panel.dataset.questionScope);
+          const details = currentPanel?.closest('.exam-question-media-details'); if (details) details.open = true;
+        }
+        renderSummary();
+        if (uploadedCount) elements.badge.textContent = 'Niezapisane zmiany';
+      }
     }
   }
 
@@ -2058,14 +2352,14 @@
       }
       render();
     } else if (action === 'add-question') {
-      const question = modelApi.createQuestion(); state.exam.questions.push(question); state.selectedQuestionId = question.questionId; render();
-    } else if (action === 'select-question') { state.selectedQuestionId = questionId; render(); }
+      addTypedQuestion('single_choice');
+    } else if (action === 'select-question') { state.selectedQuestionId = questionId; state.questionCatalogOpen = false; render(); focusQuestionEditor(); }
     else if (action === 'duplicate-question') duplicateQuestion(state.exam.questions, questionId, false);
     else if (action === 'delete-question') deleteQuestion(state.exam.questions, questionId, false);
     else if (action === 'remove-bank-reference') { state.exam.questionRefs = state.exam.questionRefs.filter((id) => id !== questionId); render(); }
     else if (action === 'add-bank-question') {
-      const question = modelApi.createQuestion(); state.bank.questions.push(question); state.selectedBankQuestionId = question.questionId; state.bankDirty = true; render();
-    } else if (action === 'select-bank-question' || action === 'select-bank-reference') { state.selectedBankQuestionId = questionId; if (action === 'select-bank-question') render(); }
+      const question = modelApi.createQuestion(); state.bank.questions.push(question); state.selectedBankQuestionId = question.questionId; state.bankDirty = true; revealQuestion(true); render(); focusQuestionPrompt();
+    } else if (action === 'select-bank-question' || action === 'select-bank-reference') { state.selectedBankQuestionId = questionId; if (action === 'select-bank-reference') { state.tab = 'bank'; revealQuestion(true); } render(); focusQuestionEditor(); }
     else if (action === 'duplicate-bank-question') duplicateQuestion(state.bank.questions, questionId, true);
     else if (action === 'delete-bank-question') deleteQuestion(state.bank.questions, questionId, true);
     else if (action === 'use-bank-question') { if (!state.exam.questionRefs.includes(questionId)) state.exam.questionRefs.push(questionId); render(); }
@@ -2136,7 +2430,9 @@
     collection.splice(collection.indexOf(source) + 1, 0, clone);
     if (bank) { state.selectedBankQuestionId = clone.questionId; state.bankDirty = true; }
     else state.selectedQuestionId = clone.questionId;
+    revealQuestion(bank);
     render();
+    focusQuestionPrompt();
   }
 
   function deleteQuestion(collection, questionId, bank) {
@@ -2144,20 +2440,20 @@
     const index = collection.findIndex((question) => question.questionId === questionId);
     if (index < 0) return;
     collection.splice(index, 1);
+    const neighbor = collection[Math.min(index, collection.length - 1)]?.questionId || '';
     if (bank) {
       state.exam.questionRefs = state.exam.questionRefs.filter((id) => id !== questionId);
-      state.selectedBankQuestionId = collection[0]?.questionId || '';
+      state.selectedBankQuestionId = neighbor;
       state.bankDirty = true;
-    } else state.selectedQuestionId = collection[0]?.questionId || '';
+    } else state.selectedQuestionId = neighbor;
+    revealQuestion(bank);
     render();
   }
 
   function filterBank(query) {
-    const normalized = String(query || '').trim().toLocaleLowerCase('pl');
-    elements.editor.querySelectorAll('[data-bank-list] .exam-question-card').forEach((card, index) => {
-      const question = state.bank.questions[index];
-      card.hidden = Boolean(normalized) && !`${question.prompt} ${question.tags.join(' ')} ${question.categories.join(' ')}`.toLocaleLowerCase('pl').includes(normalized);
-    });
+    state.bankQuery = String(query || ''); pagedListApi?.reset(state.questionPaging, 'bank-questions');
+    const list = elements.editor.querySelector('[data-bank-list]');
+    if (list) renderQuestionList(list, true);
   }
 
   async function saveExam(status) {
@@ -2167,7 +2463,7 @@
     const current = () => state.exam === owner && owner.examId === id && state.repositoryId === repositoryId;
     const draft = { ...owner, status };
     const validation = modelApi.validateExam(draft, { allowDraft: status === 'draft' });
-    if (!validation.valid) { render(); elements.status.textContent = validation.errors[0].message; return; }
+    if (!validation.valid) { render(); examNotice('Sprawdź egzamin', validation.errors[0].message, 'error'); return; }
     const renamed = state.remoteSha && state.remoteExamId !== state.exam.examId;
     if (renamed && !window.confirm('ID wskazuje nową ścieżkę. Utworzyć nowy egzamin i pozostawić poprzedni bez zmian?')) return;
     state.saving = true; render();
@@ -2198,16 +2494,16 @@
       saveDrafts();
       await loadAssets(true, { keepBank: true });
       if (!current()) return;
-      elements.status.textContent = hasUnsavedExamChanges() || state.bankDirty
-        ? 'Wysłaną wersję zapisano. Nowsze zmiany nadal czekają na zapis.'
-        : status === 'published' ? 'Egzamin został opublikowany.' : 'Szkic egzaminu zapisano.';
+      const pending = hasUnsavedExamChanges() || state.bankDirty;
+      examNotice(pending ? 'Są nowsze zmiany' : status === 'published' ? 'Opublikowano egzamin' : 'Zapisano szkic',
+        pending ? 'Wysłaną wersję zapisano. Nowsze zmiany nadal czekają na zapis.'
+          : status === 'published' ? 'Egzamin został opublikowany.' : 'Szkic egzaminu zapisano.', pending ? 'warning' : 'success');
       window.document.dispatchEvent(new CustomEvent('chemdisk-content-changed', {
         detail: { kind: 'exam', repositoryId }
       }));
     } catch (error) {
       if (!current()) return;
-      elements.status.textContent = error.message || 'Nie udało się zapisać egzaminu.';
-      elements.status.classList.add('is-error');
+      examNotice('Błąd zapisu', error.message || 'Nie udało się zapisać egzaminu.', 'error');
     } finally { state.saving = false; if (current()) render(); }
   }
 
@@ -2217,12 +2513,12 @@
       return;
     }
     if (hasUnsavedExamChanges() || state.bankDirty) {
-      elements.status.textContent = 'Zapisz zmiany przed podglądem. Tekst i przypisane obrazy są jeszcze tylko w szkicu na tym urządzeniu.';
+      examNotice('Podgląd ucznia', 'Zapisz zmiany przed podglądem. Tekst i przypisane obrazy są jeszcze tylko w szkicu na tym urządzeniu.', 'warning');
       return;
     }
     const validation = modelApi.validateExam(state.exam);
     if (!validation.valid || !state.remoteSha || state.remoteExamId !== state.exam.examId) {
-      elements.status.textContent = validation.valid ? 'Zapisz egzamin przed podglądem.' : validation.errors[0].message;
+      examNotice('Podgląd ucznia', validation.valid ? 'Zapisz egzamin przed podglądem.' : validation.errors[0].message, 'warning');
       return;
     }
     const url = new URL(library.examUrl(state.exam.examId, state.repositoryId, modelApi.canonicalMaterialId(state.repositoryId, state.exam.examId)), window.location.origin);
@@ -2262,7 +2558,7 @@
   }
 
   function assetDeleted(asset) {
-    if (!asset?.filename) return;
+    if (!state.initialized || !asset?.filename) return;
     const repositoryId = asset.repositoryId || state.repositoryId;
     if (repositoryId !== state.repositoryId) return;
     state.assets = state.assets.filter((entry) => entry.filename !== asset.filename);
@@ -2511,10 +2807,7 @@
   }
 
   function dateTimeLocal(value) {
-    const timestamp = Date.parse(value || '');
-    if (!Number.isFinite(timestamp)) return '';
-    const date = new Date(timestamp - new Date(timestamp).getTimezoneOffset() * 60_000);
-    return date.toISOString().slice(0, 16);
+    return modelApi.localDateTime(value, state.exam?.availability?.timeZone || modelApi.DEFAULT_TIME_ZONE);
   }
 
   function formatDuration(seconds) {
@@ -2523,6 +2816,10 @@
     return minutes ? `${minutes} min ${value % 60} s` : `${value} s`;
   }
 
-  window.ChemExamBuilder = { activate, assetDeleted, deletionWarning, flush: saveDrafts, openAsset };
-  document.addEventListener('DOMContentLoaded', initialize);
+  function draftImageUsage(materialId, repositoryId) {
+    if (state.exam?.examId !== materialId || state.repositoryId !== repositoryId) return new Map();
+    return examImageUsage({ materialKind: 'exam', repositoryId });
+  }
+
+  window.ChemExamBuilder = { prepare: initialize, activate, assetDeleted, deletionWarning, draftImageUsage, flush: saveDrafts, openAsset };
 })();

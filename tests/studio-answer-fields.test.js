@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
 const model = require('../public/members/module/studio/exam-model.js');
 const engine = require('../netlify/exam-common.js');
 
@@ -77,6 +78,65 @@ test('multiple choices allow independent ticks and preserve their IDs after text
   assert.equal(question.correctAnswerIds.length, 2);
   ticks[0].checked = false; ticks[0].events.change();
   assert.deepEqual(Array.from(question.correctAnswerIds), [question.options[2].answerId]);
+});
+
+test('choice controls have a visible correctness label and update their state without rebuilding the text fields', () => {
+  const question = model.createQuestion({ type: 'multiple_choice', questionId: 'q-visible-key' });
+  const host = fields().exam(question, () => {}), editors = host.querySelectorAll('textarea');
+  const labels = host.querySelectorAll('.answer-choice-toggle');
+  assert.ok(labels.every(label => label.querySelector('.answer-choice-correct-label').textContent === 'Poprawna'));
+  assert.equal(labels[0].attributes['data-state'], 'correct');
+  assert.equal(labels[1].attributes['data-state'], 'not-selected');
+  const ticks = host.querySelectorAll('input');
+  ticks[0].checked = false; ticks[0].events.change();
+  assert.equal(labels[0].attributes['data-state'], 'not-selected');
+  assert.equal(host.querySelector('.answer-warning').hidden, false);
+  ticks[1].checked = true; ticks[1].events.change();
+  assert.equal(labels[1].attributes['data-state'], 'correct');
+  assert.equal(host.querySelector('.answer-warning').hidden, true);
+  assert.equal(host.querySelectorAll('textarea')[0], editors[0]);
+  assert.equal(host.querySelectorAll('textarea')[1], editors[1]);
+});
+
+test('compact choice tools keep equation insertion, keyboard adding, reorder focus and media ownership', t => {
+  const dom = new JSDOM('<main></main>', { url: 'https://course.example/members/module/studio/', runScripts: 'outside-only', pretendToBeVisual: true });
+  t.after(() => dom.window.close());
+  const w = dom.window, read = file => fs.readFileSync(require.resolve(`../public/${file}`), 'utf8');
+  for (const file of ['assets/js/assessment-text.js', 'members/module/studio/assessment-editor.js', 'members/module/studio/answer-fields.js']) w.eval(read(file));
+  const question = model.createQuestion({ questionId: 'q-compact' }), ids = question.options.map(option => option.answerId), media = [];
+  const host = w.ChemAnswerFields.exam(question, () => {}, { onMedia: target => media.push(target) });
+  w.document.querySelector('main').append(host);
+  let first = host.querySelector('textarea'); first.focus(); first.setSelectionRange(0, first.value.length);
+  host.querySelectorAll('.answer-choice-correct-label')[1].click();
+  assert.deepEqual(Array.from(question.correctAnswerIds), [ids[1]]);
+  assert.equal(host.querySelectorAll('.answer-choice-toggle input')[0].checked, false);
+  assert.equal(host.querySelectorAll('.answer-choice-toggle input')[1].checked, true);
+  assert.equal(host.querySelector('textarea'), first, 'Selecting the visible correctness label keeps the editor nodes');
+  const formula = host.querySelector('.answer-choice-actions .assessment-equation-trigger');
+  assert.equal(formula.textContent, 'fx');
+  assert.equal(formula.getAttribute('aria-label'), 'Wstaw wzór do odpowiedzi A');
+  assert.equal(host.querySelector('.answer-field > .assessment-equation-trigger'), null);
+  assert.equal(host.querySelector('.answer-field > span').className, 'sr-only');
+  formula.click();
+  const dialog = w.document.querySelector('.assessment-equation-dialog'); assert.ok(dialog);
+  const expression = dialog.querySelector('textarea[aria-label="Wzór matematyczny"]');
+  expression.value = 'x^{2}'; expression.dispatchEvent(new w.Event('input', { bubbles: true }));
+  [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Wstaw do wybranego pola').click();
+  assert.equal(question.options[0].text, '\\(x^{2}\\)');
+  assert.equal(w.document.activeElement, first);
+  host.querySelector('[aria-label="Przenieś niżej odpowiedź A"]').click();
+  assert.equal(question.options[1].answerId, ids[0]);
+  assert.deepEqual(Array.from(question.correctAnswerIds), [ids[1]]);
+  assert.equal(w.document.activeElement, host.querySelectorAll('textarea')[1]);
+  host.querySelector('[data-answer-target="answer:' + ids[0] + '"] [aria-label^="Obrazy odpowiedzi"]').click();
+  assert.deepEqual(media, ['answer:' + ids[0]]);
+  first = host.querySelectorAll('textarea')[1];
+  const keyboard = new w.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true });
+  first.dispatchEvent(keyboard);
+  assert.equal(keyboard.defaultPrevented, true);
+  assert.equal(question.options.length, ids.length + 1);
+  assert.equal(new Set(question.options.map(option => option.answerId)).size, question.options.length);
+  assert.equal(w.document.activeElement, host.querySelectorAll('textarea')[question.options.length - 1]);
 });
 
 test('ordering buttons change the answer key without replacing item IDs or images', () => {

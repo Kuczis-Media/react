@@ -42,6 +42,7 @@ function validateDefinition(value, expectedQuizId = '') {
   if (!object(value.settings)) return invalid();
   if (!Number.isInteger(value.settings.passingScore) || value.settings.passingScore < 0 || value.settings.passingScore > 100) return invalid();
   if (typeof value.settings.shuffleQuestions !== 'boolean' || typeof value.settings.showFeedback !== 'boolean' || typeof value.settings.allowRetry !== 'boolean') return invalid();
+  if (value.settings.studySchedule !== undefined && !require('../public/assets/js/study-scheduler').validSettings(value.settings.studySchedule)) return invalid();
   if (!Array.isArray(value.questions) || !value.questions.length || value.questions.length > 200) return invalid();
 
   const ids = new Set();
@@ -50,6 +51,9 @@ function validateDefinition(value, expectedQuizId = '') {
     ids.add(question.questionId);
     if (question.tags !== undefined && (!Array.isArray(question.tags) || question.tags.length > 20 || question.tags.some((tag) => !string(tag, 60, true)))) return invalid();
     if (!QUESTION_TYPES.has(question.type) || !string(question.prompt, 3000, question.type !== 'flashcard')) return invalid();
+    if ((question.aiHelpEnabled !== undefined && typeof question.aiHelpEnabled !== 'boolean')
+      || (question.aiIncludeContent !== undefined && typeof question.aiIncludeContent !== 'boolean')
+      || (question.aiContext !== undefined && !string(question.aiContext, 16_000))) return invalid();
     if (value.mode === 'deck' && !practice.DECK_TYPES.includes(question.type)) return invalid();
     if (!Number.isFinite(question.points) || question.points < 0 || question.points > 10_000 || typeof question.required !== 'boolean') return invalid();
     if (!validImage(question.image) || !string(question.explanation, 3000)) return invalid();
@@ -67,7 +71,6 @@ function validateDefinition(value, expectedQuizId = '') {
       if (!Number.isInteger(config.maxTypos) || config.maxTypos < 0 || config.maxTypos > 2) return invalid();
     }
     if (question.type === 'flashcard') {
-      if (question.aiHelpEnabled !== undefined && typeof question.aiHelpEnabled !== 'boolean') return invalid();
       if (question.points !== 0 || question.required !== false || question.options.length || question.acceptedAnswers.length) return invalid();
       for (const side of ['front', 'back']) {
         const face = question[side];
@@ -144,6 +147,7 @@ function publicDefinition(definition) {
   // Do not reuse this contract for exams, which have a separate safeQuestion.
   const result = structuredClone(definition);
   result.questions.forEach((question) => {
+    delete question.aiContext;
     if (question.type !== 'open') return;
     delete question.answerKey;
     delete question.aiInstruction;

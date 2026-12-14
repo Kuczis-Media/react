@@ -20,6 +20,7 @@ exports.handler = async (event = {}, context = {}) => {
         }))
       ]);
       const control = stored.status === 'fulfilled' ? stored.value.publication : null;
+      const blobAvailable = stored.status === 'fulfilled' && !stored.value.draftUnavailable;
       const blobActive = control?.mode === 'netlify-blobs';
       const published = blobActive ? control.model : remote.status === 'fulfilled' ? remote.value.model : null;
       const draft = stored.status === 'fulfilled' && stored.value.draftExists
@@ -27,20 +28,21 @@ exports.handler = async (event = {}, context = {}) => {
       return json({
         draft,
         published,
-        storage: stored.status === 'fulfilled' ? { available: true } : { available: false, error: 'LANDING_STORAGE_UNAVAILABLE' },
+        storage: blobAvailable ? { available: true } : { available: false, error: stored.status === 'fulfilled' ? 'LANDING_DRAFT_UNAVAILABLE' : 'LANDING_STORAGE_UNAVAILABLE' },
         publication: {
-          available: stored.status === 'fulfilled' || remote.status === 'fulfilled',
+          available: blobAvailable || remote.status === 'fulfilled',
           mode: blobActive || remote.status !== 'fulfilled' ? 'netlify-blobs' : 'static-github',
           activeMode: control?.mode || 'static-github', version: control?.version ?? null,
+          ...(control?.legacy ? { legacy: true } : {}),
           sha: remote.status === 'fulfilled' ? remote.value.sha : null,
           routeSha: remote.status === 'fulfilled' ? remote.value.route.sha : null,
-          modes: { 'netlify-blobs': stored.status === 'fulfilled', 'static-github': remote.status === 'fulfilled' },
+          modes: { 'netlify-blobs': blobAvailable, 'static-github': remote.status === 'fulfilled' },
           ...(remote.status === 'rejected' ? { githubError: remote.reason?.code || 'LANDING_STATIC_PUBLISH_FAILED' } : {})
         },
         staticConfigUrl: remote.status === 'fulfilled' ? deliveryModel.rawUrl(remote.value.route.settings.target) : siteAssets.publicConfiguration().landingConfigUrl
       });
     }
-    const guard = mutationGuard(event, { maxBodyBytes: 64_000 });
+    const guard = mutationGuard(event, { maxBodyBytes: landing.MAX_MODEL_BYTES + 64 * 1024 });
     if (!guard.ok) return responseForFailure(guard);
     const parsed = parseJsonBody(event);
     if (!parsed.ok) return responseForFailure(parsed);

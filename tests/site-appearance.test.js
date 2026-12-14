@@ -77,10 +77,12 @@ function builderFixture(search = '') {
     });
     return nodes.get(id);
   }
+  const navigation = [];
   const context = {
     document: { getElementById: node, querySelector: () => null, querySelectorAll: () => [], addEventListener() {} },
     URL, URLSearchParams, crypto: { randomUUID: () => 'test-preview-token' },
-    location: { search, origin: 'https://course.example' },
+    location: { search, origin: 'https://course.example', href: `https://course.example/members/module/studio/landing/${search}` },
+    history: { replaceState(_state, _title, url) { navigation.push(String(url)); }, pushState(_state, _title, url) { navigation.push(String(url)); } },
     NextMedAppearance: appearance, addEventListener() {}, clearTimeout() {},
     setTimeout(fn) { timers.push(fn); return timers.length; }
   };
@@ -97,7 +99,7 @@ function builderFixture(search = '') {
   `;
   vm.runInNewContext(source.replace(/\}\)\(\);\s*$/, `${hooks}})();`), context);
   context.testBuilder.setup(landing.defaultModel());
-  return { node, timers, api: context.testBuilder, snapshot: () => JSON.parse(JSON.stringify(context.testBuilder.snapshot())) };
+  return { node, timers, navigation, api: context.testBuilder, snapshot: () => JSON.parse(JSON.stringify(context.testBuilder.snapshot())) };
 }
 
 test('builder deep link, color inputs and presets edit only the selected dashboard palette without network', () => {
@@ -127,6 +129,7 @@ test('switching scope is read-only; explicit copy, reset and JSON reload retain 
   const before = fixture.snapshot();
   fixture.node('palette-scope').value = 'studio';
   fixture.node('palette-scope').events.change();
+  assert.equal(new URL(fixture.navigation.at(-1)).searchParams.get('palette'), 'studio');
   assert.deepEqual(fixture.snapshot(), before);
   fixture.node('branding-background').value = '#abcdef';
   fixture.node('branding-background').events.input();

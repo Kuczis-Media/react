@@ -133,7 +133,7 @@ async function load(store, auth, repo, deck, inspect = false) {
     if (old?.value?.generation !== ctx.generation || JSON.stringify(old?.value?.buckets) !== JSON.stringify(buckets) || old?.value?.title !== ctx.definition.metadata.title || old?.value?.participantRole !== ctx.participantRole || old?.value?.questionStatsVersion !== 1) await indexUpdate(store, auth.userId, repo, deck, ctx, buckets);
     try { await cleanupLegacy(store, auth.userId, repo, deck, ctx); } catch (_) { /* Retry bounded cleanup on the next study opening. */ }
   }
-  return { records, resetVersions, repositoryId: repo, enabled: ctx.enabled, generation: ctx.generation || '', summary: scheduler.stats(ctx.cards, records), serverNow: new Date().toISOString() };
+  return { records, resetVersions, repositoryId: repo, enabled: ctx.enabled, generation: ctx.generation || '', summary: scheduler.stats(ctx.cards, records), studySchedule: scheduler.normalizeSettings(ctx.definition.settings.studySchedule), serverNow: new Date().toISOString() };
 }
 async function save(store, auth, repo, deck, body) {
   if (!Array.isArray(body.reviews) || !body.reviews.length || body.reviews.length > 20 || typeof body.generation !== 'string') failure('INVALID_REVIEWS');
@@ -172,7 +172,7 @@ async function save(store, auth, repo, deck, body) {
         }
         const q = byId.get(event.cardId), objective = ['single', 'multiple', 'text'].includes(q.type);
         const correct = objective ? practice.evaluate(q, event.answer).correct : null;
-        next[event.cardId] = scheduler.review(next[event.cardId], correct === false ? 1 : event.grade, now, event.answer, correct);
+        next[event.cardId] = scheduler.review(next[event.cardId], correct === false ? 1 : event.grade, now, event.answer, correct, { schedule: ctx.definition.settings.studySchedule });
         receipts.add(event.eventId);
       }
       if (Object.keys(next).length > 1200) failure('STUDY_SHARD_FULL', 413);
@@ -207,7 +207,7 @@ async function save(store, auth, repo, deck, body) {
     document.lastActivityAt = new Date(now).toISOString(); return { document, result: true };
   });
   if (!synced.result) failure('STUDY_RESET', 409);
-  return { saved: true, records, resetVersions };
+  return { saved: true, records, resetVersions, studySchedule: scheduler.normalizeSettings(ctx.definition.settings.studySchedule) };
 }
 async function list(store, auth, cursor) {
   if (cursor && !/^offset:\d{1,9}$/.test(cursor)) failure('INVALID_CURSOR');

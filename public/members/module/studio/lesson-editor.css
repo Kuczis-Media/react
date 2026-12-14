@@ -1,0 +1,196 @@
+/* Lesson editor chrome. Authored slide colours and typography remain independent. */
+#lesson-workspace .workspace-toolbar h1 { font-size: 22px; letter-spacing: -.025em; }
+#lesson-workspace .workspace-toolbar, #lesson-workspace .workspace-toolbar .toolbar-actions { overflow: visible; }
+#lesson-workspace .button { box-shadow: none; }
+#lesson-workspace .canvas-panel { background: var(--chem-surface-soft); }
+#lesson-workspace .builder-layout { min-width: 0; }
+#lesson-workspace :is(.canvas-panel, .palette-panel, .inspector-panel) { min-width: 0; }
+#lesson-workspace .palette-group-featured { background: transparent; border-color: var(--chem-line); }
+#lesson-workspace .palette-grid { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+#lesson-workspace .palette-item { display: flex; flex-direction: row; align-items: center; justify-content: flex-start; min-height: 54px; gap: 10px; text-align: left; border-color: transparent; background: transparent; padding: 10px 8px; }
+#lesson-workspace .palette-item-wide { grid-column: auto; }
+#lesson-workspace .palette-item > span:last-child { min-width: 0; }
+#lesson-workspace .palette-item:hover { border-color: var(--chem-line); background: var(--chem-surface-soft); transform: none; }
+#lesson-workspace .palette-symbol { width: 28px; height: 28px; flex: 0 0 28px; margin: 0; color: var(--chem-muted); background: var(--chem-surface-soft); border: 1px solid var(--chem-line); border-radius: 6px; }
+#lesson-workspace .palette-item-featured { box-shadow: none; }
+#lesson-workspace .lesson-document-settings { padding: 16px; border-radius: 10px; box-shadow: none; }
+#lesson-workspace .lesson-document-options { grid-column: 1 / -1; min-width: 0; border-top: 1px solid var(--chem-line); padding-top: 10px; }
+.lesson-document-options > summary { color: var(--chem-muted); font-size: 12px; cursor: pointer; line-height: 1.6; }
+.lesson-document-options[open] > summary { margin-bottom: 14px; }
+#lesson-workspace .lesson-document-options .lesson-navigation-setting { margin-top: 12px; padding: 12px 0 0; border: 0; border-top: 1px solid var(--chem-line); border-radius: 0; background: transparent; }
+.lesson-quick-insert { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; padding: 0 0 14px; }
+.lesson-quick-insert button { padding: 9px 11px; min-height: 38px; border: 1px solid var(--chem-line); border-radius: 7px; color: var(--chem-text); background: var(--chem-surface); font: inherit; font-size: 12px; cursor: pointer; }
+.lesson-quick-insert button:hover { border-color: var(--chem-primary); }
+.lesson-quick-insert > span { flex-basis: 100%; color: var(--chem-muted); font-size: 11px; line-height: 1.6; padding-top: 3px; }
+#lesson-workspace .lesson-slide { border-radius: 10px; overflow: hidden; }
+#lesson-workspace .slide-header { background: var(--chem-surface); gap: 9px; }
+#lesson-workspace .slide-index { color: var(--chem-muted); border: 1px solid var(--chem-line); background: var(--chem-surface-soft); border-radius: 6px; }
+#lesson-workspace .lesson-canvas .lesson-block { box-shadow: none; }
+#lesson-workspace .node-symbol { background: var(--chem-surface-soft); color: var(--chem-muted); border-radius: 6px; }
+#lesson-workspace .node-action { border-radius: 6px; min-width: 30px; min-height: 32px; }
+#lesson-workspace .lesson-select { display: flex; align-items: center; min-width: 0; flex: 1; padding: 3px 0; gap: 9px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#lesson-workspace .lesson-select .node-copy { min-width: 0; flex: 1; }
+#lesson-workspace .lesson-select strong { overflow-wrap: anywhere; }
+#lesson-workspace .question-starter { padding: 14px; background: transparent; border: 1px dashed var(--chem-line); border-radius: 8px; }
+#lesson-workspace .question-starter-copy strong { font-size: 12px; }
+#lesson-workspace .question-starter-actions { gap: 6px; }
+#lesson-workspace .question-starter-actions .mini-button { background: var(--chem-surface); border: 1px solid var(--chem-line); border-radius: 6px; min-height: 36px; font-size: 11px; }
+#lesson-workspace .inspector-form { gap: 16px; }
+#lesson-workspace .lesson-image-source-card { min-width: 0; gap: 12px; padding: 14px; border-radius: 10px; background: var(--chem-surface-soft); }
+#lesson-workspace .lesson-image-source-card > input[hidden], #lesson-workspace .lesson-image-thumb[hidden] { display: none; }
+#lesson-workspace .lesson-image-source-card code { font-size: 11px; }
+#lesson-workspace .lesson-image-thumb { display: block; width: 100%; max-height: 168px; object-fit: contain; border-radius: 7px; background: var(--chem-surface); }
+#lesson-workspace .lesson-image-source-actions { display: flex; flex-wrap: wrap; margin: 0; }
+#lesson-workspace .lesson-image-source-actions .button { flex: 1 1 auto; min-height: 42px; padding-inline: 9px; font-size: 13px; }
+#lesson-workspace .lesson-image-source-card small, .lesson-image-external summary { font-size: 12px; line-height: 1.55; color: var(--chem-muted); }
+#lesson-workspace .lesson-image-status:empty { display: none; }
+#lesson-workspace .lesson-image-source-card .lesson-image-status:not(:empty) { padding-top: 9px; border-top: 1px solid var(--chem-line); color: var(--chem-text); font-weight: 550; }
+#lesson-workspace .is-image-drop { outline: 2px dashed var(--chem-primary); outline-offset: -3px; background: var(--chem-primary-soft); }
+#lesson-workspace .lesson-image-external summary { cursor: pointer; }
+#lesson-workspace .lesson-image-external .field { margin-top: 10px; }
+#lesson-workspace .open-answer-editor-section { padding: 13px; border-radius: 8px; background: var(--chem-surface); }
+#lesson-workspace .open-answer-workflow-actions { border-radius: 8px; background: var(--chem-surface-soft); border-color: var(--chem-line); }
+.open-answer-review-offer > strong { display: block; font-size: 13px; }
+.open-answer-review-choices { display: flex; flex-wrap: wrap; gap: 7px; }
+#lesson-workspace .open-answer-review-choices .button { width: auto; flex: 1 1 auto; font-size: 12px; }
+.lesson-view-switch { display: none; }
+@media (max-width: 960px) {
+  #lesson-workspace .lesson-preview-body.is-canvas-layout { display: grid; gap: 16px; aspect-ratio: auto; min-height: 0; overflow: visible; background-image: none; }
+  #lesson-workspace .lesson-preview-body.is-canvas-layout .lesson-canvas-element { position: relative; left: auto; top: auto; width: auto; height: auto; min-height: 0; overflow: visible; }
+}
+
+/* One active panel avoids a long stack of sidebars on touch screens. */
+.lesson-task-card-heading { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; }
+#lesson-workspace .lesson-task-card { display: block; padding: 0; border-radius: 10px; background: var(--chem-surface); }
+.lesson-task-card > .lesson-task-card-heading { padding: 12px 14px; border-bottom: 1px solid var(--chem-line); }
+.lesson-task-inline-editor { display: grid; gap: 18px; min-width: 0; padding: 18px; cursor: default; }
+.lesson-task-inline-editor label { min-width: 0; }
+.lesson-task-inline-editor :is(.lesson-task-kind, .lesson-task-question) { display: grid; gap: 7px; color: var(--chem-muted); font-size: 12px; font-weight: 650; }
+.lesson-task-kind select { width: auto; max-width: 100%; justify-self: start; }
+#lesson-workspace .lesson-task-inline-editor :is(textarea, select) { display: block; width: 100%; min-width: 0; max-width: 100%; color: var(--chem-text); border: 1px solid var(--chem-line); border-radius: 7px; background: var(--chem-surface); padding: 10px 12px; font: inherit; font-size: 14px; font-weight: 400; line-height: 1.6; box-sizing: border-box; }
+#lesson-workspace .lesson-task-inline-editor select { width: auto; min-height: 42px; }
+#lesson-workspace .lesson-task-inline-editor textarea { min-height: 64px; resize: vertical; cursor: text; }
+#lesson-workspace .lesson-task-question textarea { min-height: 84px; font-size: 15px; }
+.lesson-task-answers { display: grid; gap: 9px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.lesson-task-answers legend { width: 100%; margin-bottom: 10px; font-size: 12px; font-weight: 650; color: var(--chem-text); }
+.lesson-task-answers legend small { float: right; color: var(--chem-muted); font-size: 11px; font-weight: 400; }
+.lesson-task-answer { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 7px; border: 1px solid var(--chem-line); border-radius: 9px; background: var(--chem-surface); }
+.lesson-task-answer.is-correct { border-color: color-mix(in srgb, var(--chem-primary) 65%, var(--chem-line)); background: color-mix(in srgb, var(--chem-primary) 5%, var(--chem-surface)); }
+.lesson-task-key { position: relative; display: grid; align-self: stretch; place-items: center; cursor: pointer; }
+.lesson-task-key input { position: absolute; width: 100%; height: 100%; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.lesson-task-key span { display: grid; place-items: center; width: 32px; height: 32px; color: var(--chem-muted); border: 1px solid var(--chem-line); border-radius: 50%; font-size: 12px; font-weight: 650; pointer-events: none; }
+.lesson-task-key:has(:checked) span { color: var(--chem-surface); background: var(--chem-primary); border-color: var(--chem-primary); }
+.lesson-task-key:has(:focus-visible) span { outline: 3px solid var(--chem-primary-soft); outline-offset: 3px; }
+#lesson-workspace .lesson-task-answer textarea { border-color: transparent; background: transparent; min-height: 54px; padding: 7px; }
+#lesson-workspace .lesson-task-answer textarea:focus { background: var(--chem-surface); border-color: var(--chem-primary); outline: none; }
+.lesson-task-answer-actions { display: flex; align-items: center; gap: 3px; }
+.lesson-task-inline-editor button { min-width: 30px; min-height: 36px; border: 1px solid var(--chem-line); border-radius: 6px; background: var(--chem-surface); color: var(--chem-muted); font: inherit; font-size: 12px; cursor: pointer; }
+.lesson-task-inline-editor button:hover:not(:disabled) { color: var(--chem-text); border-color: var(--chem-primary); }
+.lesson-task-inline-editor button:disabled { opacity: .35; cursor: default; }
+.lesson-task-answer-footer { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.lesson-task-answer-footer > span { color: var(--chem-muted); font-size: 11px; }
+.lesson-task-answer-footer button, .lesson-task-bulk button { padding: 8px 12px; min-height: 40px; }
+.lesson-task-bulk { border-top: 1px solid var(--chem-line); padding-top: 12px; color: var(--chem-muted); font-size: 12px; }
+.lesson-task-bulk > summary { cursor: pointer; }
+.lesson-task-bulk p { line-height: 1.6; margin: 10px 0; }
+.lesson-task-bulk button { margin-top: 10px; }
+.lesson-task-bulk [role="status"] { color: var(--chem-danger); }
+#lesson-workspace .task-answer-editor { padding: 0; border: 0; background: transparent; }
+#lesson-workspace .task-option-editor-row { grid-template-columns: 32px minmax(0, 1fr) 28px; gap: 7px; border: 1px solid var(--chem-line); border-radius: 8px; padding: 7px; }
+#lesson-workspace .task-option-editor-row:has(:checked) { border-color: var(--chem-primary); }
+#lesson-workspace .task-option-editor-row textarea { min-height: 72px; border: 0; box-shadow: none; resize: vertical; }
+#lesson-workspace .task-correct-mark { font-size: 12px; }
+@media (max-width: 540px) {
+  .lesson-task-inline-editor { padding: 12px; gap: 15px; }
+  .lesson-task-answer { grid-template-columns: 32px minmax(0, 1fr); gap: 5px; }
+  .lesson-task-answer-actions { grid-column: 2; justify-content: flex-end; }
+  .lesson-task-answer-actions button { min-width: 40px; min-height: 40px; }
+  #lesson-workspace .lesson-task-inline-editor :is(textarea, select) { font-size: 16px; }
+  .lesson-task-answers legend small { display: block; float: none; margin-top: 5px; }
+}
+@media (max-width: 1180px) {
+  #lesson-workspace { height: auto; overflow: visible; }
+  #lesson-workspace .builder-layout { height: auto; }
+  #lesson-workspace .workspace-toolbar { padding: 14px 18px; }
+  #lesson-workspace .workspace-toolbar { height: auto; overflow: visible; }
+  #lesson-workspace .workspace-toolbar .toolbar-actions { flex-wrap: wrap; overflow: visible; }
+  #lesson-workspace .workspace-toolbar-toggle { display: none; }
+  #lesson-workspace.is-toolbar-collapsed .workspace-toolbar-toggle { display: inline-flex; }
+  .lesson-view-switch { position: sticky; top: var(--studio-header-height); z-index: 31; display: flex; gap: 3px; padding: 8px 14px; border-bottom: 1px solid var(--chem-line); background: var(--chem-surface); }
+  .lesson-view-switch button { min-width: 0; flex: 1; min-height: 42px; padding: 8px 10px; color: var(--chem-muted); background: transparent; border: 1px solid transparent; border-radius: 7px; font: inherit; font-size: 13px; cursor: pointer; }
+  .lesson-view-switch button[aria-pressed="true"] { color: var(--chem-text); border-color: var(--chem-line); background: var(--chem-surface-soft); font-weight: 650; }
+  #lesson-workspace .builder-layout { display: block; }
+  #lesson-workspace .builder-layout > :is(.palette-panel, .canvas-panel, .inspector-panel) { display: none; position: relative; top: auto; width: 100%; height: auto; min-height: 0; border: 0; }
+  #lesson-workspace[data-lesson-view="canvas"] .builder-layout > .canvas-panel,
+  #lesson-workspace[data-lesson-view="palette"] .builder-layout > .palette-panel,
+  #lesson-workspace:is([data-lesson-view="inspector"], [data-lesson-view="preview"]) .builder-layout > .inspector-panel { display: block; }
+  #lesson-workspace .canvas-panel { padding: 20px; overflow: visible; }
+  #lesson-workspace .palette-panel .panel-heading, #lesson-workspace .inspector-panel-heading { padding: 16px 20px; }
+  #lesson-workspace .palette-panel .panel-heading > :first-child { display: grid; }
+  #lesson-workspace .builder-layout .panel-collapse-button, #lesson-workspace .inspector-resize-handle { display: none; }
+  #lesson-workspace .palette-panel > :not(.panel-heading),
+  #lesson-workspace .inspector-panel > :is(.inspector-content, .preview-content):not([hidden]) { display: block; }
+  #lesson-workspace .palette-panel .palette-search { display: flex; margin: 0 20px 14px; }
+  #lesson-workspace .palette-panel .lesson-palette-scroll { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; height: auto; max-height: none; overflow: visible; padding: 14px 20px 28px; }
+  #lesson-workspace .palette-group { min-width: 0; margin: 0; }
+  #lesson-workspace .palette-grid { grid-template-columns: minmax(0, 1fr); }
+  #lesson-workspace .palette-item-wide { grid-column: 1 / -1; }
+  #lesson-workspace .lesson-repository-library { margin: 0 20px; }
+  #lesson-workspace .inspector-tabs { display: none; }
+  #lesson-workspace :is(.inspector-content, .preview-content) { max-width: 900px; max-height: none; min-height: 0; margin: 0 auto; padding: 20px; }
+  #lesson-workspace .inspector-form { max-width: 720px; margin: 0 auto; }
+  #lesson-workspace .lesson-preview-shell { border-radius: 10px; }
+  #lesson-workspace .lesson-preview-body { padding: clamp(16px, 3vw, 32px); }
+  #lesson-workspace .toolbar-actions > .button { min-height: 42px; }
+}
+@media (max-width: 540px) {
+  #lesson-workspace .workspace-toolbar { gap: 10px; padding: 14px 12px; }
+  #lesson-workspace .workspace-toolbar h1 { font-size: 20px; }
+  #lesson-workspace .toolbar-actions { width: 100%; gap: 6px; }
+  #lesson-workspace .toolbar-actions > .button { padding: 9px; font-size: 11px; }
+  #lesson-workspace .button-new-lesson { order: 1; }
+  #lesson-workspace .toolbar-overflow > summary { min-height: 42px; padding: 9px; }
+  #lesson-workspace .lesson-view-switch { padding: 7px 8px; gap: 1px; }
+  #lesson-workspace .lesson-view-switch button { padding: 8px 5px; font-size: 11px; }
+  #lesson-workspace .canvas-panel { padding: 14px 10px 28px; }
+  #lesson-workspace .lesson-document-settings { padding: 12px; }
+  #lesson-workspace .palette-panel .lesson-palette-scroll { grid-template-columns: 1fr; }
+  #lesson-workspace .palette-item { min-height: 58px; }
+  #lesson-workspace .lesson-slide :is(.slide-header, .node-header), #lesson-workspace .lesson-block:not(.task-block) { flex-wrap: wrap; gap: 7px; }
+  #lesson-workspace .lesson-select { flex-basis: calc(100% - 75px); }
+  #lesson-workspace .node-actions { flex-basis: 100%; justify-content: flex-end; gap: 5px; }
+  #lesson-workspace .node-actions .node-action { width: 40px; min-height: 40px; }
+  #lesson-workspace .slide-blocks { padding: 8px; }
+  #lesson-workspace :is(.inspector-content, .preview-content) { padding: 14px 10px 28px; }
+  #lesson-workspace :is(input:not([type="checkbox"]):not([type="color"]):not([type="range"]), select, textarea) { font-size: 16px; }
+  #lesson-workspace .field-row { grid-template-columns: minmax(0, 1fr); }
+  #lesson-workspace .stable-question-id-row { flex-wrap: wrap; }
+  #lesson-workspace .lesson-quick-insert button { min-height: 42px; font-size: 11px; flex: 1 1 auto; }
+}
+
+#lesson-workspace .lesson-image-location {
+  font-size: 12px; color: var(--chem-primary); overflow-wrap: anywhere;
+}
+#lesson-workspace .filename-field small { font-size: 11px; line-height: 1.45; }
+#lesson-workspace .lesson-document-options > summary { font-weight: 600; color: var(--chem-text); }
+#lesson-workspace .lesson-quick-insert > span {
+  order: -1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0;
+  color: var(--chem-muted); font-weight: 550; font-size: 12px;
+}
+#lesson-workspace .canvas-topline > div small { display: none; }
+#lesson-workspace .canvas-topline > div strong { font-size: 16px; }
+#lesson-workspace .lesson-quick-insert button { font-weight: 550; }
+#lesson-workspace .lesson-quick-insert button:hover { color: var(--chem-primary); background: var(--chem-primary-soft); }
+#lesson-workspace .lesson-slide:has(.is-selected) .slide-index,
+#lesson-workspace .lesson-slide.is-selected .slide-index {
+  background: var(--chem-primary-soft); color: var(--chem-primary); border-color: transparent;
+}
+#lesson-workspace .lesson-slide > .slide-header { background: color-mix(in srgb, var(--chem-surface-soft) 64%, var(--chem-surface)); }
+@media (max-width: 600px) {
+  #lesson-workspace .lesson-document-settings { gap: 10px; }
+  #lesson-workspace .lesson-quick-insert { gap: 6px; padding-bottom: 4px; }
+  #lesson-workspace .lesson-quick-insert button { padding: 8px; }
+  #lesson-workspace .lesson-view-switch button[aria-pressed="true"] {
+    color: var(--chem-primary); background: var(--chem-primary-soft); border-color: transparent;
+  }
+}

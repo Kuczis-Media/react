@@ -89,7 +89,8 @@ test('students can only read published active decks and cannot create, edit or d
   assert.equal((await endpoint.handler(event, {})).statusCode, 401);
   const downloaded = await endpoint.handler(event, context);
   assert.equal(downloaded.statusCode, 200, downloaded.body);
-  assert.deepEqual(JSON.parse(downloaded.body).quiz, value);
+  const expectedPublic = structuredClone(value); expectedPublic.questions.forEach(question => { delete question.aiContext; });
+  assert.deepEqual(JSON.parse(downloaded.body).quiz, expectedPublic);
   value.metadata.active = false;
   assert.equal((await endpoint.handler(event, context)).statusCode, 404);
   assert.equal((await endpoint.handler({ ...event, queryStringParameters: { quiz: value.quizId, preview: '1' } }, context)).statusCode, 403);
@@ -189,6 +190,37 @@ test('inline AI is opt-in, sends only explicit questions, retains failed input a
   assert.equal(calls[2][0], q.questionId); assert.equal(calls[2][1], 'A wiązania?');
   assert.deepEqual(JSON.parse(JSON.stringify(calls[2][2])), [{ role: 'user', content: 'Dlaczego?' }, { role: 'assistant', content: '**Woda** to H₂O.' }]);
   const signal = calls[2][3]; card.dispose(); assert.equal(signal.aborted, true); complete(); await tick();
+});
+
+test('AI client never starts or completes a paid request after leaving a card during authentication', async t => {
+  const w = browser(t); let authenticate, requests = 0;
+  w.ChemAuth = { getAccessToken: () => new Promise(resolve => { authenticate = resolve; }) };
+  w.fetch = async () => { requests++; return { ok: true, json: async () => ({ text: 'Spóźniona odpowiedź' }) }; };
+  const ask = w.ChemQuizFlashcards.aiClient({ repositoryId: 'chemia', quizId: 'pula' });
+  const controller = new w.AbortController();
+  const response = ask('f1', 'Dlaczego?', [], controller.signal);
+  controller.abort(); authenticate('fixture');
+  await assert.rejects(response, { name: 'AbortError' });
+  assert.equal(requests, 0);
+  await assert.rejects(ask('f1', 'Ponownie?', [], controller.signal), { name: 'AbortError' });
+  assert.equal(requests, 0);
+});
+
+test('AI timeout unlocks the same question even when a transport ignores cancellation and a late answer cannot overwrite it', async t => {
+  const w = browser(t), q = deck().questions[0]; q.aiHelpEnabled = true; q.front.images = []; q.back.images = [];
+  const timers = [], originalTimeout = w.setTimeout;
+  w.setTimeout = (callback, delay, ...args) => delay === 45000 ? (timers.push(callback), timers.length) : originalTimeout(callback, delay, ...args);
+  let finish; const askAi = () => new Promise(resolve => { finish = resolve; });
+  const card = w.ChemQuizFlashcards.card(q, async () => '', { askAi }); w.document.body.append(card);
+  const help = card.querySelector('.quiz-flashcard-ai'), input = help.querySelector('textarea'), send = help.querySelector('button');
+  input.value = 'Moje pytanie'; send.click(); await tick();
+  assert.equal(input.readOnly, true);
+  timers[0](); await tick();
+  assert.equal(send.disabled, false); assert.equal(input.readOnly, false); assert.equal(input.value, 'Moje pytanie');
+  assert.match(help.textContent, /zbyt długo/);
+  finish({ text: 'Spóźniona odpowiedź' }); await tick();
+  assert.equal(help.querySelectorAll('.quiz-flashcard-ai-message').length, 0);
+  assert.equal(input.value, 'Moje pytanie');
 });
 
 test('student deck loads once, reviews locally and only saves start/completion progress', async (t) => {
