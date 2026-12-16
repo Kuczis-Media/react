@@ -4,13 +4,14 @@ import { ModelInput } from './canvases.jsx';
 
 register('studio-exam-list', ({ questions, selected, labels, bank = false, references = [] }) => <>{questions.map(({ question, reference = false, index: originalIndex }, index) => {
   const id = question.questionId;
-  const actions = bank ? [['use-bank-question', references.includes(id) ? 'Dodane' : 'Dodaj do egzaminu'], ['duplicate-bank-question', 'Duplikuj'], ['delete-bank-question', 'Usuń']]
-    : reference ? [['remove-bank-reference', 'Usuń odwołanie']] : [['duplicate-question', 'Duplikuj'], ['delete-question', 'Usuń']];
+  const actions = bank ? [references.includes(id) ? ['show-bank-reference', 'Pokaż w egzaminie'] : ['use-bank-question', 'Dodaj do egzaminu'],
+    ['duplicate-bank-question', 'Duplikuj'], ['delete-bank-question', 'Usuń z banku']]
+    : reference ? [['remove-bank-reference', 'Usuń z egzaminu']] : [['duplicate-question', 'Duplikuj'], ['delete-question', 'Usuń']];
   return <article key={`${id}:${reference}`} className={`exam-question-card${selected.includes(id) ? ' is-selected' : ''}`}>
     <button type="button" className="exam-question-select" data-exam-action={bank ? 'select-bank-question' : reference ? 'select-bank-reference' : 'select-question'} data-question-id={id}>
       <small>{(originalIndex ?? index) + 1}. {labels[question.type] || question.type}{reference ? ' · bank' : ''}</small><strong>{question.prompt || question.template || id}</strong>
     </button><span className="exam-question-actions">{actions.map(([action, label]) => <button key={action} type="button" className={`mini-button${/delete|remove/.test(action) ? ' is-danger' : ''}`}
-      data-exam-action={action} data-question-id={id} disabled={action === 'use-bank-question' && references.includes(id)}>{label}</button>)}</span>
+      data-exam-action={action} data-question-id={id}>{label}</button>)}</span>
   </article>;
 })}</>);
 

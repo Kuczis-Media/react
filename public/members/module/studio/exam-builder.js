@@ -229,7 +229,7 @@
   function bind() {
     byId('exam-library-refresh')?.addEventListener('click', async event => {
       const button = event.currentTarget; button.disabled = true;
-      try { await loadAssets(true, { keepBank: true }); } finally { button.disabled = false; }
+      try { await loadAssets(true); } finally { button.disabled = false; }
     });
     byId('exam-images-button')?.addEventListener('click', () => void openExamMediaManager(elements.editor.querySelector('[data-exam-media-scope]')));
     const sectionSelect = byId('exam-section-select');
@@ -352,7 +352,7 @@
       state.assets = assets; renderLibrary();
       if (!options.keepBank && !state.bankDirty) {
         try {
-          const bank = await library.readQuestionBank({ repositoryId });
+          const bank = await library.readQuestionBank({ repositoryId, refresh: force });
           if (requestId !== libraryRequestId || repositoryId !== state.repositoryId) return;
           if (!state.bankDirty) {
             state.bank = modelApi.createQuestionBank(JSON.parse(bank.content));
@@ -872,20 +872,22 @@
       }
     });
 
-    const bankBtn = create('button', 'button button-soft', 'Bank pytań');
+    const bankBtn = create('button', 'button button-soft', '＋ Dodaj z banku pytań');
     bankBtn.type = 'button';
-    bankBtn.title = 'Przejdź do repozytorium banku pytań';
+    bankBtn.title = 'Wybierz pytania z banku do tego egzaminu';
+    bankBtn.dataset.openQuestionBank = '1';
     bankBtn.addEventListener('click', () => {
       state.tab = 'bank';
-      elements.tabs?.querySelectorAll('[data-exam-tab]').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.dataset.examTab === 'bank');
-      });
       render();
+      const first = elements.editor.querySelector('[data-bank-list] .exam-question-select')
+        || elements.editor.querySelector('[data-exam-action="add-bank-question"]');
+      first?.focus({ preventScroll: true });
+      first?.scrollIntoView?.({ block: 'center' });
     });
 
     actions.append(add, ...quickTypes, templateSelect, bankBtn);
     header.append(actions);
-    const catalog = create('details', 'exam-question-catalog'); catalog.open = state.questionCatalogOpen;
+    const catalog = create('details', 'exam-question-catalog'); catalog.open = state.questionCatalogOpen || !state.exam.questions.length;
     const selected = state.exam.questions.find((question) => question.questionId === state.selectedQuestionId);
     const selectedIndex = state.exam.questions.indexOf(selected);
     const catalogSummary = create('summary');
@@ -905,9 +907,10 @@
   function renderQuestionList(list, bank = false) {
     window.NextMedUI?.releaseWithin(list); list.replaceChildren();
     const query = (bank ? state.bankQuery : state.questionQuery).trim().toLocaleLowerCase('pl-PL');
+    const byId = !bank && state.exam.questionRefs.length ? new Map(state.bank.questions.map(question => [question.questionId, question])) : null;
     const source = bank ? state.bank.questions.map((question) => ({ question }))
       : [...state.exam.questions.map((question) => ({ question })), ...state.exam.questionRefs.map((questionId) => ({
-        question: state.bank.questions.find((candidate) => candidate.questionId === questionId) || { questionId, type: 'single_choice', prompt: 'Brak pytania w banku' }, reference: true
+        question: byId.get(questionId) || { questionId, type: 'single_choice', prompt: 'Brak pytania w banku' }, reference: true
       }))];
     const filtered = source.map((entry, index) => ({ ...entry, index })).filter(({ question }) => !query || [question.prompt, question.template, question.questionId, ...(question.tags || []), ...(question.categories || [])].join(' ').toLocaleLowerCase('pl-PL').includes(query));
     const key = bank ? 'bank-questions' : 'exam-questions';
@@ -915,7 +918,7 @@
     const cards = create('div', 'exam-question-page');
     const reactList = window.NextMedUI?.render('studio-exam-list', cards, {
       questions: page.items, bank, references: state.exam.questionRefs,
-      selected: bank ? [state.selectedBankQuestionId] : [state.selectedQuestionId, state.selectedBankQuestionId], labels: TYPE_LABELS
+      selected: [bank ? state.selectedBankQuestionId : state.selectedQuestionId || state.selectedBankQuestionId], labels: TYPE_LABELS
     });
     if (!reactList) {
       page.items.forEach(({ question, reference, index }) => cards.append(bank ? bankCard(question, index) : questionCard(question, index, reference)));
@@ -929,8 +932,9 @@
     const card = create('article', 'exam-question-card');
     card.dataset.questionId = question.questionId;
     card.dataset.questionIndex = String(index);
-    card.classList.toggle('is-selected', question.questionId === state.selectedQuestionId || question.questionId === state.selectedBankQuestionId);
-    if (!bankReference) {
+    const bank = state.tab === 'bank';
+    card.classList.toggle('is-selected', question.questionId === (bank ? state.selectedBankQuestionId : state.selectedQuestionId || state.selectedBankQuestionId));
+    if (!bank && !bankReference) {
       card.setAttribute('draggable', 'true');
       card.addEventListener('dragstart', handleQuestionDragStart);
       card.addEventListener('dragover', handleQuestionDragOver);
@@ -961,7 +965,7 @@
         actions.append(button);
       }
     } else {
-      const button = create('button', 'mini-button is-danger', 'Usuń odwołanie');
+      const button = create('button', 'mini-button is-danger', 'Usuń z egzaminu');
       button.type = 'button'; button.dataset.examAction = 'remove-bank-reference'; button.dataset.questionId = question.questionId;
       actions.append(button);
     }
@@ -988,6 +992,12 @@
       questionNavigation.append(button);
     }
     heading.append(questionNavigation);
+    if (scope === 'bank') {
+      heading.querySelector('p').textContent = 'Edycja treści zmienia pytanie we wszystkich egzaminach, które z niego korzystają.';
+      const link = create('div', 'exam-bank-link');
+      editor.append(link);
+      renderBankLink(link, question.questionId);
+    }
 
     const layout = create('div', 'exam-question-layout');
     const canvasArea = create('div', 'exam-question-canvas-area');
@@ -1194,13 +1204,76 @@
     ];
   }
 
+  function renderBankLink(link, id) {
+    const included = state.exam.questionRefs.includes(id);
+    const status = create('span', '', included ? 'Dodano do egzaminu' : state.exam.metadata.name || state.exam.examId);
+    status.setAttribute('role', 'status');
+    const button = create('button', 'button button-primary', included ? 'Pokaż w egzaminie' : 'Dodaj do egzaminu');
+    button.type = 'button'; button.dataset.questionId = id;
+    button.dataset.examAction = included ? 'show-bank-reference' : 'use-bank-question';
+    link.replaceChildren(status, button);
+  }
+
+  function addBankReference(id, trigger) {
+    if (!state.bank.questions.some(question => question.questionId === id) || state.exam.questionRefs.includes(id)) return;
+    if (state.exam.questions.some(question => question.questionId === id)) {
+      examNotice('Nie dodano pytania', 'Pytanie własne ma już ten identyfikator. Użyj opcji „Duplikuj” w banku i dodaj kopię.', 'error');
+      return;
+    }
+    if (state.exam.questionRefs.length >= 500) {
+      examNotice('Nie dodano pytania', 'W tym egzaminie jest już 500 pytań z banku.', 'error');
+      return;
+    }
+    state.exam.questionRefs.push(id);
+    state.questionCatalogOpen = true;
+    saveDrafts();
+    renderSummary();
+    // Keep the search, page, editor and image previews in place when adding several questions.
+    const list = elements.editor.querySelector('[data-bank-list]');
+    const scroll = list.querySelector('.exam-question-page').scrollTop;
+    const fromEditor = trigger.closest('.exam-bank-link');
+    renderQuestionList(list, true);
+    list.querySelector('.exam-question-page').scrollTop = scroll;
+    const editor = elements.editor.querySelector('.exam-question-editor');
+    if (editor?.dataset.questionId === id) renderBankLink(editor.querySelector('.exam-bank-link'), id);
+    elements.editor.querySelector('.exam-bank-count').textContent = bankCount();
+    const next = Array.from((fromEditor || list).querySelectorAll('[data-exam-action="show-bank-reference"]'))
+      .find(button => button.dataset.questionId === id);
+    next?.focus({ preventScroll: true });
+    examNotice('Dodano pytanie do egzaminu', 'Zapisz szkic lub opublikuj egzamin, aby zachować zmianę.');
+  }
+
+  function showBankReference(id) {
+    const position = state.exam.questionRefs.indexOf(id);
+    if (position < 0) return;
+    state.tab = 'questions';
+    state.selectedBankQuestionId = id;
+    state.selectedQuestionId = '';
+    state.questionQuery = '';
+    state.questionCatalogOpen = true;
+    const size = state.questionPaging.pageSize;
+    state.questionPaging.limits['exam-questions'] = (Math.floor((state.exam.questions.length + position) / size) + 1) * size;
+    render();
+    const card = elements.editor.querySelector('.exam-question-card.is-selected .exam-question-select');
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView?.({ block: 'center' });
+  }
+
+  function bankCount() {
+    return `Pytania z banku w egzaminie · ${state.exam.questionRefs.length}`;
+  }
+
   function renderBank() {
-    const main = section('Wspólny bank pytań', 'Pytania są zapisywane raz w exams/question-bank.json i mogą być używane w wielu egzaminach.');
+    const main = section('Wspólny bank pytań', 'Wybierz „Dodaj do egzaminu” przy pytaniu. Kliknij treść, aby ją edytować.');
+    const destination = create('div', 'exam-bank-destination');
+    destination.append(create('strong', '', state.exam.metadata.name || state.exam.examId), create('span', 'exam-bank-count', bankCount()));
+    main.append(destination);
     const tools = create('div', 'exam-inline-actions');
     const add = create('button', 'button button-primary', '＋ Nowe pytanie w banku');
     add.type = 'button'; add.dataset.examAction = 'add-bank-question';
     const search = input('', state.bankQuery, { type: 'search', placeholder: 'Filtruj po treści, tagu lub kategorii…' });
     search.removeAttribute('data-exam-path'); search.dataset.bankSearch = '1';
+    search.setAttribute('aria-label', 'Szukaj w banku pytań');
     tools.append(add, search);
     main.append(tools);
     const list = create('div', 'exam-question-list');
@@ -1216,14 +1289,14 @@
     const card = questionCard(question, index, false);
     const actions = card.querySelector('.exam-question-actions');
     actions.replaceChildren();
+    const included = state.exam.questionRefs.includes(question.questionId);
     for (const [action, label, danger] of [
-      ['use-bank-question', state.exam.questionRefs.includes(question.questionId) ? 'Dodane' : 'Dodaj do egzaminu', false],
+      [included ? 'show-bank-reference' : 'use-bank-question', included ? 'Pokaż w egzaminie' : 'Dodaj do egzaminu', false],
       ['duplicate-bank-question', 'Duplikuj', false],
-      ['delete-bank-question', 'Usuń', true]
+      ['delete-bank-question', 'Usuń z banku', true]
     ]) {
       const button = create('button', `mini-button${danger ? ' is-danger' : ''}`, label);
       button.type = 'button'; button.dataset.examAction = action; button.dataset.questionId = question.questionId;
-      if (action === 'use-bank-question' && state.exam.questionRefs.includes(question.questionId)) button.disabled = true;
       actions.append(button);
     }
     card.querySelector('[data-exam-action]').dataset.examAction = 'select-bank-question';
@@ -1909,6 +1982,7 @@
 
   function handleInput(event) {
     if (event.target.dataset.questionSearch) {
+      if (state.questionQuery === event.target.value) return;
       state.questionQuery = event.target.value;
       pagedListApi?.reset(state.questionPaging, 'exam-questions');
       const list = elements.editor.querySelector('[data-question-list]');
@@ -1927,7 +2001,7 @@
     }
     const control = event.target.closest('[data-exam-path]');
     if (!control || !control.dataset.examPath) {
-      if (event.target.dataset.bankSearch) filterBank(event.target.value);
+      if (event.target.dataset.bankSearch && state.bankQuery !== event.target.value) filterBank(event.target.value);
       if (event.target.dataset.audienceSearch) {
         state.userQuery = event.target.value;
         renderAudienceResults(elements.editor.querySelector('[data-audience-results]'));
@@ -2027,12 +2101,26 @@
       const nextId = String(raw).trim();
       if (modelApi.createQuestion({ questionId: nextId }).questionId !== nextId) return;
       const previous = question.questionId;
+      if (previous === nextId) return;
+      const bank = editor.dataset.questionScope === 'bank';
+      if (collection.some(item => item.questionId === nextId) || state.exam.questionRefs.includes(nextId)
+          || (bank && state.exam.questions.some(item => item.questionId === nextId))) {
+        control.value = previous;
+        examNotice('Identyfikator zajęty', 'Wybierz inny identyfikator pytania.', 'error');
+        return;
+      }
       question.questionId = nextId;
-      if (editor.dataset.questionScope === 'bank') {
+      editor.dataset.questionId = nextId;
+      editor.querySelectorAll('[data-question-id]').forEach(node => {
+        if (node.dataset.questionId === previous) node.dataset.questionId = nextId;
+      });
+      if (bank) {
         state.exam.questionRefs = state.exam.questionRefs.map((id) => id === previous ? nextId : id);
         state.selectedBankQuestionId = nextId;
         state.bankDirty = true;
       } else state.selectedQuestionId = nextId;
+      const list = elements.editor.querySelector(bank ? '[data-bank-list]' : '[data-question-list]');
+      if (list) renderQuestionList(list, bank);
     } else if (fieldName === 'timeLimitSeconds') {
       question.timeLimitSeconds = raw === '' ? null : Number(raw) || 0;
       editor.querySelectorAll('.exam-preset-pill[data-time-preset]').forEach(pill => {
@@ -2356,13 +2444,19 @@
     } else if (action === 'select-question') { state.selectedQuestionId = questionId; state.questionCatalogOpen = false; render(); focusQuestionEditor(); }
     else if (action === 'duplicate-question') duplicateQuestion(state.exam.questions, questionId, false);
     else if (action === 'delete-question') deleteQuestion(state.exam.questions, questionId, false);
-    else if (action === 'remove-bank-reference') { state.exam.questionRefs = state.exam.questionRefs.filter((id) => id !== questionId); render(); }
+    else if (action === 'remove-bank-reference') {
+      state.exam.questionRefs = state.exam.questionRefs.filter((id) => id !== questionId);
+      if (state.selectedBankQuestionId === questionId) state.selectedBankQuestionId = '';
+      render();
+      examNotice('Usunięto z egzaminu', 'Pytanie pozostaje w banku.');
+    }
     else if (action === 'add-bank-question') {
       const question = modelApi.createQuestion(); state.bank.questions.push(question); state.selectedBankQuestionId = question.questionId; state.bankDirty = true; revealQuestion(true); render(); focusQuestionPrompt();
     } else if (action === 'select-bank-question' || action === 'select-bank-reference') { state.selectedBankQuestionId = questionId; if (action === 'select-bank-reference') { state.tab = 'bank'; revealQuestion(true); } render(); focusQuestionEditor(); }
     else if (action === 'duplicate-bank-question') duplicateQuestion(state.bank.questions, questionId, true);
     else if (action === 'delete-bank-question') deleteQuestion(state.bank.questions, questionId, true);
-    else if (action === 'use-bank-question') { if (!state.exam.questionRefs.includes(questionId)) state.exam.questionRefs.push(questionId); render(); }
+    else if (action === 'use-bank-question') return addBankReference(questionId, button);
+    else if (action === 'show-bank-reference') return showBankReference(questionId);
     else if (action === 'refresh-report') void loadReport();
     else if (action === 'refresh-review') void loadReviewQueue();
     else if (action === 'first-report') void loadReport();
@@ -2436,7 +2530,8 @@
   }
 
   function deleteQuestion(collection, questionId, bank) {
-    if (!window.confirm('Usunąć to pytanie? Zmiana zostanie utrwalona, gdy zapiszesz szkic lub opublikujesz egzamin.')) return;
+    if (!window.confirm(bank ? 'Usunąć pytanie ze wspólnego banku? Inne egzaminy, które z niego korzystają, mogą przestać działać.'
+      : 'Usunąć to pytanie? Zmiana zostanie utrwalona, gdy zapiszesz szkic lub opublikujesz egzamin.')) return;
     const index = collection.findIndex((question) => question.questionId === questionId);
     if (index < 0) return;
     collection.splice(index, 1);

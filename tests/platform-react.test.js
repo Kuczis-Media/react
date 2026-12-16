@@ -2931,3 +2931,73 @@ test('Studio retries an unknown thumbnail status and refreshes the expanded fold
   assert.deepEqual(calls.map(call => call.materialId), ['woda.md', 'woda.md', 'woda.md']);
   assert.ok(calls.slice(1).every(call => call.refresh));
 });
+
+test('exam bank adds filtered and newly edited questions once, persists references and detaches without deleting', async t => {
+  const model = require('../public/members/module/studio/exam-model.js');
+  const { resolveExamQuestions } = require('../netlify/exam-common.js');
+  let exam = model.createExam({ examId: 'woda', questions: Array.from({ length: 12 }, (_, i) => ({
+    questionId: 'own-' + i, prompt: 'Własne ' + i
+  })) });
+  let bank = model.createQuestionBank({ questions: [
+    { questionId: 'salt', prompt: 'Jak powstaje sól?' }, { questionId: 'water', prompt: 'Wzór wody?' }
+  ] });
+  const writes = [];
+  const { d, w } = await studio(t, {
+    readExam: async () => ({ content: JSON.stringify(exam), sha: 'a'.repeat(40) }),
+    readQuestionBank: async () => ({ content: JSON.stringify(bank), sha: 'b'.repeat(40) }),
+    save: async (kind, value) => {
+      writes.push(kind);
+      if (kind === 'question_bank') bank = JSON.parse(value.content);
+      else exam = JSON.parse(value.content);
+      return { sha: 'c'.repeat(40) };
+    }
+  });
+  const open = async () => { await w.ChemExamBuilder.openAsset({ filename: 'woda', repositoryId: 'glowne' }); await tick(); };
+  const click = async selector => {
+    const node = d.querySelector(selector);
+    assert.ok(node && !node.disabled, selector);
+    node.click();
+    await tick();
+  };
+  await input(w, d.getElementById('studio-tool-select'), 'exam');
+  await open();
+  await click('[data-exam-tab="questions"]');
+  await click('[data-open-question-bank]');
+  const search = d.querySelector('[data-bank-search]');
+  await input(w, search, 'wody');
+  const action = '[data-bank-list] [data-exam-action="use-bank-question"]';
+  const target = d.querySelector(action);
+  assert.equal(target.dataset.questionId, 'water');
+  search.dispatchEvent(new w.Event('change', { bubbles: true }));
+  assert.equal(d.querySelector(action), target, 'Blur after filtering must not replace the click target');
+  await click(action);
+  assert.equal(search.value, 'wody');
+  assert.equal(d.querySelector(action), null);
+  assert.ok(d.querySelector('[data-bank-list] [data-exam-action="show-bank-reference"]'));
+
+  await click('[data-exam-action="add-bank-question"]');
+  const id = d.querySelector('[data-exam-path="@questionId"]');
+  await input(w, id, 'new');
+  await input(w, id, 'new-water');
+  await input(w, d.querySelector('.exam-question-editor .assessment-editor > textarea'), 'Temperatura wrzenia wody?');
+  await click('.exam-bank-link [data-exam-action="use-bank-question"]');
+  assert.match(d.querySelector('.exam-bank-count').textContent, /2$/);
+  await click('.exam-bank-link [data-exam-action="show-bank-reference"]');
+  assert.ok(d.querySelector('.exam-question-catalog').open);
+  assert.equal(d.querySelector('.exam-question-card.is-selected .exam-question-select').dataset.questionId, 'new-water');
+  await click('#exam-save-draft-button');
+  await tick();
+  assert.deepEqual(writes, ['question_bank', 'exam']);
+  assert.deepEqual(exam.questionRefs, ['water', 'new-water']);
+  assert.deepEqual(resolveExamQuestions(exam, bank).slice(12).map(q => q.prompt), ['Wzór wody?', 'Temperatura wrzenia wody?']);
+
+  await open();
+  await click('[data-exam-tab="bank"]');
+  await click('[data-bank-list] [data-exam-action="show-bank-reference"][data-question-id="water"]');
+  await click('.exam-question-card.is-selected [data-exam-action="remove-bank-reference"]');
+  await click('#exam-save-draft-button');
+  await tick();
+  assert.deepEqual(writes, ['question_bank', 'exam', 'exam']);
+  assert.deepEqual(exam.questionRefs, ['new-water']);
+  assert.ok(bank.questions.some(q => q.questionId === 'water'));
+});
