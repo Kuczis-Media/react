@@ -2456,5 +2456,18 @@
   }
 
   bind();
-  root.ChemPresentationBuilder = Object.freeze({ activate, assetDeleted, openAsset });
+  function applySource(presentation) {
+    if (state.savePromise || state.pastingImage) throw new Error('Poczekaj na zakończenie zapisu lub dodawania obrazu.');
+    state.openRequest = (state.openRequest || 0) + 1;
+    cleanupUrls();
+    clearSlideSearch();
+    mutate(() => {
+      state.presentation = presentation;
+      state.selectedSlideId = presentation.slides[0].slideId;
+      state.selectedElementId = '';
+      state.selectedElementIds.clear();
+    }, 'Zastosowano kod prezentacji.');
+  }
+
+  root.ChemPresentationBuilder = Object.freeze({ currentModel: () => state.presentation, applySource, activate, assetDeleted, openAsset });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

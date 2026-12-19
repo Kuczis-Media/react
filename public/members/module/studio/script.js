@@ -76,7 +76,6 @@
     lessonAssetSearch: byId('lesson-asset-search'),
     lessonAssetStatus: byId('lesson-asset-status'),
     lessonAssetList: byId('lesson-asset-list'),
-    lessonSource: byId('lesson-source-button'),
     lessonCopy: byId('lesson-copy-button'),
     lessonDownload: byId('lesson-download-button'),
     lessonNew: byId('lesson-new-button'),
@@ -7444,7 +7443,7 @@
     fallback.setAttribute('readonly', '');
     fallback.style.position = 'fixed';
     fallback.style.opacity = '0';
-    document.body.append(fallback);
+    (elements.sourceDialog.open ? elements.sourceDialog : document.body).append(fallback);
     fallback.select();
     const copied = document.execCommand('copy');
     fallback.remove();
@@ -7465,10 +7464,45 @@
       : state.prompt.model.points.map(point => `::punkt ${point.number}\n${point.content}`).join('\n\n');
   }
 
-  function openSourceDialog(mode) {
+  const sourceBuilders = {
+    quiz: window.ChemQuizBuilder, exam: window.ChemExamBuilder, presentation: window.ChemPresentationBuilder
+  };
+  const sourceModels = {
+    lesson: lessonModelApi, quiz: window.ChemQuizStudioModel,
+    exam: window.ChemExamStudioModel, presentation: window.ChemPresentationStudioModel
+  };
+  let sourceSession;
+
+  function openSourceDialog(mode, guide = false) {
+    const material = sourceModels[mode];
+    const builder = sourceBuilders[mode];
+    const extension = mode === 'lesson' ? 'md' : 'json';
+    const current = builder ? builder.currentModel() : state.lesson.model;
+    const label = window.ChemMaterialSource?.names[mode];
+    const textarea = elements.sourceTextarea;
+    const picker = byId('source-file');
+    byId('source-pick').disabled = false;
+    byId('source-pick').hidden = !material || guide;
+    byId('source-download').hidden = !material;
+    picker.accept = '.' + extension + ',.txt';
+    picker.value = '';
+    elements.sourceApply.hidden = guide;
+    elements.sourceApply.disabled = false;
+    textarea.readOnly = guide;
+    textarea.spellcheck = !material || (mode === 'lesson' && !guide);
+    sourceSession = { current, guide, extension, snapshot: material ? JSON.stringify(current) : '' };
     let source;
+    let warning = '';
     try {
-      source = mode === 'prompt' ? promptDraftSource() : currentSource(mode);
+      if (guide) source = window.ChemMaterialSource.instructions(mode, material);
+      else if (builder) source = JSON.stringify(current, null, 2);
+      else if (mode === 'lesson') {
+        try { source = currentSource(mode); }
+        catch (error) {
+          source = '';
+          warning = 'Szkic jest niekompletny. Możesz wkleić nową lekcję. ' + error.message;
+        }
+      } else source = mode === 'prompt' ? promptDraftSource() : currentSource(mode);
     } catch (error) {
       toast(
         'Nie można przygotować kodu',
@@ -7493,24 +7527,47 @@
       : mode === 'lesson'
         ? 'Możesz skopiować kod albo wkleić istniejącą lekcję .md i edytować ją graficznie.'
         : 'Możesz skopiować kod albo wkleić prompt zgodny z rozszerzeniem wybranej nazwy pliku.';
+    if (material) {
+      elements.sourceDialogEyebrow.textContent = label + ' · .' + extension;
+      elements.sourceDialogTitle.textContent = guide ? 'Instrukcje dla AI' : 'Edytuj kod';
+      elements.sourceDialogHelp.textContent = guide
+        ? 'Skopiuj instrukcje lub pobierz je jako TXT. Wklej je do czatu, a potem w tej samej rozmowie wyślij materiały. Odpowiedź wczytaj przez Plik → Edytuj kod. Obrazy dodaj ręcznie.'
+        : 'Wklej kod lub wczytaj plik. Zastosowanie zastąpi treść bieżącego szkicu i zachowa jego identyfikator. Obrazy dodaj ręcznie. Publikacja jest osobnym krokiem.'
+          + (mode === 'exam' ? ' Przed publikacją sprawdź terminy i dostęp uczestników.' : '');
+    }
     elements.sourceTextarea.value = source;
+    textarea.scrollTop = 0;
     elements.sourceTextarea.setAttribute('aria-label', mode === 'prompt' ? 'Kod instrukcji JSON lub TXT' : 'Kod Markdown');
-    elements.sourceStatus.textContent = '';
-    elements.sourceStatus.className = 'dialog-status';
+    elements.sourceStatus.textContent = warning;
+    elements.sourceStatus.className = warning ? 'dialog-status is-error' : 'dialog-status';
+    if (material) textarea.setAttribute('aria-label', label + (guide ? ' — instrukcje dla AI' : ' — kod .' + extension));
     elements.sourceDialog.showModal();
   }
 
   function applySourceDialog() {
+    if (sourceSession.guide) return;
     const source = elements.sourceTextarea.value;
+    const mode = state.sourceMode;
+    const builder = sourceBuilders[mode];
     try {
-      if (state.sourceMode === 'dashboard') {
+      let model;
+      if (sourceModels[mode]) {
+        const current = builder ? builder.currentModel() : state.lesson.model;
+        if (current !== sourceSession.current || JSON.stringify(current) !== sourceSession.snapshot) {
+          throw new Error('Materiał zmienił się w tle. Skopiuj kod i otwórz okno ponownie.');
+        }
+        model = window.ChemMaterialSource.parse(mode, sourceModels[mode], source, current);
+      }
+      if (builder) {
+        builder.applySource(model);
+      } else if (state.sourceMode === 'dashboard') {
         const model = dashboardModelApi.parseMarkdown(source);
         commitMutation('dashboard', () => {
           state.dashboard.model = model;
           state.dashboard.selectedUid = '';
         });
       } else if (state.sourceMode === 'lesson') {
-        const model = lessonModelFromSource(source, state.lesson.model.filename);
+        cancelLessonLoad();
         commitMutation('lesson', () => {
           state.lesson.model = model;
           state.lesson.previewOpenAnswers.clear();
@@ -9820,7 +9877,52 @@
     });
     elements.lessonNew.addEventListener('click', createNewLessonDraft);
     elements.lessonImages.addEventListener('click', () => openLessonImageManager({ library: true }));
-    elements.lessonSource.addEventListener('click', () => openSourceDialog('lesson'));
+    for (const mode of Object.keys(sourceModels)) {
+      for (const action of ['source', 'instructions']) {
+        const button = byId(mode + '-' + action + '-button');
+        button.addEventListener('click', () => {
+          button.closest('details')?.removeAttribute('open');
+          openSourceDialog(mode, action === 'instructions');
+        });
+      }
+    }
+    const picker = byId('source-file');
+    byId('source-pick').addEventListener('click', () => picker.click());
+    picker.addEventListener('change', async () => {
+      const file = picker.files[0];
+      if (!file) return;
+      const session = sourceSession;
+      picker.value = '';
+      elements.sourceApply.disabled = true;
+      elements.sourceTextarea.readOnly = true;
+      byId('source-pick').disabled = true;
+      try {
+        const content = await file.text();
+        if (session !== sourceSession) return;
+        elements.sourceTextarea.value = content;
+        elements.sourceStatus.className = 'dialog-status';
+        elements.sourceStatus.textContent = 'Wczytano ' + file.name;
+      } catch {
+        if (session === sourceSession) {
+          elements.sourceStatus.className = 'dialog-status is-error';
+          elements.sourceStatus.textContent = 'Nie udało się odczytać pliku.';
+        }
+      } finally {
+        if (session === sourceSession) {
+          elements.sourceApply.disabled = false;
+          elements.sourceTextarea.readOnly = false;
+          byId('source-pick').disabled = false;
+        }
+      }
+    });
+    byId('source-download').addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = sourceSession.guide ? 'instrukcje-ai-' + state.sourceMode + '.txt'
+        : state.sourceMode + '.' + sourceSession.extension;
+      link.href = URL.createObjectURL(new Blob([elements.sourceTextarea.value], { type: 'text/plain;charset=utf-8' }));
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    });
     elements.lessonImport.addEventListener('click', () => elements.lessonFile.click());
     elements.lessonFile.addEventListener('change', () => {
       const file = elements.lessonFile.files && elements.lessonFile.files[0];

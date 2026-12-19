@@ -2916,5 +2916,26 @@
     return examImageUsage({ materialKind: 'exam', repositoryId });
   }
 
-  window.ChemExamBuilder = { prepare: initialize, activate, assetDeleted, deletionWarning, draftImageUsage, flush: saveDrafts, openAsset };
+  function applySource(exam) {
+    if (state.saving) throw new Error('Poczekaj na zakończenie zapisu.');
+    const ids = new Set(exam.questions.map(question => question.questionId));
+    for (const id of exam.questionRefs) {
+      if (ids.has(id) || !state.bank.questions.some(q => q.questionId === id)) {
+        throw new Error('Powtórzone lub niedostępne pytanie z banku: ' + id);
+      }
+      ids.add(id);
+    }
+    state.openRequest = (state.openRequest || 0) + 1;
+    state.exam = exam;
+    resetQuestionLists();
+    clearReviewSelection();
+    state.selectedQuestionId = exam.questions[0]?.questionId || '';
+    state.report = state.attemptReport = null;
+    state.tab = 'questions';
+    saveDrafts();
+    render();
+    renderLibrary();
+  }
+
+  window.ChemExamBuilder = { currentModel: () => state.exam, applySource, prepare: initialize, activate, assetDeleted, deletionWarning, draftImageUsage, flush: saveDrafts, openAsset };
 })();

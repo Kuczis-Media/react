@@ -324,12 +324,75 @@ async function studio(t, libraryOverrides = {}, prepare) {
     readQuestionBank: async () => ({ bank: { questions: [] }, sha: '' }), ...libraryOverrides
   };
   const files = ['assets/js/presentation-layout.js', 'assets/js/presentation-preview.js', 'assets/js/google-media.js', 'members/dashboard-parser.js', 'members/module/lesson/lesson-parser.js', 'assets/js/assessment-text.js', 'assets/js/quiz-practice.js', 'assets/js/quiz-occlusion-model.js', 'assets/js/quiz-flashcards.js', 'assets/js/quiz-occlusion.js', 'assets/js/study-scheduler.js',
-    ...['paged-list', 'dashboard-model', 'lesson-model', 'answer-fields', 'prompt-model', 'exam-model', 'assessment-editor', 'presentation-model', 'quiz-csv', 'quiz-model', 'exam-builder', 'presentation-builder', 'quiz-builder', 'script', 'tool-picker'].map((file) => `members/module/studio/${file}.js`)];
+    ...['paged-list', 'dashboard-model', 'lesson-model', 'answer-fields', 'prompt-model', 'exam-model', 'assessment-editor', 'presentation-model', 'quiz-csv', 'quiz-model', 'material-source', 'exam-builder', 'presentation-builder', 'quiz-builder', 'script', 'tool-picker'].map((file) => `members/module/studio/${file}.js`)];
   files.forEach(h.evalFile);
   h.d.dispatchEvent(new h.w.Event('DOMContentLoaded')); await tick();
   assert.equal(h.d.getElementById('studio-app').hidden, false, h.d.getElementById('access-state').textContent);
   return h;
 }
+
+test('Studio imports the four AI examples into editable drafts and rejects invalid replacements', async t => {
+  const h = await studio(t);
+  const { w, d } = h;
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const get = id => d.getElementById(id);
+  const area = get('source-textarea');
+  const dialog = get('source-dialog');
+  const apply = get('source-apply-button');
+  const downloads = [];
+  w.URL.createObjectURL = () => 'blob:example';
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+  let copied;
+  d.execCommand = () => { copied = d.querySelector('#source-dialog textarea[readonly]:last-child')?.value; return true; };
+  for (const mode of ['lesson', 'quiz', 'exam', 'presentation']) {
+    await input(w, get('studio-tool-select'), mode);
+    const open = () => get(mode + '-source-button').click();
+    get(mode + '-instructions-button').click();
+    assert.ok(dialog.open && area.readOnly && apply.hidden, mode);
+    const guide = area.value;
+    get('source-copy-button').click();
+    await tick();
+    assert.equal(copied, guide);
+    get('source-download').click();
+    assert.equal(downloads.pop(), 'instrukcje-ai-' + mode + '.txt');
+    const sample = guide.split('PRZYKŁAD KOMPLETNEGO PLIKU\n')[1];
+    assert.ok(sample);
+    dialog.close();
+    open();
+    assert.ok(dialog.open && !area.readOnly && !apply.hidden, mode);
+    const before = area.value;
+    area.value = mode === 'lesson' ? '' : '{';
+    apply.click();
+    assert.ok(dialog.open && get('source-dialog-status').textContent);
+    dialog.close();
+    open();
+    assert.equal(area.value, before);
+    const picker = get('source-file');
+    Object.defineProperty(picker, 'files', { configurable: true, value: [{ name: 'sample', text: async () => sample }] });
+    picker.dispatchEvent(new w.Event('change'));
+    await tick();
+    assert.equal(area.value, sample);
+    apply.click();
+    await tick();
+    assert.equal(dialog.open, false, mode + ' ' + get('source-dialog-status').textContent);
+    open();
+    if (mode === 'lesson') assert.match(area.value, /# Dodawanie/);
+    else {
+      const updated = JSON.parse(area.value);
+      assert.equal(updated[mode + 'Id'], JSON.parse(before)[mode + 'Id']);
+      assert.deepEqual(updated.questions || updated.slides, JSON.parse(sample).questions || JSON.parse(sample).slides);
+      if (mode === 'quiz') {
+        updated.questions[0].options[0].correct = false;
+        area.value = JSON.stringify(updated);
+        apply.click();
+        assert.ok(dialog.open);
+      }
+    }
+    dialog.close();
+  }
+});
 
 test('actual Studio boots all React workspaces, with local drafts and no changes to publication format', async (t) => {
   const h = await studio(t);
