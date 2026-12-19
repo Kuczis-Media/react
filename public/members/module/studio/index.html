@@ -60,6 +60,7 @@
   <link rel="stylesheet" href="/assets/css/quiz-flashcards.css">
   <link rel="stylesheet" href="/assets/css/quiz-preview.css">
   <script defer src="/assets/build/dashboard-react.js"></script>
+  <script src="material-source.js" defer></script>
   <script src="exam-builder.js" defer></script>
   <script src="/assets/js/presentation-layout.js"></script>
   <script src="/assets/js/presentation-preview.js"></script>
@@ -581,6 +582,7 @@
                 <button class="button button-soft button-new-lesson" id="lesson-new-button" type="button">＋ Nowa lekcja</button>
                 <button class="button button-soft" id="lesson-import-button" type="button">Importuj .md</button>
                 <button class="button button-soft" id="lesson-source-button" type="button">Edytuj kod</button>
+                <button class="button button-soft" type="button" id="lesson-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog">Instrukcje dla AI</button>
                 <button class="button button-soft" id="lesson-copy-button" type="button">Kopiuj</button>
                 <button class="button button-soft" id="lesson-download-button" type="button">
                   <span aria-hidden="true">↓</span> Pobierz .md
@@ -944,6 +946,8 @@
                 <button class="button button-soft" id="quiz-new-button" type="button">＋ Nowy quiz</button>
                 <button class="button button-soft" id="quiz-new-deck-button" type="button">＋ Nowa pula fiszek</button>
                 <button class="button button-soft" id="quiz-import-csv-button" type="button">Importuj CSV</button>
+                <button class="button button-soft" type="button" id="quiz-source-button" aria-haspopup="dialog" aria-controls="source-dialog">Edytuj kod</button>
+                <button class="button button-soft" type="button" id="quiz-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog">Instrukcje dla AI</button>
                 <button class="button button-danger" id="quiz-delete-button" type="button" disabled>Usuń</button>
               </div>
             </details>
@@ -1052,6 +1056,8 @@
           <div class="presentation-toolbar-tools" aria-label="Narzędzia prezentacji">
             <details class="presentation-tool-menu"><summary>Plik <span aria-hidden="true">⌄</span></summary><div class="presentation-menu-items">
               <button type="button" data-presentation-action="new">Nowa prezentacja</button>
+              <button type="button" id="presentation-source-button" aria-haspopup="dialog" aria-controls="source-dialog">Edytuj kod</button>
+              <button type="button" id="presentation-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog">Instrukcje dla AI</button>
               <button type="button" data-presentation-action="export-pdf" id="presentation-btn-export-pdf">Eksportuj do PDF</button>
               <button type="button" data-presentation-action="focus" aria-pressed="false">Większy slajd</button>
             </div></details>
@@ -1220,6 +1226,8 @@
               <summary>Plik <span aria-hidden="true">⌄</span></summary>
               <div class="toolbar-overflow-menu">
                 <button class="button button-soft" id="exam-new-button" type="button">＋ Nowy egzamin</button>
+                <button class="button button-soft" type="button" id="exam-source-button" aria-haspopup="dialog" aria-controls="source-dialog">Edytuj kod</button>
+                <button class="button button-soft" type="button" id="exam-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog">Instrukcje dla AI</button>
                 <button class="button button-danger" id="exam-delete-button" type="button" aria-label="Usuń egzamin" disabled>Usuń</button>
               </div>
             </details>
@@ -1296,6 +1304,9 @@
       <textarea id="source-textarea" spellcheck="true" aria-label="Kod Markdown"></textarea>
       <footer>
         <span class="dialog-status" id="source-dialog-status" role="status" aria-live="polite"></span>
+        <input type="file" id="source-file" hidden>
+        <button class="button button-soft" id="source-pick" type="button" hidden>Wczytaj plik</button>
+        <button class="button button-soft" id="source-download" type="button" hidden>Pobierz</button>
         <button class="button button-soft" id="source-copy-button" type="button">Kopiuj</button>
         <button class="button button-primary" id="source-apply-button" type="button">Zastosuj w edytorze</button>
       </footer>

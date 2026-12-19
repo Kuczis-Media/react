@@ -1855,5 +1855,18 @@
   bind();
   root.addEventListener('pagehide', flush);
   root.addEventListener('pagehide', (event) => { if (!event.persisted) revokeObjectUrls(); });
-  root.ChemQuizBuilder = Object.freeze({ activate, assetDeleted, flush, openAsset, importCsv, save });
+  function applySource(quiz) {
+    if (state.busy || state.mediaUploads) throw new Error('Poczekaj na zakończenie zapisu lub dodawania obrazu.');
+    revokeObjectUrls();
+    state.quiz = quiz;
+    state.report = state.attemptReport = null;
+    state.focusQuestionId = '';
+    markChanged('Zastosowano kod quizu.');
+    flush();
+    renderCourses();
+    render();
+    resetQuizScroll();
+  }
+
+  root.ChemQuizBuilder = Object.freeze({ currentModel: () => state.quiz, applySource, activate, assetDeleted, flush, openAsset, importCsv, save });
 })(typeof globalThis !== 'undefined' ? globalThis : window);
