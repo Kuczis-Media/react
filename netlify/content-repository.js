@@ -781,13 +781,25 @@ async function saveAsset(kind, rawFilename, rawContent, options = {}) {
       }
     );
     listCache.clear();
+    const revision = mutationResult(data);
+    if ((kind === 'exam' || kind === 'question_bank') && !SAFE_SHA.test(revision.sha)) {
+      // Some Git servers return only the commit. The previous file SHA cannot
+      // identify the new draft, nor can a later edit by a different author.
+      const current = await readAsset(kind, filename, { ...options, config });
+      if (current.content !== content.replace(/^\uFEFF/, '')) {
+        throw new ContentRepositoryError('CONTENT_WRITE_CONFLICT', 409);
+      }
+      if (!SAFE_SHA.test(current.sha)) throw new ContentRepositoryError('CONTENT_REPOSITORY_RESPONSE_INVALID', 503);
+      revision.sha = current.sha;
+    }
     return {
       kind,
       repositoryId: config.id,
       repositoryLabel: config.label,
       filename,
       created: creating,
-      ...mutationResult(data, expectedSha)
+      ...revision,
+      sha: revision.sha || expectedSha
     };
   });
 }

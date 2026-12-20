@@ -1635,7 +1635,18 @@ Odtwarzacz:
 
 Odpowiedzi są zawarte w pliku pobieranym przez przeglądarkę. Lekcja służy do samosprawdzenia, a nie do tajnego egzaminu.
 
-## 24. Prompt Builder
+## 24. Instrukcje dla AI i edycja kodu
+
+**Tworzenie materiału z pomocą zewnętrznego czatu**
+
+1. W Studio otwórz edytor egzaminu, lekcji, prezentacji lub quizu. Pod tytułem wybierz **Instrukcje dla AI**. Tę samą opcję znajdziesz w menu **Plik**.
+2. Wybierz **Kopiuj instrukcję** i wklej ją do wybranego czatu razem z tematem i wymaganiami. Instrukcja opisuje format materiału. Treść otwartego szkicu pozostaje w Studio.
+3. Wróć do Studio i wybierz **Przejdź do edytora kodu**. Okno można też otworzyć bezpośrednio przez **Edytuj kod**. Przed zastąpieniem obecnego materiału możesz pobrać własną kopię.
+4. Wklej gotowy kod lub wczytaj plik. Lekcje korzystają z Markdown, a egzaminy, prezentacje i quizy z JSON. Wybierz **Sprawdź kod** i **Zastosuj w edytorze**. Sprawdź treść, odpowiedzi i ilustracje w podglądzie, a potem zapisz materiał.
+
+**Edycja zapisanej instrukcji asystenta kursu**
+
+Wybierz **Studio → Edytor instrukcji AI**, otwórz plik z **Biblioteki instrukcji** i kliknij **Edytuj kod** pod tytułem. Możesz też wybrać **Więcej → Kod źródłowy**. Po zmianie JSON lub TXT kliknij **Zastosuj w edytorze**, a następnie **Zapisz**.
 
 ### 24.1. Prompt JSON
 
@@ -1644,7 +1655,7 @@ Odpowiedzi są zawarte w pliku pobieranym przez przeglądarkę. Lekcja służy d
 3. Nadaj nazwę kończącą się `.json`.
 4. Wpisz instrukcję dla asystenta.
 5. Sprawdź walidację.
-6. Kliknij **Zapisz w bibliotece** (także `Ctrl+S` / `Cmd+S`) albo pobierz plik ręcznie. Edytor zachowuje wersję pliku i jego repozytorium po odświeżeniu karty. Jeśli plik zmienił ktoś inny, pokazuje konflikt zamiast nadpisywać zmianę.
+6. Kliknij **Zapisz** (także `Ctrl+S` / `Cmd+S`) albo pobierz plik ręcznie. Edytor zachowuje wersję pliku i jego repozytorium po odświeżeniu karty. Jeśli plik zmienił ktoś inny, edytor zgłosi konflikt.
 
 Nad treścią widzisz stan **Szkic na tym urządzeniu**, **Niezapisane zmiany** lub **Zapisano w bibliotece**. Licznik znaków pomaga pilnować limitu 10 000. Bibliotekę i podgląd kodu można zwinąć; stan zapisu i walidacja nadal są widoczne przy edytowanej treści. **Więcej → Kod źródłowy** pozwala wkleić gotowy JSON/TXT także do pustej instrukcji.
 
@@ -2104,6 +2115,14 @@ exams/
 8. Gdy konfiguracja jest gotowa, kliknij **Opublikuj**.
 
 Szkic jest zapisany w repozytorium treści, ale zwykły kursant go nie otworzy. Podgląd administratora używa izolowanej próby: nie zużywa limitu, nie trafia do raportów i nie zmienia postępu.
+
+**Gdy podczas zapisu pojawi się konflikt wersji**
+
+1. Zostaw kartę otwartą. W oknie porównania kliknij **Pobierz mój szkic**. W tytule sprawdź, czy porównujesz egzamin, czy wspólny bank pytań. Pobierana kopia dotyczy wskazanego pliku.
+2. Rozwiń różnice. Studio proponuje połączenie niezależnych zmian, jeśli zna wersję początkową. Przy spornych polach wybierz **Twój szkic** lub **Biblioteka**. Pytanie, odpowiedzi i klucz zawsze wybierasz razem.
+3. Kliknij **Zastosuj w edytorze** i sprawdź wynik. Dopiero **Zapisz szkic** lub **Opublikuj** wysyła zmiany. Jeśli potrzebujesz czasu, wybierz **Wróć do szkicu**. Do porównania wrócisz przyciskiem **Porównaj wersje**.
+
+Jeśli widzisz jedynie komunikat „Plik został w międzyczasie zmieniony”, przed ponownym otwarciem egzaminu pobierz kopię przez **Plik → Edytuj kod → Pobierz .json**. Jeśli tworzysz nowy egzamin i przypadkowo używasz identyfikatora istniejącego egzaminu, nadaj nowemu szkicowi własne ID.
 
 ### 35.3. Pytania i bank
 

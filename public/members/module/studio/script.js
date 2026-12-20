@@ -7564,7 +7564,7 @@
     const material = sourceModels[mode];
     const builder = sourceBuilders[mode];
     const extension = mode === 'lesson' ? 'md' : 'json';
-    const current = builder ? builder.currentModel() : state.lesson.model;
+    const current = builder ? builder.currentModel() : mode === 'prompt' ? state.prompt.model : state.lesson.model;
     const label = window.ChemMaterialSource?.names[mode];
     const textarea = elements.sourceTextarea;
     const picker = byId('source-file');
@@ -7577,7 +7577,7 @@
     elements.sourceApply.disabled = false;
     textarea.readOnly = guide;
     textarea.spellcheck = !material;
-    sourceSession = { current, guide, extension, owner: sourceOwner(mode), snapshot: material ? JSON.stringify(current) : '' };
+    sourceSession = { current, guide, extension, owner: sourceOwner(mode), snapshot: material || mode === 'prompt' ? JSON.stringify(current) : '' };
     let source;
     let warning = '';
     try {
@@ -7663,6 +7663,9 @@
           state.dashboard.selectedUid = '';
         });
       } else {
+        if (state.prompt.model !== sourceSession.current || snapshot('prompt') !== sourceSession.snapshot || sourceSession.owner !== sourceOwner(mode)) {
+          throw new Error('W tle otwarto lub zmieniono instrukcję. Skopiuj kod i otwórz właściwy plik ponownie.');
+        }
         const model = promptModelApi.parsePrompt(source, state.prompt.model.filename);
         commitMutation('prompt', () => {
           state.prompt.model = model;
@@ -8287,7 +8290,7 @@
         // Older drafts did not keep their remote version. Recover it explicitly,
         // without silently replacing a file created or edited in another tab.
         if (!expectedSha && state.contentLibrary.prompts.some(asset => asset.filename === filename)) {
-          const existing = await window.ChemContentLibrary.readPrompt(filename, { repositoryId });
+          const existing = await window.ChemContentLibrary.readPrompt(filename, { repositoryId, refresh: true });
           if (!existing.sha || !window.confirm(`Plik „${filename}” już istnieje. Zastąpić jego treść bieżącym szkicem? Aby zachować obie wersje, anuluj i zmień nazwę pliku.`)) return;
           expectedSha = existing.sha;
         }
@@ -9217,7 +9220,7 @@
     elements.promptAssetStatus.textContent = `Pobieranie ${asset.filename}…`;
     try {
       const result = await window.ChemContentLibrary.readPrompt(asset.filename, {
-        repositoryId: asset.repositoryId
+        repositoryId: asset.repositoryId || repositoryId, refresh: true
       });
       if (requestId !== state.prompt.loadRequestId || repositoryId !== state.contentLibrary.selectedRepositoryId || before !== snapshot('prompt')) return;
       const model = promptModelApi.parsePrompt(result.content, asset.filename);
@@ -9966,6 +9969,9 @@
     });
     elements.lessonNew.addEventListener('click', createNewLessonDraft);
     elements.lessonImages.addEventListener('click', () => openLessonImageManager({ library: true }));
+    all('[data-source-shortcut]').forEach(button => {
+      button.addEventListener('click', () => byId(button.dataset.sourceShortcut).click());
+    });
     byId('source-check').addEventListener('click', () => applySourceDialog(true));
     byId('source-to-editor').addEventListener('click', () => openSourceDialog(state.sourceMode));
     for (const mode of Object.keys(sourceModels)) {

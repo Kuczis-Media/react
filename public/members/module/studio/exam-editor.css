@@ -238,3 +238,28 @@
   #exam-workspace .workspace-toolbar .toolbar-actions { flex-wrap: wrap; justify-content: flex-start; }
   #exam-workspace .workspace-toolbar .eyebrow { display: none; }
 }
+
+#exam-conflict-notice:not([hidden]) { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-block:12px; padding:12px; border:1px solid var(--chem-line); background:var(--chem-surface); border-radius:8px; overflow-wrap:anywhere; font-size:13px; }
+#exam-conflict-notice[hidden] { display:none; }
+#exam-conflict .dialog-shell { grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto; border-radius:14px; max-height:calc(100dvh - 32px); }
+#exam-conflict-differences { display:grid; overflow:auto; overscroll-behavior:contain; gap:8px; }
+#exam-conflict-differences details { min-width:0; border-radius:8px; border:1px solid var(--chem-line); }
+#exam-conflict-differences summary { cursor:pointer; padding:12px; display:flex; justify-content:space-between; gap:8px; font-size:14px; font-weight:600; overflow-wrap:anywhere; }
+#exam-conflict-differences summary::before { content:'›'; align-self:flex-start; }
+#exam-conflict-differences details[open] summary::before { transform:rotate(90deg); }
+#exam-conflict-differences summary span { flex:1; }
+#exam-conflict-differences summary small { color:var(--chem-muted); }
+#exam-conflict-differences .needs-choice small { color:var(--chem-danger); }
+#exam-conflict-differences details > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:0 10px 10px; }
+#exam-conflict-differences label { cursor:pointer; min-width:0; font-size:13px; padding:10px; border-radius:6px; border:1px solid var(--chem-line); }
+#exam-conflict-differences input { width:auto; min-height:0; margin-right:6px; accent-color:var(--chem-primary); }
+#exam-conflict-differences label:has(:checked) { border-color:var(--chem-primary); background:var(--chem-primary-soft); }
+#exam-conflict-differences pre { margin:8px 0 0; max-height:34dvh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font:400 13px/1.55 ui-monospace,monospace; color:var(--chem-text); }
+#exam-conflict footer { flex-wrap:wrap; }
+#exam-conflict-download { margin-right:auto; }
+@media (max-width:640px) {
+  #exam-conflict .dialog-shell { padding:14px; gap:10px; overflow:auto; grid-template-rows:auto auto minmax(110px,1fr) auto; }
+  #exam-conflict h2 { font-size:18px; }
+  #exam-conflict-differences details > div { grid-template-columns:minmax(0,1fr); }
+  #exam-conflict footer .button { font-size:12px; padding:9px 10px; min-height:38px; }
+}

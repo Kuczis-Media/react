@@ -286,3 +286,27 @@ test('ENV generator round-trips Gitea config, masks tokens and preserves legacy 
   assert.equal(envModel.validateEntries([{ name: 'GIT_PROVIDER', value: 'wrong' }]).ok, false);
   assert.equal(envModel.validateEntries([{ name: 'GITEA_BASE_URL', value: 'https://token@git.example' }]).ok, false);
 });
+
+test('exam writes missing the file SHA recover only the exact saved revision', async () => {
+  const { createExam, serializeExam } = require('../public/members/module/studio/exam-model.js');
+  const remote = server();
+  const id = 'egzamin-iii', file = 'exams/' + id + '/exam.json';
+  let otherWriter = false;
+  const options = { env, fetchImpl: async (url, init) => {
+    const response = await remote.fetchImpl(url, init);
+    if (!response.ok || init.method === 'GET') return response;
+    if (otherWriter) remote.files.set(file, Buffer.from('{"examId":"egzamin-iii","questions":[]}'));
+    return json({ commit: { sha: 'b'.repeat(40) } });
+  }};
+  const exam = createExam({ examId: id, status: 'draft' });
+  const first = await repository.saveAsset('exam', id, serializeExam(exam), options);
+  assert.equal(first.sha, sha(remote.files.get(file)));
+  exam.metadata.name = 'Egzamin III';
+  const next = await repository.saveAsset('exam', id, serializeExam(exam), { ...options, expectedSha: first.sha });
+  assert.equal(next.sha, sha(remote.files.get(file)));
+  assert.notEqual(next.sha, first.sha);
+  otherWriter = true;
+  await assert.rejects(repository.saveAsset('exam', id, serializeExam(exam), {
+    ...options, expectedSha: next.sha
+  }), {code: 'CONTENT_WRITE_CONFLICT'});
+});

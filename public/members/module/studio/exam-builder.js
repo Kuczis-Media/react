@@ -42,6 +42,8 @@
     remoteExamId: '',
     savedDefinition: '',
     bankSha: '',
+    savedBank: '',
+    conflict: null,
     bankDirty: false,
     saving: false,
     report: null,
@@ -97,7 +99,10 @@
       localStorage.setItem(DRAFT_KEY, JSON.stringify(state.exam));
       localStorage.setItem(OWNER_KEY, JSON.stringify({ draftId: state.exam.examId, id: state.remoteExamId, sha: state.remoteSha, repositoryId: state.repositoryId, dirty, bankDirty: state.bankDirty, bankSha: state.bankSha }));
       localStorage.setItem(BANK_KEY, JSON.stringify(state.bank));
-    } catch (_) {}
+    } catch (_) {
+      elements.status.classList.add('is-error');
+      elements.status.textContent = 'Brakuje miejsca na lokalny szkic. Pobierz kopię przed zamknięciem karty.';
+    }
     if (elements.badge) updateSaveBadge(dirty);
   }
 
@@ -227,6 +232,14 @@
   }
 
   function bind() {
+    byId('exam-conflict').addEventListener('close', event => {
+      if (!event.currentTarget.open) closeComparison();
+    });
+    byId('exam-compare-versions').addEventListener('click', () => void compareVersions(state.conflict));
+    byId('exam-conflict-close').addEventListener('click', closeComparison);
+    byId('exam-conflict-cancel').addEventListener('click', closeComparison);
+    byId('exam-conflict-download').addEventListener('click', downloadConflictCopy);
+    byId('exam-conflict-apply').addEventListener('click', applyComparison);
     byId('exam-library-refresh')?.addEventListener('click', async event => {
       const button = event.currentTarget; button.disabled = true;
       try { await loadAssets(true); } finally { button.disabled = false; }
@@ -276,7 +289,9 @@
       clearReviewSelection();
       state.remoteSha = '';
       state.remoteExamId = '';
-      state.bankSha = '';
+      state.bankSha = state.savedBank = '';
+      state.bank = modelApi.createQuestionBank();
+      clearConflict();
       pagedListApi.reset(state.libraryPaging);
       await loadAssets(true);
     });
@@ -352,19 +367,20 @@
       state.assets = assets; renderLibrary();
       if (!options.keepBank && !state.bankDirty) {
         try {
-          const bank = await library.readQuestionBank({ repositoryId, refresh: force });
+          const bank = await library.readQuestionBank({ repositoryId, refresh: true });
           if (requestId !== libraryRequestId || repositoryId !== state.repositoryId) return;
           if (!state.bankDirty) {
             state.bank = modelApi.createQuestionBank(JSON.parse(bank.content));
             state.bankSha = bank.sha || '';
+            state.savedBank = JSON.stringify(state.bank);
           }
         } catch (error) {
           if (requestId !== libraryRequestId || repositoryId !== state.repositoryId) return;
           if (!state.bankDirty) {
             if (error.status !== 404) throw error;
-            const localOwner = readDraft(OWNER_KEY, null);
-            state.bank = modelApi.createQuestionBank(localOwner?.repositoryId === repositoryId ? readDraft(BANK_KEY, null) : null);
-            state.bankSha = '';
+            // An absent bank must not resurrect and write an old, clean local copy.
+            state.bank = modelApi.createQuestionBank();
+            state.bankSha = state.savedBank = '';
           }
         }
       }
@@ -412,13 +428,22 @@
   }
 
   async function loadExam(examId, options = {}) {
+    if (state.saving) return;
     if (options.confirm !== false && !window.confirm('Otworzyć zapisany egzamin i zastąpić bieżący szkic na tym urządzeniu? Zapisz szkic najpierw, jeśli chcesz zachować zmiany.')) return;
     const request = state.openRequest = (state.openRequest || 0) + 1, repositoryId = state.repositoryId;
     elements.status.textContent = `Pobieranie ${examId}…`;
     try {
-      const result = await library.readExam(examId, { repositoryId });
+      const before = JSON.stringify(state.exam);
+      const result = await library.readExam(examId, { repositoryId, refresh: true });
       if (request !== state.openRequest || state.repositoryId !== repositoryId) return;
-      state.exam = modelApi.createExam(JSON.parse(result.content));
+      if (before !== JSON.stringify(state.exam)) {
+        examNotice('Zachowano bieżący szkic', 'Podczas pobierania wprowadzono zmiany. Zapisz szkic przed otwarciem kolejnego egzaminu.', 'warning');
+        return;
+      }
+      const next = modelApi.createExam(JSON.parse(result.content));
+      if (next.examId !== examId) throw new Error('ID w pliku nie zgadza się z folderem egzaminu.');
+      if (!state.conflict?.bank) clearConflict();
+      state.exam = next;
       resetQuestionLists();
       clearReviewSelection();
       state.remoteSha = result.sha || '';
@@ -441,7 +466,9 @@
 
   async function openAsset(asset) {
     if (!asset?.filename) return;
+    if (state.saving) throw new Error('Poczekaj na zakończenie zapisu egzaminu.');
     if (!await activate()) throw new Error('Nie udało się wczytać biblioteki egzaminów.');
+    if (hasUnsavedExamChanges() && !window.confirm('Otwarcie pliku zastąpi niezapisany szkic egzaminu. Czy na pewno chcesz kontynuować?')) return;
     const repositoryId = asset.repositoryId || state.repositoryId;
     if (repositoryId && repositoryId !== state.repositoryId) {
       if (!state.repositories.some((repository) => repository.id === repositoryId)) {
@@ -452,7 +479,9 @@
       resetQuestionLists();
       state.remoteSha = '';
       state.remoteExamId = '';
-      state.bankSha = '';
+      state.bankSha = state.savedBank = '';
+      state.bank = modelApi.createQuestionBank();
+      clearConflict();
       renderRepositorySelector();
       await loadAssets(false);
     }
@@ -462,6 +491,7 @@
   function newExam() {
     if (!window.confirm('Utworzyć nowy egzamin? Bieżący szkic na tym urządzeniu zostanie zastąpiony. Zapisz go najpierw, jeśli chcesz zachować zmiany.')) return;
     state.openRequest = (state.openRequest || 0) + 1;
+    if (!state.conflict?.bank) clearConflict();
     state.exam = modelApi.createExam({ examId: newExamId() });
     resetQuestionLists();
     state.savedDefinition = definitionSignature();
@@ -518,9 +548,13 @@
     }[state.tab] || renderInformation;
     renderer();
     renderSummary();
-    elements.remove.disabled = !state.remoteSha || state.saving;
+    elements.remove.disabled = !state.remoteSha || state.remoteExamId !== state.exam.examId || state.saving;
     elements.saveDraft.disabled = state.saving;
     elements.publish.disabled = state.saving;
+    elements.newExam.disabled = state.saving;
+    elements.repository.disabled = state.saving || state.repositories.length < 2;
+    const id = elements.editor.querySelector('[data-exam-path="examId"]');
+    if (id) id.disabled = state.saving;
   }
 
   function questionMediaTargets(question) {
@@ -660,7 +694,8 @@
         document.dispatchEvent(new CustomEvent('chemdisk-content-changed', { detail: { kind: 'exam', repositoryId } }));
         return owner;
       } catch (error) {
-        if (current()) { elements.status.classList.add('is-error'); elements.status.textContent = error.message || 'Nie udało się utworzyć szkicu. Spróbuj ponownie.'; }
+        if (current() && isConflict(error)) await handleConflict(false);
+        else if (current()) { elements.status.classList.add('is-error'); elements.status.textContent = error.message || 'Nie udało się utworzyć szkicu. Spróbuj ponownie.'; }
         return null;
       } finally { state.mediaOwnerPromise = null; }
     })();
@@ -726,11 +761,13 @@
         const saved = await library.save('question_bank', { filename: owner.materialId, content, expectedSha: '', repositoryId });
         if (!current()) return null;
         state.bankSha = saved.sha || '';
+        state.savedBank = JSON.stringify(JSON.parse(content));
         state.bankDirty = bank.questions.length > 0;
         saveDrafts();
         return owner;
       } catch (error) {
-        if (current()) { elements.status.classList.add('is-error'); elements.status.textContent = error.message || 'Nie udało się przygotować biblioteki obrazów banku.'; }
+        if (current() && isConflict(error)) await handleConflict(true);
+        else if (current()) { elements.status.classList.add('is-error'); elements.status.textContent = error.message || 'Nie udało się przygotować biblioteki obrazów banku.'; }
         return null;
       } finally { state.mediaOwnerPromise = null; }
     })();
@@ -2081,7 +2118,11 @@
       render();
       return;
     }
-    if (path === 'examId') value = String(raw).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80);
+    if (path === 'examId') {
+      value = String(raw).toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 80);
+      if (!state.conflict?.bank && value !== state.exam.examId) clearConflict();
+      elements.remove.disabled = !state.remoteSha || state.remoteExamId !== value || state.saving;
+    }
     if (path === 'metadata.cover.ref' || path === 'metadata.cover.alt') {
       state.exam.metadata.cover = state.exam.metadata.cover || { ref: '', alt: '' };
       state.exam.metadata.cover[key] = value;
@@ -2574,6 +2615,142 @@
     if (list) renderQuestionList(list, true);
   }
 
+  function isConflict(error) {
+    return ['CONTENT_WRITE_CONFLICT', 'CONTENT_FILE_ALREADY_EXISTS'].includes(error?.code);
+  }
+
+  let comparison = null;
+  function closeComparison() {
+    const dialog = byId('exam-conflict');
+    if (dialog.open) dialog.close();
+    comparison = null;
+    byId('exam-conflict-differences').replaceChildren();
+  }
+
+  function clearConflict() {
+    state.conflict = null;
+    byId('exam-conflict-notice').hidden = true;
+    closeComparison();
+  }
+
+  function handleConflict(bank, bankWritten = false) {
+    const file = bank ? 'question-bank.json' : state.exam.examId + '/exam.json';
+    const conflict = state.conflict = { bank, file, repositoryId: state.repositoryId, examId: state.exam.examId };
+    const notice = byId('exam-conflict-notice');
+    const title = bank ? 'Konflikt w banku pytań' : 'Konflikt wersji egzaminu';
+    notice.hidden = false;
+    notice.querySelector('span').textContent = title + ' · ' + file;
+    examNotice(title, (bankWritten ? 'Bank pytań zapisano. ' : '') +
+      'Egzamin nie został zapisany. Twoje zmiany są w edytorze. Porównaj je z biblioteką.', 'warning');
+    if (!elements.workspace.hidden) return compareVersions(conflict);
+  }
+
+  function downloadConflictCopy() {
+    if (!state.conflict) return;
+    const bank = state.conflict.bank;
+    const link = document.createElement('a');
+    link.download = (bank ? 'bank-pytan' : state.exam.examId) + '-moj-szkic.json';
+    const json = JSON.stringify(bank ? state.bank : state.exam, null, 2);
+    link.href = URL.createObjectURL(new Blob([json + '\n'], { type: 'application/json' }));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  async function compareVersions(conflict) {
+    if (!conflict || state.conflict !== conflict || state.repositoryId !== conflict.repositoryId) return;
+    const { bank, repositoryId, examId } = conflict;
+    const dialog = byId('exam-conflict');
+    const description = byId('exam-conflict-description');
+    const host = byId('exam-conflict-differences');
+    const apply = byId('exam-conflict-apply');
+    const session = comparison = { conflict, owner:bank ? state.bank : state.exam };
+    const active = () => session === comparison && dialog.open && conflict === state.conflict &&
+      state.repositoryId === repositoryId && session.owner === (bank ? state.bank : state.exam) &&
+      (bank || state.exam.examId === examId);
+    session.active = active;
+    byId('exam-conflict-title').textContent = bank ? 'Porównaj bank pytań' : 'Porównaj wersje egzaminu';
+    description.textContent = 'Pobieranie aktualnej wersji z biblioteki…';
+    host.replaceChildren();
+    apply.disabled = true;
+    if (!dialog.open) dialog.showModal();
+    try {
+      const options = { repositoryId, refresh:true };
+      const response = bank ? await library.readQuestionBank(options) : await library.readExam(examId, options);
+      if (!active()) return;
+      const parsed = JSON.parse(response.content);
+      const hasQuestions = Array.isArray(parsed?.questions) || (!bank && parsed?.questions == null && Array.isArray(parsed?.questionRefs));
+      if (!response.sha || !hasQuestions || (parsed.version != null && parsed.version !== 1) || (!bank && parsed.examId !== examId) ||
+        (response.repositoryId && response.repositoryId !== repositoryId)) throw new Error('Nie można potwierdzić wersji pliku.');
+      if (parsed.questions?.some(q => !q?.questionId)) throw new Error('W bibliotece są pytania bez identyfikatora. Sprawdź plik przed połączeniem.');
+      session.sha = response.sha;
+      const normalize = bank ? modelApi.createQuestionBank : modelApi.createExam;
+      session.snapshot = JSON.stringify(session.owner);
+      session.remote = normalize(parsed);
+      const base = bank ? state.bankSha && state.savedBank :
+        state.remoteExamId === examId && state.remoteSha && state.savedDefinition;
+      session.plan = window.ChemExamRevisions.compare(base ? JSON.parse(base) : null, JSON.parse(session.snapshot), session.remote);
+      const { changes } = session.plan;
+      const count = changes.filter(change => !change.choice).length;
+      const help = count ? 'Wybierz wersję dla każdej oznaczonej różnicy (' + count + '). ' :
+        'Sprawdź proponowane połączenie. Możesz zmienić każdy wybór. ';
+      description.textContent = (changes.length ? help : 'Treść obu wersji jest zgodna. ') +
+        (changes.some(change => change.mine?.questionId || change.theirs?.questionId)
+          ? 'Widać zmienione pola. Wybierasz całe pytanie z kluczem. ' : '') +
+        'Zastosowanie zaktualizuje tylko edytor. Potem ponownie wybierz zapis lub publikację.';
+      if (!bank && (!state.remoteSha || state.remoteExamId !== examId)) {
+        description.textContent = 'W bibliotece istnieje już egzamin o ID „' + examId + '”. Jeśli to inny egzamin, wróć do szkicu i zmień ID. ' + description.textContent;
+      }
+      if (!bank && session.remote.status === 'published') {
+        description.textContent += ' W bibliotece ten egzamin jest opublikowany.';
+      }
+      window.ChemExamRevisions.showChanges(host, changes, apply);
+    } catch (error) {
+      if (!active()) return;
+      description.textContent = 'Nie udało się porównać wersji. Pobierz swój szkic lub spróbuj ponownie. ' +
+        (error instanceof SyntaxError ? 'Sprawdź plik w bibliotece.' : error.message || '');
+      const retry = create('button', 'button button-soft', 'Spróbuj ponownie');
+      retry.type = 'button';
+      retry.addEventListener('click', () => void compareVersions(conflict));
+      host.append(retry);
+    }
+  }
+
+  function applyComparison() {
+    const session = comparison;
+    if (!session?.plan || !session.active()) return;
+    const { conflict, snapshot, owner, remote, sha, plan } = session;
+    if (state.saving || state.mediaOwnerPromise || state.mediaUploading || JSON.stringify(owner) !== snapshot) {
+      byId('exam-conflict-description').textContent = 'Szkic zmienił się podczas porównywania. Zamknij okno i porównaj ponownie.';
+      return;
+    }
+    const result = plan.resolve();
+    if (plan.changes.some(change => change.choice === 'remote') &&
+        !window.confirm('Zastosować zaznaczone wersje z biblioteki w szkicu? Możesz najpierw pobrać własną kopię.')) return;
+    resetQuestionLists();
+    if (conflict.bank) {
+      state.bank = result;
+      state.bankSha = sha;
+      state.savedBank = JSON.stringify(remote);
+      state.bankDirty = JSON.stringify(result) !== state.savedBank;
+      state.selectedBankQuestionId = result.questions[0]?.questionId || '';
+    } else {
+      state.exam = result;
+      state.remoteExamId = result.examId;
+      state.remoteSha = sha;
+      state.savedDefinition = definitionSignature(remote);
+      state.selectedQuestionId = result.questions[0]?.questionId || '';
+      state.report = state.attemptReport = null;
+      clearReviewSelection();
+    }
+    state.openRequest = (state.openRequest || 0) + 1;
+    clearConflict();
+    saveDrafts();
+    render();
+    renderLibrary();
+    const pending = state.bankDirty || hasUnsavedExamChanges();
+    examNotice('Wersje porównane', pending ? 'Sprawdź zmiany w edytorze i zapisz je.' : 'W edytorze masz wersję z biblioteki.', 'success');
+  }
+
   async function saveExam(status) {
     if (state.saving) return;
     if (state.mediaUploading || state.mediaOwnerPromise) { elements.status.textContent = 'Poczekaj na zakończenie dodawania obrazów.'; return; }
@@ -2584,10 +2761,13 @@
     if (!validation.valid) { render(); examNotice('Sprawdź egzamin', validation.errors[0].message, 'error'); return; }
     const renamed = state.remoteSha && state.remoteExamId !== state.exam.examId;
     if (renamed && !window.confirm('ID wskazuje nową ścieżkę. Utworzyć nowy egzamin i pozostawić poprzedni bez zmian?')) return;
+    let savingBank = false, bankWritten = false;
+    state.openRequest = (state.openRequest || 0) + 1;
     state.saving = true; render();
     try {
       const content = modelApi.serializeExam(draft);
-      if (state.bankDirty || (!state.bankSha && state.bank.questions.length)) {
+      if (state.bankDirty) {
+        savingBank = true;
         const bankContent = modelApi.serializeQuestionBank(bank);
         const bankSaved = await library.save('question_bank', {
           filename: 'question-bank.json',
@@ -2595,9 +2775,15 @@
           expectedSha: state.bankSha,
           repositoryId
         });
-        if (!current()) return;
+        if (state.repositoryId !== repositoryId || state.bank !== bank) return;
         state.bankSha = bankSaved.sha || '';
-        state.bankDirty = modelApi.serializeQuestionBank(bank) !== bankContent;
+        state.savedBank = JSON.stringify(JSON.parse(bankContent));
+        state.bankDirty = JSON.stringify(modelApi.createQuestionBank(bank)) !== state.savedBank;
+        savingBank = false;
+        bankWritten = true;
+        if (state.conflict?.bank) clearConflict();
+        saveDrafts();
+        if (!current()) return;
       }
       const saved = await library.save('exam', {
         filename: id,
@@ -2606,6 +2792,7 @@
         repositoryId
       });
       if (!current()) return;
+      clearConflict();
       state.remoteSha = saved.sha || '';
       state.remoteExamId = id; owner.status = status;
       state.savedDefinition = definitionSignature(JSON.parse(content));
@@ -2621,8 +2808,14 @@
       }));
     } catch (error) {
       if (!current()) return;
-      examNotice('Błąd zapisu', error.message || 'Nie udało się zapisać egzaminu.', 'error');
-    } finally { state.saving = false; if (current()) render(); }
+      saveDrafts();
+      if (isConflict(error)) {
+        await handleConflict(savingBank, bankWritten);
+      } else {
+        const title = savingBank ? 'Nie zapisano banku pytań' : 'Błąd zapisu egzaminu';
+        examNotice(title, (bankWritten ? 'Bank pytań zapisano. ' : '') + (error.message || 'Nie udało się zapisać zmian.'), 'error');
+      }
+    } finally { state.saving = false; render(); }
   }
 
   function previewExam() {
@@ -2645,13 +2838,19 @@
   }
 
   async function deleteExam() {
-    if (!state.remoteSha) return;
+    if (!state.remoteSha || state.remoteExamId !== state.exam.examId) return;
+    const id = state.remoteExamId, sha = state.remoteSha, repositoryId = state.repositoryId;
+    const current = () => state.exam.examId === id && state.remoteSha === sha && state.repositoryId === repositoryId;
     try {
-      const warning = await examDeletionWarning(state.exam.examId, state.repositoryId);
+      const warning = await examDeletionWarning(id, repositoryId);
+      if (!current() || state.saving) return;
       if (!window.confirm(`${warning}Usunąć zapisany egzamin z biblioteki? Plik można odzyskać z historii repozytorium.`)) return;
-      await library.remove('exam', { filename: state.exam.examId, expectedSha: state.remoteSha, repositoryId: state.repositoryId });
+      await library.remove('exam', { filename: id, expectedSha: sha, repositoryId });
+      if (!current()) return;
+      if (!state.conflict?.bank) clearConflict();
       state.remoteSha = '';
       state.remoteExamId = '';
+      saveDrafts();
       elements.status.textContent = 'Egzamin usunięto z biblioteki. Szkic na tym urządzeniu pozostał w edytorze.';
       await loadAssets(true, { keepBank: true });
       window.document.dispatchEvent(new CustomEvent('chemdisk-content-changed', {
@@ -2681,8 +2880,10 @@
     if (repositoryId !== state.repositoryId) return;
     state.assets = state.assets.filter((entry) => entry.filename !== asset.filename);
     if (state.remoteExamId === asset.filename) {
+      if (!state.conflict?.bank) clearConflict();
       state.remoteSha = '';
       state.remoteExamId = '';
+      saveDrafts();
       state.report = null;
       state.attemptReport = null;
       elements.status.textContent = 'Egzamin usunięto z biblioteki. Szkic na tym urządzeniu pozostał w edytorze.';

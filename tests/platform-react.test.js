@@ -324,7 +324,7 @@ async function studio(t, libraryOverrides = {}, prepare) {
     readQuestionBank: async () => ({ bank: { questions: [] }, sha: '' }), ...libraryOverrides
   };
   const files = ['assets/js/presentation-layout.js', 'assets/js/presentation-preview.js', 'assets/js/google-media.js', 'members/dashboard-parser.js', 'members/module/lesson/lesson-parser.js', 'assets/js/assessment-text.js', 'assets/js/quiz-practice.js', 'assets/js/quiz-occlusion-model.js', 'assets/js/quiz-flashcards.js', 'assets/js/quiz-occlusion.js', 'assets/js/study-scheduler.js',
-    ...['paged-list', 'dashboard-model', 'lesson-model', 'answer-fields', 'prompt-model', 'exam-model', 'assessment-editor', 'presentation-model', 'quiz-csv', 'quiz-model', 'material-source', 'lesson-source', 'source-guides', 'guide-lesson', 'guide-presentation', 'guide-quiz', 'guide-exam', 'source-editor', 'exam-builder', 'presentation-builder', 'quiz-builder', 'script', 'tool-picker'].map((file) => `members/module/studio/${file}.js`)];
+    ...['paged-list', 'dashboard-model', 'lesson-model', 'answer-fields', 'prompt-model', 'exam-model', 'assessment-editor', 'presentation-model', 'quiz-csv', 'quiz-model', 'material-source', 'lesson-source', 'source-guides', 'guide-lesson', 'guide-presentation', 'guide-quiz', 'guide-exam', 'source-editor', 'exam-revisions', 'exam-builder', 'presentation-builder', 'quiz-builder', 'script', 'tool-picker'].map((file) => `members/module/studio/${file}.js`)];
   files.forEach(h.evalFile);
   h.d.dispatchEvent(new h.w.Event('DOMContentLoaded')); await tick();
   assert.equal(h.d.getElementById('studio-app').hidden, false, h.d.getElementById('access-state').textContent);
@@ -348,8 +348,8 @@ test('Studio imports the four AI examples into editable drafts and rejects inval
   d.execCommand = () => { copied = d.querySelector('#source-dialog textarea[readonly]:last-child')?.value; return true; };
   for (const mode of ['lesson', 'quiz', 'exam', 'presentation']) {
     await input(w, get('studio-tool-select'), mode);
-    const open = () => get(mode + '-source-button').click();
-    get(mode + '-instructions-button').click();
+    const open = () => d.querySelector('[data-source-shortcut="' + mode + '-source-button"]').click();
+    d.querySelector('[data-source-shortcut="' + mode + '-instructions-button"]').click();
     assert.ok(dialog.open && area.readOnly && apply.hidden, mode);
     const guide = area.value;
     get('source-copy-button').click();
@@ -3159,3 +3159,181 @@ for (const kind of ['lesson','presentation','quiz','deck','exam']) {
     assert.equal(area.value, before, 'Restored original draft');
   });
 }
+
+async function examConflictFixture(t, failures) {
+  const model = require('../public/members/module/studio/exam-model.js');
+  const exam = model.createExam({ examId:'egzamin-iii', metadata:{ name:'Egzamin III' }, questionRefs:['bank-q'] });
+  const bank = model.createQuestionBank({ questions:[{ questionId:'bank-q', type:'short_text', prompt:'Wyjaśnij.', sourceText:'Pierwszy tekst.' }] });
+  const writes = [], reads = [];
+  const revisions = { exam:'a'.repeat(40), question_bank:'b'.repeat(40) };
+  const readFile = (kind, item, options) => {
+    reads.push({kind,...plain(options)});
+    return {content:JSON.stringify(item), sha:revisions[kind], repositoryId:'glowne'};
+  };
+  const {w,d} = await studio(t, {
+    readExam:async (id, opts) => readFile('exam',exam,opts),
+    readQuestionBank:async opts => readFile('question_bank',bank,opts),
+    save: async (kind,value) => {
+      writes.push({kind,...plain(value)});
+      if (failures[0] === kind) {
+        failures.shift();
+        revisions[kind] = 'c'.repeat(40);
+        throw Object.assign(new Error('Konflikt'),{code:'CONTENT_WRITE_CONFLICT',status:409});
+      }
+      revisions[kind] = 'd'.repeat(40);
+      return { sha:revisions[kind] };
+    }
+  });
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const get = id => d.getElementById(id);
+  const click = async id => { get(id).click(); await tick(); };
+  const change = (field,value) => input(w,d.querySelector('[data-exam-path="'+field+'"]'),value);
+  const editBank = async () => {
+    d.querySelector('[data-exam-tab="bank"]').click(); await tick();
+    d.querySelector('[data-exam-action="select-bank-question"]').click(); await tick();
+    await change('@sourceText','Mój tekst.');
+  };
+  await input(w,get('studio-tool-select'),'exam');
+  await w.ChemExamBuilder.openAsset({ filename:exam.examId, repositoryId:'glowne' });
+  return { w,d,exam,bank,writes,reads,change,editBank,click,get };
+}
+
+test('exam conflict lets the author cancel, compare fresh versions and save explicitly against the selected revision', async t => {
+  const {w,d,exam,writes,reads,change,click,get} = await examConflictFixture(t,['exam']);
+  await change('metadata.name','Egzamin III — autorka');
+  await change('metadata.description','Własny opis');
+  exam.metadata.name = 'Egzamin III — korekta';
+  exam.metadata.instruction = 'Instrukcja z biblioteki';
+  await click('exam-save-draft-button');
+  assert.equal(get('exam-conflict').open,true);
+  assert.equal(get('exam-conflict-apply').disabled,true);
+  await click('exam-conflict-cancel');
+  assert.equal(get('exam-conflict-notice').hidden,false);
+  assert.equal(w.ChemExamBuilder.currentModel().metadata.name,'Egzamin III — autorka');
+  assert.equal(writes[0].expectedSha,'a'.repeat(40));
+  exam.metadata.instruction = 'Nowsza instrukcja';
+  await click('exam-compare-versions');
+  assert.equal(reads.filter(r => r.kind==='exam').length,3);
+  assert.ok(reads.every(r => r.refresh && r.repositoryId === 'glowne'));
+  d.querySelector('#exam-conflict .needs-choice input[value=local]').click();
+  assert.equal(get('exam-conflict-apply').disabled,false);
+  await click('exam-conflict-apply');
+  assert.equal(writes.length,1);
+  assert.equal(get('exam-conflict-notice').hidden,true);
+  assert.equal(get('exam-conflict').open,false);
+  assert.match(get('exam-status-badge').textContent,/Niezapisane/);
+  await click('exam-save-draft-button');
+  assert.equal(writes[1].expectedSha,'c'.repeat(40));
+  const result = JSON.parse(writes[1].content);
+  assert.equal(result.metadata.description,'Własny opis');
+  assert.equal(result.metadata.name,'Egzamin III — autorka');
+  assert.equal(result.metadata.instruction,'Nowsza instrukcja');
+  assert.equal(get('exam-status-badge').textContent,'Zapisany szkic');
+});
+
+test('exam conflict cannot apply a different file and can retry after a broken read', async t => {
+  const {w,d,exam,writes,change,click,get} = await examConflictFixture(t,['exam']);
+  await change('metadata.description','Własny tekst');
+  const id = exam.examId;
+  exam.examId = 'inny-egzamin';
+  await click('exam-save-draft-button');
+  assert.equal(get('exam-conflict-apply').disabled,true);
+  assert.match(get('exam-conflict-description').textContent,/Nie udało się porównać/);
+  assert.equal(w.ChemExamBuilder.currentModel().metadata.description,'Własny tekst');
+  exam.examId = id;
+  d.querySelector('#exam-conflict-differences button').click();
+  await tick();
+  assert.equal(get('exam-conflict-apply').disabled,false);
+  await click('exam-conflict-apply');
+  assert.equal(writes.length,1);
+  await click('exam-save-draft-button');
+  assert.equal(writes[1].filename,id);
+  assert.equal(writes[1].expectedSha,'c'.repeat(40));
+  assert.equal(JSON.parse(writes[1].content).metadata.description,'Własny tekst');
+});
+
+test('slow exam read leaves changes made during loading in the editor', async t => {
+  const {w,change,get} = await examConflictFixture(t,[]);
+  let finish;
+  w.ChemContentLibrary.readExam = () => new Promise(resolve => { finish = resolve; });
+  const opening = w.ChemExamBuilder.openAsset({filename:'drugi',repositoryId:'glowne'});
+  await tick();
+  await change('metadata.description','Nadal edytuję pierwszy egzamin.');
+  finish({content:JSON.stringify({examId:'drugi'}), sha:'e'.repeat(40)});
+  await opening;
+  const model = w.ChemExamBuilder.currentModel();
+  assert.equal(model.examId,'egzamin-iii');
+  assert.equal(model.metadata.description,'Nadal edytuję pierwszy egzamin.');
+  assert.match(get('exam-builder-status').textContent,/Podczas pobierania/);
+});
+
+test('exam conflict after saving the bank retains the bank revision and never replays the first write', async t => {
+  const {w,exam,writes,change,editBank,click,get} = await examConflictFixture(t,['exam']);
+  await change('metadata.name','Moja zmiana');
+  await editBank();
+  exam.metadata.description = 'Dopisek';
+  await click('exam-save-draft-button');
+  const owner = JSON.parse(w.localStorage.getItem('chemdisk.studio.exam.v1.owner'));
+  assert.equal(owner.bankSha,'d'.repeat(40));
+  assert.equal(owner.bankDirty,false);
+  assert.equal(owner.dirty,true);
+  assert.match(get('exam-conflict-title').textContent,/egzaminu/);
+  await click('exam-conflict-apply');
+  await click('exam-save-draft-button');
+  assert.deepEqual(writes.map(r => r.kind),['question_bank','exam','exam']);
+  assert.equal(writes[2].expectedSha,'c'.repeat(40));
+  assert.equal(JSON.parse(writes[2].content).metadata.description,'Dopisek');
+});
+
+test('exam conflict in the bank blocks exam writes and preserves the local question until a decision', async t => {
+  const {d,bank,writes,editBank,click,get} = await examConflictFixture(t,['question_bank']);
+  await editBank();
+  bank.questions[0].sourceText = 'Treść z biblioteki.';
+  await click('exam-save-draft-button');
+  assert.match(get('exam-conflict-title').textContent,/bank pytań/);
+  assert.equal(get('exam-conflict-apply').disabled,true);
+  assert.match(get('exam-conflict-differences').textContent,/Wprowadzenie\s+Mój tekst/);
+  assert.match(get('exam-conflict-differences').textContent,/Wprowadzenie\s+Treść z biblioteki/);
+  assert.doesNotMatch(get('exam-conflict-differences').textContent,/sourceText|caseInsensitive/);
+  d.querySelector('#exam-conflict .needs-choice input[value=local]').click();
+  await click('exam-conflict-apply');
+  assert.equal(writes.length,1);
+  await click('exam-save-draft-button');
+  assert.deepEqual(writes.map(r => r.kind),['question_bank','question_bank','exam']);
+  assert.equal(writes[1].expectedSha,'c'.repeat(40));
+  assert.equal(JSON.parse(writes[1].content).questions[0].sourceText,'Mój tekst.');
+  assert.equal(writes[2].expectedSha,'a'.repeat(40));
+});
+
+test('saved AI instructions can be edited directly as JSON and TXT and saved to the opened file', async t => {
+  const files = { 'guide.json':'{"prompt":"Poprzednia instrukcja."}', 'guide.txt':'::punkt 1\nPoprzednia instrukcja.' };
+  const writes = [], reads = [];
+  const {w,d} = await studio(t,{
+    list:async kind => kind === 'prompt' ? Object.keys(files).map(filename => ({kind,filename,repositoryId:'glowne'})) : [],
+    readPrompt:async (filename,options) => { reads.push(plain(options)); return {content:files[filename],sha:'loaded-'+filename,repositoryId:'glowne'}; },
+    save:async (kind,value) => { writes.push({kind,...plain(value)}); return {sha:'saved',repositoryId:'glowne'}; }
+  });
+  w.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  w.HTMLDialogElement.prototype.close = function () { this.open = false; };
+  const get = id => d.getElementById(id);
+  await input(w,get('studio-tool-select'),'prompt');
+  for (const [filename,content] of Object.entries(files)) {
+    d.querySelector('#prompt-asset-list [data-asset-filename="'+filename+'"]').click(); await tick();
+    d.querySelector('[data-source-shortcut="prompt-source-button"]').click();
+    assert.equal(get('source-dialog').open,true);
+    assert.match(get('source-textarea').value,/Poprzednia instrukcja/);
+    await input(w,get('source-textarea'),content.replace('Poprzednia','Nowa'));
+    const count = writes.length;
+    get('source-apply-button').click(); await tick();
+    assert.equal(get('source-dialog').open,false, get('source-dialog-status').textContent);
+    assert.equal(writes.length,count);
+    get('prompt-repository-save-button').click(); await tick();
+    assert.equal(writes.length,count+1);
+    assert.equal(writes.at(-1).kind,'prompt');
+    assert.equal(writes.at(-1).filename,filename);
+    assert.equal(writes.at(-1).expectedSha,'loaded-'+filename);
+    assert.match(writes.at(-1).content,/Nowa instrukcja/);
+    assert.equal(reads.at(-1).refresh,true);
+  }
+});

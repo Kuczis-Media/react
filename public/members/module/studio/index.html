@@ -69,6 +69,7 @@
   <script src="guide-quiz.js" defer></script>
   <script src="guide-exam.js" defer></script>
   <script src="source-editor.js" defer></script>
+  <script src="exam-revisions.js" defer></script>
   <script src="exam-builder.js" defer></script>
   <script src="/assets/js/presentation-layout.js"></script>
   <script src="/assets/js/presentation-preview.js"></script>
@@ -582,8 +583,11 @@
       <section class="workspace-view" id="lesson-workspace" data-workspace="lesson" data-lesson-view="canvas" hidden>
         <div class="workspace-toolbar">
           <div>
-            <span class="eyebrow">Studio / Lekcje</span>
             <h1>Kreator lekcji</h1>
+            <div class="studio-code-links" role="group" aria-label="Narzędzia kodu">
+              <button type="button" data-source-shortcut="lesson-source-button" aria-haspopup="dialog" aria-controls="source-dialog"><span aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+              <button type="button" data-source-shortcut="lesson-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog">Instrukcje dla AI</button>
+            </div>
           </div>
           <div class="toolbar-actions">
             <details class="toolbar-overflow"><summary>Plik <span aria-hidden="true">⌄</span></summary><div class="toolbar-overflow-menu">
@@ -846,8 +850,10 @@
       <section class="workspace-view" id="prompt-workspace" data-workspace="prompt" hidden>
         <div class="workspace-toolbar">
           <div>
-            <span class="eyebrow">Edytor instrukcji AI</span>
             <h1>Instrukcje asystenta</h1>
+            <div class="studio-code-links" role="group" aria-label="Narzędzia kodu">
+              <button type="button" data-source-shortcut="prompt-source-button" aria-haspopup="dialog" aria-controls="source-dialog"><span aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+            </div>
           </div>
           <div class="toolbar-actions">
             <button class="button button-soft" id="prompt-new-button" type="button">Nowa instrukcja</button>
@@ -945,8 +951,11 @@
       <section class="workspace-view quiz-workspace" id="quiz-workspace" data-workspace="quiz" hidden>
         <div class="workspace-toolbar">
           <div>
-            <span class="eyebrow">Edytor quizów</span>
             <h1>Quizy i pule fiszek</h1>
+            <div class="studio-code-links" role="group" aria-label="Narzędzia kodu">
+              <button type="button" data-source-shortcut="quiz-source-button" aria-haspopup="dialog" aria-controls="source-dialog"><span aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+              <button type="button" data-source-shortcut="quiz-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog">Instrukcje dla AI</button>
+            </div>
           </div>
           <div class="toolbar-actions">
             <details class="toolbar-overflow">
@@ -1060,8 +1069,11 @@
       <section class="workspace-view presentation-workspace" id="presentation-workspace" data-workspace="presentation" hidden>
         <div class="presentation-toolbar">
           <div class="presentation-toolbar-brand">
-            <span class="eyebrow">Edytor prezentacji</span>
             <input id="presentation-title" type="text" maxlength="180" value="Nowa prezentacja" aria-label="Tytuł prezentacji">
+            <div class="studio-code-links" role="group" aria-label="Narzędzia kodu">
+              <button type="button" data-source-shortcut="presentation-source-button" aria-haspopup="dialog" aria-controls="source-dialog"><span aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+              <button type="button" data-source-shortcut="presentation-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog">Instrukcje dla AI</button>
+            </div>
           </div>
           <div class="presentation-toolbar-tools" aria-label="Narzędzia prezentacji">
             <details class="presentation-tool-menu"><summary>Plik <span aria-hidden="true">⌄</span></summary><div class="presentation-menu-items">
@@ -1228,8 +1240,11 @@
       <section class="workspace-view exam-workspace" id="exam-workspace" data-workspace="exam" hidden>
         <div class="workspace-toolbar">
           <div>
-            <span class="eyebrow">Studio / Egzaminy</span>
             <h1>Egzaminy i bank pytań</h1>
+            <div class="studio-code-links" role="group" aria-label="Narzędzia kodu">
+              <button type="button" data-source-shortcut="exam-source-button" aria-haspopup="dialog" aria-controls="source-dialog"><span aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+              <button type="button" data-source-shortcut="exam-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog">Instrukcje dla AI</button>
+            </div>
           </div>
           <div class="toolbar-actions">
             <button class="button button-soft" id="exam-preview-button" type="button">Podgląd ucznia</button>
@@ -1286,6 +1301,10 @@
               </div>
               <span class="exam-status-badge" id="exam-status-badge">Szkic na tym urządzeniu</span>
             </header>
+            <div id="exam-conflict-notice" hidden>
+              <span role="alert"></span>
+              <button type="button" class="button button-soft" id="exam-compare-versions">Porównaj wersje</button>
+            </div>
             <div class="exam-editor" id="exam-editor"></div>
             <div class="exam-step-actions"><button class="button button-soft" id="exam-step-back" type="button">← Wstecz</button><span id="exam-step-label"></span><button class="button button-soft" id="exam-step-next" type="button">Dalej: pytania →</button></div>
           </section>
@@ -1302,6 +1321,22 @@
       </section>
     </div>
   </main>
+
+  <dialog class="confirm-dialog" id="exam-conflict" aria-labelledby="exam-conflict-title">
+    <div class="dialog-shell">
+      <header>
+        <h2 id="exam-conflict-title">Porównaj wersje</h2>
+        <button type="button" id="exam-conflict-close" class="icon-button" aria-label="Zamknij">×</button>
+      </header>
+      <p id="exam-conflict-description" role="status"></p>
+      <div id="exam-conflict-differences"></div>
+      <footer>
+        <button type="button" class="button button-soft" id="exam-conflict-download">Pobierz mój szkic</button>
+        <button type="button" class="button button-soft" id="exam-conflict-cancel">Wróć do szkicu</button>
+        <button type="button" class="button button-primary" id="exam-conflict-apply" disabled>Zastosuj w edytorze</button>
+      </footer>
+    </div>
+  </dialog>
 
   <dialog class="source-dialog" id="source-dialog" aria-labelledby="source-dialog-title">
     <form method="dialog" class="dialog-shell">
