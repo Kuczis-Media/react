@@ -1,0 +1,56 @@
+#source-dialog { width:min(1050px,96vw); max-width:100vw; max-height:100dvh; border-radius:16px; }
+#source-dialog .dialog-shell { display:flex; flex-direction:column; height:min(90dvh,950px); max-height:none; gap:10px; padding:20px; overflow:auto; border-radius:inherit; }
+#source-dialog [hidden] { display:none !important; }
+#source-dialog.is-full { width:100vw; height:100dvh; border-radius:0; }
+#source-dialog.is-full .dialog-shell { height:100%; }
+#source-dialog header { align-items:center; }
+#source-dialog h2 { font-size:1.28rem; margin-top:2px; }
+#source-dialog footer, #source-tools { display:flex; flex-wrap:wrap; gap:7px; }
+#source-dialog .button { font-size:13px; padding:7px 12px; min-height:36px; }
+#source-expand { margin-left:auto; }
+#source-cancel { margin-right:auto; }
+#source-steps { font-size:13px; color:var(--chem-text); }
+#source-steps summary { color:var(--chem-primary); font-weight:650; cursor:pointer; }
+#source-steps ol { columns:2; margin:7px 0 0; padding-left:22px; line-height:1.5; column-gap:40px; }
+#source-steps li { break-inside:avoid; }
+#source-dialog-status { font-size:13px; overflow-wrap:anywhere; max-height:16vh; overflow:auto; }
+#source-dialog-status:empty { display:none; }
+#source-pane { position:relative; flex:1 0 170px; min-width:0; overflow:hidden; background:var(--chem-bg,var(--chem-surface)); border:1px solid var(--chem-line); border-radius:10px; }
+#source-pane:focus-within { border-color:var(--chem-primary); }
+#source-dialog #source-textarea,#source-dialog pre {
+  position:absolute; inset:0; margin:0; width:100%; height:100%; min-height:0; max-height:none; resize:none; box-sizing:border-box;
+  background:transparent; color:var(--chem-text); border:none; outline:none; box-shadow:none; border-radius:0;
+  padding:12px; font:14px/22px ui-monospace,Menlo,Consolas,monospace; font-variant-ligatures:none; letter-spacing:0; tab-size:2;
+}
+#source-dialog pre { display:none; pointer-events:none; user-select:none; white-space:pre; overflow:visible; width:max-content; height:auto; padding:0; }
+#source-dialog.has-source pre { display:block; }
+#source-dialog.has-source #source-textarea { left:64px; width:calc(100% - 64px); overflow:auto; color:transparent; -webkit-text-fill-color:transparent; caret-color:var(--chem-text); white-space:pre; overflow-wrap:normal; padding-left:0; }
+#source-dialog #source-lines { color:var(--chem-muted); width:55px; text-align:right; padding-right:8px; border-right:1px solid var(--chem-line); }
+#source-dialog #source-ink { left:64px; }
+#source-pane { isolation:isolate; }
+#source-dialog #source-lines { z-index:1; background:var(--chem-bg,var(--chem-surface)); }
+#source-dialog #source-textarea { z-index:2; }
+#source-dialog #source-textarea::selection { background:color-mix(in srgb,var(--chem-primary) 24%,transparent); }
+#source-dialog.has-guide #source-textarea { font-size:15px; font-family:inherit; line-height:1.6; user-select:text; -webkit-user-select:text; }
+.ink-key { color:var(--chem-primary); }
+.ink-string { color:light-dark(#8c461b,#ffbc87); }
+.ink-value { color:light-dark(#5843b3,#c7b9ff); }
+.source-icon { font:600 14px/1 monospace; color:var(--chem-primary); }
+.source-image-slot { display:flex; align-items:center; justify-content:center; flex-direction:column; width:100%; min-width:0; gap:5px; background:var(--chem-primary-soft); color:var(--chem-primary); border:1px dashed currentColor; border-radius:9px; padding:10px; cursor:pointer; overflow:auto; overflow-wrap:anywhere; text-align:center; }
+.source-image-slot small { font-weight:400; color:var(--chem-text); }
+.presentation-element .source-image-slot { height:100%; pointer-events:auto; font-size:clamp(11px,2.1cqi,20px); }
+.lesson-block[data-block-type="image"] .lesson-select:has(.source-image-slot) { padding:0; }
+@media (max-width:760px),(max-height:620px) {
+  #source-dialog { width:100vw; border-radius:0; }
+  #source-dialog .dialog-shell { height:100dvh; gap:7px; padding:10px; }
+  #source-dialog h2 { font-size:1rem; }
+  #source-dialog .button { font-size:12px; padding:5px 8px; min-height:36px; }
+  #source-dialog #source-textarea,#source-dialog pre { font-size:16px; }
+  #source-dialog.is-full :is(#source-dialog-help,#source-steps,.eyebrow) { display:none; }
+  #source-steps ol { columns:1; }
+  #source-dialog footer,#source-tools { gap:4px; }
+}
+@media (forced-colors:active) {
+  #source-dialog.has-source #source-textarea { -webkit-text-fill-color:CanvasText; }
+  #source-dialog #source-ink { display:none; }
+}

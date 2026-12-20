@@ -293,8 +293,8 @@
     elements.shuffle.checked = quiz.settings.shuffleQuestions;
     elements.showFeedback.checked = quiz.settings.showFeedback;
     elements.allowRetry.checked = quiz.settings.allowRetry;
-    elements.coverReference.textContent = quiz.metadata.cover.ref || 'Brak obrazu';
-    elements.coverRemove.disabled = !quiz.metadata.cover.ref;
+    elements.coverReference.textContent = quiz.metadata.cover.ref || quiz.metadata.cover.alt || 'Brak obrazu';
+    elements.coverRemove.disabled = !quiz.metadata.cover.ref && !quiz.metadata.cover.alt;
     elements.deleteButton.disabled = !state.remoteSha || state.remoteId !== quiz.quizId || state.busy;
     elements.saveButton.disabled = state.busy || state.mediaUploads > 0;
     elements.publishButton.disabled = state.busy || state.mediaUploads > 0;
@@ -456,9 +456,10 @@
       const media = create('div', 'quiz-option-media');
       const choose = create('button', 'mini-button', option.image?.ref ? 'Podmień obraz' : 'Dodaj obraz'); choose.type = 'button';
       choose.dataset.quizAction = 'option-media'; choose.dataset.optionId = option.optionId;
+      if (!option.image?.ref && option.image?.alt) choose.classList.add('source-image-slot');
       media.append(choose);
-      if (option.image?.ref) {
-        media.append(root.ChemQuizFlashcards.image(option.image, previewImageUrl));
+      if (option.image?.ref || option.image?.alt) {
+        if (option.image.ref) media.append(root.ChemQuizFlashcards.image(option.image, previewImageUrl));
         const alt = create('input'); alt.value = option.image.alt; alt.maxLength = 300;
         alt.dataset.quizField = 'optionAlt'; alt.dataset.optionId = option.optionId;
         media.append(fieldLabel('Opis obrazu', alt));
@@ -520,9 +521,10 @@
 
       const media = create('div', 'quiz-question-media');
       const mediaCopy = create('div');
-      mediaCopy.append(create('small', '', 'Obraz do pytania'), create('code', '', question.image.ref || 'Brak obrazu'));
+      mediaCopy.append(create('small', '', 'Obraz do pytania'), create('code', '', question.image.ref || question.image.alt || 'Brak obrazu'));
       const selectMedia = create('button', 'mini-button', 'Wybierz obraz'); selectMedia.type = 'button'; selectMedia.dataset.quizAction = 'select-media';
-      const removeMedia = create('button', 'mini-button is-danger', 'Usuń obraz z pytania'); removeMedia.type = 'button'; removeMedia.dataset.quizAction = 'remove-media'; removeMedia.disabled = !question.image.ref;
+      const removeMedia = create('button', 'mini-button is-danger', 'Usuń obraz z pytania'); removeMedia.type = 'button'; removeMedia.dataset.quizAction = 'remove-media'; removeMedia.disabled = !question.image.ref && !question.image.alt;
+      if (!question.image.ref && question.image.alt) selectMedia.textContent = '＋ Dodaj obraz';
       media.append(mediaCopy, selectMedia, removeMedia);
       if (question.image.ref) media.append(root.ChemQuizFlashcards.image(question.image, previewImageUrl));
 
@@ -570,15 +572,15 @@
     if (!root.ChemMediaManager?.uploadImage) throw new Error('Przesyłanie obrazów jest chwilowo niedostępne. Odśwież Studio.');
     const owner = state.quiz, repositoryId = state.repositoryId, quizId = owner.quizId;
     const previousRef = question.image.ref;
-    if (question.occlusion.masks.length && !root.confirm('Podmiana obrazu usunie jego maski. Kontynuować?')) return false;
+    if (previousRef && question.occlusion.masks.length && !root.confirm('Podmiana obrazu usunie jego maski. Kontynuować?')) return false;
     const asset = await root.ChemMediaManager.uploadImage(file, {
       repositoryId, scope: 'shared',
       current: () => state.quiz === owner && state.repositoryId === repositoryId && owner.quizId === quizId && owner.questions.includes(question)
     });
     if (state.quiz !== owner || state.repositoryId !== repositoryId || owner.quizId !== quizId || !owner.questions.includes(question)) return false;
     if (question.image.ref !== previousRef) throw new Error('Obraz źródłowy został już zmieniony. Wysłany plik znajdziesz w bibliotece obrazów.');
-    question.image = { ref: asset.reference, repositoryId: asset.repositoryId || repositoryId, alt: String(file.name || 'Ilustracja').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300) };
-    question.occlusion.masks = [];
+    question.image = { ref: asset.reference, repositoryId: asset.repositoryId || repositoryId, alt: (!previousRef && question.image.alt) || String(file.name || 'Ilustracja').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300) };
+    if (previousRef) question.occlusion.masks = [];
     markChanged('Obraz dodano. Możesz teraz rysować maski.');
     render();
     Array.from(elements.questions.children).find((node) => node.dataset.questionId === question.questionId)?.querySelector('.io-image-drop')?.focus({ preventScroll: true });
@@ -703,12 +705,12 @@
       section.append(livePreview);
       question[side].images.forEach((entry, index) => {
         const row = create('div', 'quiz-question-media quiz-face-image');
-        row.append(root.ChemQuizFlashcards.image(entry, previewImageUrl));
+        if (entry.ref) row.append(root.ChemQuizFlashcards.image(entry, previewImageUrl));
         const alt = create('input'); alt.value = entry.alt; alt.maxLength = 300;
         alt.dataset.quizField = 'flashcardAlt'; alt.dataset.side = side; alt.dataset.imageIndex = String(index);
         row.append(fieldLabel('Opis obrazu (ALT)', alt));
         alt.placeholder = 'Opisz istotne szczegóły ilustracji';
-        for (const [action, title] of [['replace-flashcard-media', 'Podmień obraz'], ['remove-flashcard-media', 'Usuń obraz']]) {
+        for (const [action, title] of [['replace-flashcard-media', entry.ref ? 'Podmień obraz' : '＋ Dodaj obraz'], ['remove-flashcard-media', 'Usuń obraz']]) {
           const button = create('button', 'mini-button', title); button.type = 'button';
           button.dataset.quizAction = action; button.dataset.side = side; button.dataset.imageIndex = String(index); row.append(button);
         }
@@ -737,13 +739,15 @@
           if (createThumbnails === null) return;
           for (const file of files) {
             if (!current()) return;
-            if (question[side].images.length >= 8) { failure = 'Jedna strona fiszki mieści maksymalnie 8 obrazów.'; break; }
+            if (question[side].images.length >= 8 && question[side].images.every(image => image.ref)) { failure = 'Jedna strona fiszki mieści maksymalnie 8 obrazów.'; break; }
             status.textContent = `Dodawanie obrazu ${count + 1} z ${files.length}…`;
             const asset = await root.ChemMediaManager.uploadImage(file, { repositoryId, scope: 'shared', current, ...(typeof createThumbnails === 'boolean' ? { createThumbnails } : {}) });
             if (!current()) return;
             if (!asset) break;
-            if (question[side].images.length >= 8) { failure = 'Przesłany plik jest w bibliotece; ta strona ma już 8 obrazów.'; break; }
-            question[side].images.push({ ref: asset.reference, repositoryId: asset.repositoryId || repositoryId,
+            if (question[side].images.length >= 8 && question[side].images.every(image => image.ref)) { failure = 'Przesłany plik jest w bibliotece; ta strona ma już 8 obrazów.'; break; }
+            const slot = question[side].images.find(image => !image.ref);
+            if (slot) Object.assign(slot, { ref: asset.reference, repositoryId: asset.repositoryId || repositoryId });
+            else question[side].images.push({ ref: asset.reference, repositoryId: asset.repositoryId || repositoryId,
               alt: String(file.name || '').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300) });
             count++;
             markChanged();
@@ -1444,13 +1448,15 @@
       repositoryId,
       onSelect(asset) {
         if (state.quiz !== owner || owner.quizId !== quizId || state.repositoryId !== repositoryId || (question && !owner.questions.includes(question))) return;
-        if (question?.type === 'image_occlusion' && (question.image.ref !== asset.reference || (question.image.repositoryId || state.repositoryId) !== asset.repositoryId) && question.occlusion.masks.length) {
+        if (question?.type === 'image_occlusion' && question.image.ref && (question.image.ref !== asset.reference || (question.image.repositoryId || state.repositoryId) !== asset.repositoryId) && question.occlusion.masks.length) {
           if (!root.confirm('Podmiana obrazu usunie jego maski, aby nie zasłaniały niewłaściwych miejsc. Kontynuować?')) return;
           question.occlusion.masks = [];
         }
+        const old = !question ? owner.metadata.cover : side === 'option' ? question.options.find(o => o.optionId === index)?.image
+          : side ? question[side].images[index] : question.image;
         const selected = {
           ref: asset.reference, repositoryId: asset.repositoryId,
-          alt: String(asset.displayName || asset.filename || 'Ilustracja').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300)
+          alt: (!old?.ref && old?.alt) || String(asset.displayName || asset.filename || 'Ilustracja').replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').slice(0, 300)
         };
         if (question?.type === 'flashcard' && ['front', 'back'].includes(side)) {
           if (index >= 0 && question[side].images[index]) question[side].images[index] = selected;
@@ -1490,6 +1496,10 @@
     const owner = state.quiz, repositoryId = state.repositoryId, quizId = owner.quizId;
     const current = () => state.quiz === owner && state.repositoryId === repositoryId && owner.quizId === quizId;
     const before = JSON.stringify(state.quiz);
+    if (publish && root.ChemMaterialSource?.placeholders(state.quiz)) {
+      setStatus('Dodaj zaplanowane obrazy lub usuń puste miejsca przed publikacją.', true);
+      return;
+    }
     const candidate = clone(state.quiz);
     candidate.metadata.status = publish ? 'published' : 'draft';
     const validation = modelApi.validate(candidate);
@@ -1855,5 +1865,18 @@
   bind();
   root.addEventListener('pagehide', flush);
   root.addEventListener('pagehide', (event) => { if (!event.persisted) revokeObjectUrls(); });
-  root.ChemQuizBuilder = Object.freeze({ activate, assetDeleted, flush, openAsset, importCsv, save });
+  function applySource(quiz) {
+    if (state.busy || state.mediaUploads) throw new Error('Poczekaj na zakończenie zapisu lub dodawania obrazu.');
+    revokeObjectUrls();
+    state.quiz = quiz;
+    state.report = state.attemptReport = null;
+    state.focusQuestionId = '';
+    markChanged('Zastosowano kod quizu.');
+    flush();
+    renderCourses();
+    render();
+    resetQuizScroll();
+  }
+
+  root.ChemQuizBuilder = Object.freeze({ sourceOwner: () => state.repositoryId, currentModel: () => state.quiz, applySource, activate, assetDeleted, flush, openAsset, importCsv, save });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

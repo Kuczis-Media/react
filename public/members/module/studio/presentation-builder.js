@@ -707,7 +707,19 @@
       node.classList.toggle('is-cropping', element.cropMode === true);
       const cacheKey = `${element.repositoryId || state.repositoryId}:${state.presentation.presentationId}:${element.ref}`;
       const cached = imageBlobCache.get(cacheKey);
-      if (cached?.url) {
+      if (!element.ref) {
+        const slot = create('button', 'source-image-slot');
+        slot.type = 'button';
+        slot.append(create('strong', '', 'Dodaj obraz'), create('small', '', element.alt));
+        slot.addEventListener('pointerdown', event => event.stopPropagation());
+        slot.addEventListener('click', event => {
+          event.stopPropagation();
+          state.selectedElementId = element.elementId;
+          state.selectedElementIds = new Set([element.elementId]);
+          void openImageManager('replace');
+        });
+        node.append(slot);
+      } else if (cached?.url) {
         const image = create('img');
         image.draggable = false;
         image.src = cached.url;
@@ -1530,6 +1542,7 @@
     if (files.some(file => !accepted.has(file.type) || !file.size || file.size > 4 * 1024 * 1024)) {
       setStatus('Wybierz obraz PNG, JPG, WebP, GIF lub SVG o rozmiarze do 4 MB.', true); return;
     }
+    const slot = !dropPosition && selectedElement()?.type === 'image' && !selectedElement().ref ? selectedElement() : null;
     state.pastingImage = true;
     const presentation = state.presentation, slide = selectedSlide();
     const clearPreview = () => {
@@ -1558,6 +1571,11 @@
         imageBlobCache.set(key, { url: root.URL.createObjectURL(file), complete: true });
         clearPreview();
         mutate(() => {
+          if (!index && slot && !slot.ref && slide.elements.includes(slot)) {
+            slot.ref = asset.reference;
+            slot.repositoryId = asset.repositoryId || owner.repositoryId;
+            return;
+          }
           const image = imageElement(asset);
           if (dropPosition) {
             image.x = Math.max(0, Math.min(100 - image.width, dropPosition.x - image.width / 2 + index * 2));
@@ -1783,6 +1801,10 @@
     const draft = clone(owner);
     if (publish) draft.metadata.status = 'published';
     else if (!state.remoteSha) draft.metadata.status = 'draft';
+    if (publish && draft.slides.some(slide => slide.backgroundType === 'image' && !slide.backgroundRef)) {
+      setStatus('Wybierz brakujący obraz tła lub zmień rodzaj tła przed publikacją.', true);
+      return false;
+    }
     const validation = modelApi.validate(draft);
     if (!validation.valid) { setStatus(validation.errors[0].message, true); return false; }
     setStatus(publish ? 'Publikowanie prezentacji…' : 'Zapisywanie szkicu…');
@@ -2456,5 +2478,18 @@
   }
 
   bind();
-  root.ChemPresentationBuilder = Object.freeze({ activate, assetDeleted, openAsset });
+  function applySource(presentation) {
+    if (state.savePromise || state.pastingImage) throw new Error('Poczekaj na zakończenie zapisu lub dodawania obrazu.');
+    state.openRequest = (state.openRequest || 0) + 1;
+    cleanupUrls();
+    clearSlideSearch();
+    mutate(() => {
+      state.presentation = presentation;
+      state.selectedSlideId = presentation.slides[0].slideId;
+      state.selectedElementId = '';
+      state.selectedElementIds.clear();
+    }, 'Zastosowano kod prezentacji.');
+  }
+
+  root.ChemPresentationBuilder = Object.freeze({ sourceOwner: () => state.repositoryId, currentModel: () => state.presentation, applySource, activate, assetDeleted, openAsset });
 })(typeof globalThis !== 'undefined' ? globalThis : window);

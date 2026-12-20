@@ -85,7 +85,7 @@
     if (type === 'flashcard') {
       const face = (value = {}) => ({
         text: text(value?.text, 10000),
-        images: (Array.isArray(value?.images) ? value.images : []).slice(0, 8).map(image).filter((entry) => entry.ref)
+        images: (Array.isArray(value?.images) ? value.images : []).slice(0, 8).map(image).filter((entry) => entry.ref || entry.alt)
       });
       const front = face(seed.front || { text: seed.prompt, images: seed.image?.ref ? [seed.image] : [] });
       return {
@@ -197,6 +197,12 @@
     if (!SAFE_ID.test(quiz.quizId)) {
       errors.push({ code: 'QUIZ_ID_INVALID', message: 'ID quizu może zawierać tylko małe litery, cyfry i myślniki.' });
     }
+    if (quiz.metadata.status === 'published') {
+      const missing = image => !image?.ref && image?.alt;
+      if (missing(quiz.metadata.cover) || quiz.questions.some(q => missing(q.image) || q.options.some(o => missing(o.image)))) {
+        errors.push({ code: 'QUIZ_IMAGE_MISSING', message: 'Dodaj brakujące obrazy lub usuń puste miejsca przed publikacją.' });
+      }
+    }
     if (!quiz.metadata.title) errors.push({ code: 'QUIZ_TITLE_REQUIRED', message: 'Wpisz tytuł quizu.' });
     if (!quiz.questions.length) errors.push({ code: 'QUIZ_QUESTIONS_REQUIRED', message: 'Dodaj co najmniej jedno pytanie.' });
     const ids = new Set();
@@ -211,6 +217,7 @@
       if (question.type === 'flashcard') {
         if (quiz.metadata.status === 'published') {
           for (const [side, name] of [['front', 'przód'], ['back', 'tył']]) {
+            if (question[side].images.some(image => !image.ref)) errors.push({ code: 'QUIZ_IMAGE_MISSING', message: label + ' — dodaj brakujące obrazy fiszki lub usuń puste miejsca.' });
             if (!question[side].text && !question[side].images.length) errors.push({ code: 'QUIZ_FLASHCARD_EMPTY', message: `${label}: uzupełnij ${name} fiszki tekstem lub obrazem.` });
           }
         }

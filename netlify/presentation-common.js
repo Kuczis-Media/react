@@ -253,7 +253,12 @@ function validateDefinition(value, requestedId = '') {
       if (element.type === 'quiz' && (!element.question
         || (['single_choice', 'multiple_choice'].includes(element.quizType) && (element.options.length < 2 || !element.options.some(option => option.correct) || element.options.some(option => !option.text)))
         || (element.quizType === 'short_text' && definition.metadata.status === 'published' && !element.acceptedAnswers.length))) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}]` });
-      if (element.type === 'image' && !element.ref) errors.push({ code: 'PRESENTATION_IMAGE_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}].ref` });
+      if (element.type === 'image' && !element.ref) {
+        const original = value?.slides?.[slideIndex]?.elements?.[elementIndex];
+        if (definition.metadata.status === 'published' || original?.ref !== '' || typeof original.alt !== 'string' || !original.alt.trim()) {
+          errors.push({ code: 'PRESENTATION_IMAGE_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}].ref` });
+        }
+      }
       if (element.type === 'embed' && !element.url) errors.push({ code: 'PRESENTATION_EMBED_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}].url` });
       if (element.type === 'button' && !element.href) errors.push({ code: 'PRESENTATION_BUTTON_LINK_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}].href` });
     });

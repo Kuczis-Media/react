@@ -1137,6 +1137,7 @@
       const alt = String(values.alt || 'Ilustracja').trim().slice(0, 220) || 'Ilustracja';
       const width = Math.max(20, Math.min(100, Number(values.width) || 100));
       const align = ['left', 'center', 'right'].includes(values.align) ? values.align : 'center';
+      if (!ref && root?.ChemLessonStudioModel) return `<button type="button" class="source-image-slot lesson-image-align-${align}" data-lesson-empty-image style="width:${width}%"><strong>Dodaj obraz</strong><small>${escapeHtml(alt)}</small></button>`;
       if (!SAFE_MEDIA_REF.test(ref) || (repository && !SAFE_REPOSITORY_ID.test(repository)) || (owner && !SAFE_FILENAME.test(owner))) {
         return '<p class="lesson-interactive-error">Nieprawidłowa referencja obrazu.</p>';
       }

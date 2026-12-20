@@ -103,7 +103,7 @@
       ...base,
       ref: SAFE_MEDIA_REF.test(line(source.ref, 240)) ? line(source.ref, 240) : '',
       repositoryId: line(source.repositoryId, 40).toLowerCase(),
-      alt: line(source.alt, 300) || 'Ilustracja',
+      alt: source.ref && !SAFE_MEDIA_REF.test(line(source.ref, 240)) ? '' : line(source.alt, 300) || 'Ilustracja',
       fit: source.fit === 'cover' ? 'cover' : 'contain',
       cropMode: source.cropMode === true,
       aspectLocked: source.aspectLocked !== false,
@@ -414,10 +414,10 @@
     const errors = publicationAiErrors(presentation);
     if (!SAFE_ID.test(presentation.presentationId)) errors.push({ code: 'PRESENTATION_ID_INVALID', message: 'ID może zawierać małe litery, cyfry i myślniki.' });
     const ids = new Set();
-    presentation.slides.forEach((slide) => {
+    presentation.slides.forEach((slide, slideIndex) => {
       if (ids.has(slide.slideId)) errors.push({ code: 'PRESENTATION_SLIDE_ID_DUPLICATE', message: `Powtórzony slideId: ${slide.slideId}` });
       ids.add(slide.slideId);
-      slide.elements.forEach((element) => {
+      slide.elements.forEach((element, elementIndex) => {
         if (ids.has(element.elementId)) errors.push({ code: 'PRESENTATION_ELEMENT_ID_DUPLICATE', message: `Powtórzony elementId: ${element.elementId}` });
         ids.add(element.elementId);
         if (element.type === 'quiz') {
@@ -425,7 +425,12 @@
           if (!element.question.trim() || (choice && (element.options.length < 2 || !element.options.some(option => option.correct) || element.options.some(option => !option.text)))
             || (element.quizType === 'short_text' && presentation.metadata.status === 'published' && !element.acceptedAnswers.length)) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', message: element.quizType === 'short_text' ? 'Wpisz przynajmniej jedną poprawną krótką odpowiedź.' : 'Uzupełnij pytanie i poprawne odpowiedzi quizu.' });
         }
-        if (element.type === 'image' && !element.ref) errors.push({ code: 'PRESENTATION_IMAGE_INVALID', message: 'Wybierz obraz z Media Managera.' });
+        if (element.type === 'image' && !element.ref) {
+          const raw = value?.slides?.[slideIndex]?.elements?.[elementIndex];
+          if (presentation.metadata.status === 'published' || raw?.ref || !raw?.alt?.trim?.()) {
+            errors.push({ code: 'PRESENTATION_IMAGE_INVALID', message: 'Slajd ' + (slideIndex + 1) + ' — wybierz obraz z biblioteki lub usuń puste miejsce.' });
+          }
+        }
         if (element.type === 'embed' && !element.url) errors.push({ code: 'PRESENTATION_EMBED_INVALID', message: 'Wpisz dozwolony adres osadzenia HTTPS.' });
         if (element.type === 'button' && !element.href) errors.push({ code: 'PRESENTATION_BUTTON_LINK_INVALID', message: 'Wpisz bezpieczny adres przycisku.' });
       });

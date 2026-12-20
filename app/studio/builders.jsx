@@ -40,8 +40,8 @@ function QuizCard({ question, index, count, renderOptions, renderFlashcard, rend
       </ModelInput></Field><Field label="Punkty" hidden={deck}><ModelInput type="number" min="0" max="10000" step="0.1" value={question.points} data-quiz-field="points" /></Field>
         <Field label="Wymagane" className="quiz-inline-check" hidden={deck}><input type="checkbox" defaultChecked={question.required} key={String(question.required)} data-quiz-field="required" /></Field></div>
       <Field label="Treść pytania" math><ModelInput as="textarea" rows="3" maxLength="3000" value={question.prompt} data-quiz-field="prompt" /></Field>
-      <div className="quiz-question-media"><div><small>Obraz do pytania</small><code>{question.image.ref || 'Brak obrazu'}</code></div>
-        <button className="mini-button" type="button" data-quiz-action="select-media">Wybierz obraz</button><button className="mini-button is-danger" type="button" data-quiz-action="remove-media" disabled={!question.image.ref}>Usuń obraz z pytania</button>
+      <div className="quiz-question-media"><div><small>Obraz do pytania</small><code>{question.image.ref || question.image.alt || 'Brak obrazu'}</code></div>
+        <button className="mini-button" type="button" data-quiz-action="select-media">{!question.image.ref && question.image.alt ? '＋ Dodaj obraz' : 'Wybierz obraz'}</button><button className="mini-button is-danger" type="button" data-quiz-action="remove-media" disabled={!question.image.ref && !question.image.alt}>Usuń obraz z pytania</button>
         {question.image.ref && getUrl && <LazyImage image={question.image} getUrl={getUrl} />}</div>
       <Widget factory={optionsFactory} revision={revision} />
       <Field label="Informacja zwrotna / wyjaśnienie" math><ModelInput as="textarea" rows="2" maxLength="3000" value={question.explanation} data-quiz-field="explanation" placeholder="Opcjonalne wyjaśnienie po sprawdzeniu" /></Field>

@@ -601,24 +601,37 @@
     dropzone.setAttribute('aria-disabled', String(state.mediaUploading));
     const list = create('div', 'exam-media-list');
     const entries = scope === 'cover'
-      ? (state.exam.metadata.cover?.ref ? [{ target: 'cover', label: 'Okładka', image: state.exam.metadata.cover }] : [])
-      : targets.flatMap((target) => (imagesForTarget(question, target.value) || []).map((image) => ({ ...target, target: target.value, image })));
+      ? (state.exam.metadata.cover ? [{ target: 'cover', label: 'Okładka', image: state.exam.metadata.cover }] : [])
+      : targets.flatMap((target) => (imagesForTarget(question, target.value) || []).map((image,index) => ({ ...target, target: target.value, image, index })));
     entries.forEach((entry) => {
       const item = create('div', 'exam-media-item');
       const preview = document.createElement('img');
       preview.alt = ''; preview.hidden = true;
       preview.setAttribute('aria-hidden', 'true');
-      if (state.remoteSha || entry.image.ref.startsWith('assets/shared/') || entry.image.ref.startsWith('bank-photos/')) void loadMediaThumbnail(preview, entry.image.ref, entry.image.repositoryId);
+      if (entry.image.ref && (state.remoteSha || entry.image.ref.startsWith('assets/shared/') || entry.image.ref.startsWith('bank-photos/'))) void loadMediaThumbnail(preview, entry.image.ref, entry.image.repositoryId);
       const copy = create('div', 'exam-media-copy');
       copy.append(create('small', '', entry.label), create('code', '', entry.image.ref));
       const alt = document.createElement('input');
       alt.type = 'text'; alt.value = entry.image.alt || ''; alt.placeholder = 'Opis ilustracji (ALT)'; alt.maxLength = 300;
       alt.setAttribute('aria-label', `Opis ilustracji: ${entry.label}`);
       alt.dataset.examMediaAlt = '1'; alt.dataset.mediaTarget = entry.target; alt.dataset.mediaRef = entry.image.ref;
+      if (!entry.image.ref) {
+        const slot = create('button', 'source-image-slot');
+        slot.type = 'button';
+        slot.append(create('strong', '', 'Dodaj obraz'), create('small', '', entry.image.alt));
+        slot.addEventListener('click', () => {
+          state.mediaTarget = entry.target;
+          const control = panel.querySelector('[data-exam-media-target]');
+          if (control) control.value = entry.target;
+          void openExamMediaManager(panel, entry.image);
+        });
+        copy.append(slot);
+      }
       copy.append(alt);
       const remove = create('button', 'mini-button is-danger', scope === 'cover' ? 'Usuń okładkę' : 'Usuń z pytania');
       remove.type = 'button'; remove.dataset.examAction = 'remove-media-reference';
       remove.dataset.mediaTarget = entry.target; remove.dataset.mediaRef = entry.image.ref;
+      if (entry.index !== undefined) alt.dataset.mediaIndex = remove.dataset.mediaIndex = String(entry.index);
       item.append(preview, copy, remove); list.append(item);
     });
     if (!entries.length) list.append(create('p', 'exam-media-empty', 'Nie dodano jeszcze obrazu.'));
@@ -654,7 +667,7 @@
     return state.mediaOwnerPromise;
   }
 
-  function mediaDestination(panel) {
+  function mediaDestination(panel, slot) {
     if (!panel) return null;
     const question = mediaQuestion(panel);
     const target = panel.dataset.examMediaScope === 'cover' ? 'cover'
@@ -668,7 +681,10 @@
       const image = { ref: asset.reference || asset.ref, repositoryId: asset.repositoryId || repositoryId,
         alt: String(asset.displayName || asset.filename || 'Ilustracja').replace(/\.[^.]+$/, '').replace(/-[a-z0-9]{8,}-[a-z0-9]{5}$/i, '')
           .replace(/[-_]+/g, ' ').trim().slice(0, 300) || 'Ilustracja' };
-      if (target === 'cover') exam.metadata.cover = image;
+      if (target === 'cover') {
+        if (exam.metadata.cover?.ref === '' && exam.metadata.cover.alt) image.alt = exam.metadata.cover.alt;
+        exam.metadata.cover = image;
+      }
       else {
         // Changing a question's type replaces its object while keeping its ID.
         // Resolve that replacement when a slow upload or picker completes.
@@ -676,6 +692,13 @@
         const images = destinationQuestion && imagesForTarget(destinationQuestion, target);
         if (!images) throw new Error(`Obraz jest w bibliotece obrazów ${bankTarget ? 'banku pytań' : 'tego egzaminu'}, ale wybrane pytanie lub odpowiedź już nie istnieje. Wybierz obraz ponownie przy właściwym pytaniu.`);
         if (!images.some(entry => entry.ref === image.ref && (entry.repositoryId || repositoryId) === image.repositoryId)) {
+          const empty = slot || images.find(entry => !entry.ref);
+          if (empty) {
+            if (!images.includes(empty) || empty.ref) return false;
+            Object.assign(empty, { ref: image.ref, repositoryId: image.repositoryId });
+            if (bankTarget) state.bankDirty = true;
+            return true;
+          }
           const limit = target === 'question' ? 12 : 4;
           if (images.length >= limit) throw new Error(`W tym miejscu można dodać maksymalnie ${limit === 12 ? '12 obrazów' : '4 obrazy'}. Usuń jeden z nich przed dodaniem kolejnego.`);
           images.push(image);
@@ -742,9 +765,9 @@
     return counts;
   }
 
-  async function openExamMediaManager(panel) {
+  async function openExamMediaManager(panel, slot) {
     if (!window.ChemMediaManager?.open) return;
-    const destination = mediaDestination(panel);
+    const destination = mediaDestination(panel, slot);
     const target = panel?.querySelector('[data-exam-media-target]');
     const cover = panel?.dataset.examMediaScope === 'cover';
     const targetLabel = cover ? 'Okładka egzaminu' : target?.selectedOptions[0]?.textContent || 'Treść pytania';
@@ -2191,7 +2214,7 @@
       } else {
         const question = mediaQuestion(panel);
         const images = imagesForTarget(question, alt.dataset.mediaTarget);
-        const image = images?.find((entry) => entry.ref === alt.dataset.mediaRef);
+        const image = images?.[Number(alt.dataset.mediaIndex)];
         if (image) { image.alt = value; if (state.bank.questions.includes(question)) state.bankDirty = true; }
       }
       saveDrafts(); elements.badge.textContent = 'Niezapisane zmiany';
@@ -2436,7 +2459,7 @@
       else {
         const question = mediaQuestion(panel);
         const images = imagesForTarget(question, button.dataset.mediaTarget);
-        if (images) { images.splice(0, images.length, ...images.filter((image) => image.ref !== button.dataset.mediaRef)); if (state.bank.questions.includes(question)) state.bankDirty = true; }
+        if (images) { images.splice(Number(button.dataset.mediaIndex), 1); if (state.bank.questions.includes(question)) state.bankDirty = true; }
       }
       render();
     } else if (action === 'add-question') {
@@ -2916,5 +2939,30 @@
     return examImageUsage({ materialKind: 'exam', repositoryId });
   }
 
-  window.ChemExamBuilder = { prepare: initialize, activate, assetDeleted, deletionWarning, draftImageUsage, flush: saveDrafts, openAsset };
+  function validateSource(exam) {
+    if (state.saving || state.mediaOwnerPromise || state.mediaUploading) throw new Error('Poczekaj na zakończenie zapisu lub dodawania obrazu.');
+    const ids = new Set(exam.questions.map(question => question.questionId));
+    for (const id of exam.questionRefs) {
+      if (ids.has(id) || !state.bank.questions.some(q => q.questionId === id)) {
+        throw new Error('Powtórzone lub niedostępne pytanie z banku: ' + id);
+      }
+      ids.add(id);
+    }
+  }
+
+  function applySource(exam) {
+    validateSource(exam);
+    state.openRequest = (state.openRequest || 0) + 1;
+    state.exam = exam;
+    resetQuestionLists();
+    clearReviewSelection();
+    state.selectedQuestionId = exam.questions[0]?.questionId || '';
+    state.report = state.attemptReport = null;
+    state.tab = 'questions';
+    saveDrafts();
+    render();
+    renderLibrary();
+  }
+
+  window.ChemExamBuilder = { sourceOwner: () => state.repositoryId, currentModel: () => state.exam, validateSource, applySource, prepare: initialize, activate, assetDeleted, deletionWarning, draftImageUsage, flush: saveDrafts, openAsset };
 })();

@@ -20,11 +20,11 @@ function string(value, max, required = false) {
     && !/[\u0000]/.test(value);
 }
 
-function validImage(value) {
+function validImage(value, published) {
   if (!object(value)) return false;
   if (value.repositoryId !== undefined && !/^[a-z0-9][a-z0-9-]{0,39}$/.test(value.repositoryId)) return false;
   if (!string(value.ref, 240) || !string(value.alt, 300)) return false;
-  return !value.ref || SAFE_MEDIA_REF.test(value.ref);
+  return value.ref ? SAFE_MEDIA_REF.test(value.ref) : !published || !value.alt.trim();
 }
 
 function validateDefinition(value, expectedQuizId = '') {
@@ -34,7 +34,8 @@ function validateDefinition(value, expectedQuizId = '') {
   if (value.mode !== undefined && !['quiz', 'deck'].includes(value.mode)) return invalid();
   if (!object(value.metadata) || !string(value.metadata.title, 180, true) || !string(value.metadata.description, 1200)) return invalid();
   if (!['draft', 'published'].includes(value.metadata.status) || !Array.isArray(value.metadata.tags) || value.metadata.tags.length > 20) return invalid();
-  if (value.metadata.tags.some((tag) => !string(tag, 60, true)) || !validImage(value.metadata.cover)) return invalid();
+  const published = value.metadata.status === 'published';
+  if (value.metadata.tags.some((tag) => !string(tag, 60, true)) || !validImage(value.metadata.cover, published)) return invalid();
   if (value.mode === 'deck') {
     if (typeof value.metadata.active !== 'boolean' || !string(value.metadata.courseId, 128)) return invalid();
     if (value.metadata.status === 'published' && !SAFE_STABLE_ID.test(value.metadata.courseId)) return invalid();
@@ -56,7 +57,7 @@ function validateDefinition(value, expectedQuizId = '') {
       || (question.aiContext !== undefined && !string(question.aiContext, 16_000))) return invalid();
     if (value.mode === 'deck' && !practice.DECK_TYPES.includes(question.type)) return invalid();
     if (!Number.isFinite(question.points) || question.points < 0 || question.points > 10_000 || typeof question.required !== 'boolean') return invalid();
-    if (!validImage(question.image) || !string(question.explanation, 3000)) return invalid();
+    if (!validImage(question.image, published) || !string(question.explanation, 3000)) return invalid();
     if (!Array.isArray(question.options) || question.options.length > 12 || !Array.isArray(question.acceptedAnswers) || question.acceptedAnswers.length > 20) return invalid();
     if (question.acceptedAnswers.some((answer) => !string(answer, 500, true))) return invalid();
     if (question.type === 'image_occlusion') {
@@ -75,7 +76,7 @@ function validateDefinition(value, expectedQuizId = '') {
       for (const side of ['front', 'back']) {
         const face = question[side];
         if (!object(face) || !string(face.text, 10000) || !Array.isArray(face.images) || face.images.length > 8) return invalid();
-        if (face.images.some((image) => !validImage(image) || !image.ref)) return invalid();
+        if (face.images.some((image) => !validImage(image, published) || (!image.ref && !image.alt.trim()))) return invalid();
         if (value.metadata.status === 'published' && !face.text.trim() && !face.images.length) return invalid();
       }
     }
@@ -84,7 +85,7 @@ function validateDefinition(value, expectedQuizId = '') {
       if (!object(option) || !SAFE_STABLE_ID.test(option.optionId || '') || ids.has(option.optionId)) return invalid();
       ids.add(option.optionId);
       if (!string(option.text, 500, true) || typeof option.correct !== 'boolean') return invalid();
-      if (option.image !== undefined && !validImage(option.image)) return invalid();
+      if (option.image !== undefined && !validImage(option.image, published)) return invalid();
     }
     const correctCount = question.options.filter((option) => option.correct).length;
     if (question.type === 'single' && (question.options.length < 2 || correctCount !== 1)) return invalid();

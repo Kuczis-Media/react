@@ -932,7 +932,7 @@
       return;
     }
     if (block.type === 'image' && !SAFE_MEDIA_REF.test(block.ref) && !safeImageUrl(block.url)) {
-      errors.push({ code: 'UNSAFE_IMAGE_URL', path: `${path}.url`, message: 'Wybierz obraz z Media Managera albo podaj pełny adres HTTPS.' });
+      errors.push({ code: 'UNSAFE_IMAGE_URL', path: `${path}.url`, message: !block.ref && !block.url ? 'Dodaj brakującą ilustrację lub usuń puste miejsce przed publikacją.' : 'Wybierz obraz z Media Managera albo podaj pełny adres HTTPS.' });
     }
     if (block.type === 'image' && block.repositoryId && !SAFE_REPOSITORY_ID.test(block.repositoryId)) {
       errors.push({ code: 'INVALID_MEDIA_REPOSITORY', path: `${path}.repositoryId`, message: 'Repozytorium obrazu jest nieprawidłowe.' });
@@ -1249,7 +1249,7 @@
       ].join('\n');
     }
     if (block.type === 'image') {
-      if (SAFE_MEDIA_REF.test(block.ref)) {
+      if (SAFE_MEDIA_REF.test(block.ref) || (!block.ref && !block.url)) {
         return [
           ':::image',
           `ref: ${cleanDirectiveValue(block.ref)}`,
@@ -1514,9 +1514,9 @@
     return `:::question\n${question}\n:::`;
   }
 
-  function serializeLesson(input) {
+  function serializeLesson(input, { draft = false } = {}) {
     const result = validateLesson(input);
-    if (!result.valid) {
+    if (!result.valid && (!draft || !result.lesson)) {
       const first = result.errors[0];
       throw new StudioLessonError(first.code, first.message, first.path);
     }
@@ -2401,6 +2401,7 @@
     MAX_OPEN_QUESTION_CHARS,
     MAX_STUDENT_ANSWER_CHARS,
     SCHEMA_VERSION,
+    MATH_COMMANDS: Object.freeze([...SAFE_MATH_COMMANDS]),
     STYLE_ALIGNS,
     STYLE_FONTS,
     STYLE_SIZES,
@@ -2421,6 +2422,7 @@
     createTask,
     parseEditableLesson,
     parseLesson,
+    parseBlocks,
     safeChemistryText,
     safeImageUrl,
     safeLinkUrl,

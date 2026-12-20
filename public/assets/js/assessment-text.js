@@ -271,5 +271,5 @@
     }).catch(() => { /* The local preview or escaped source stays visible; never block an exam. */ });
   }
 
-  return Object.freeze({ FONTS, SIZES, normalizeFormat, html, render, safeFormula, formulaPreview });
+  return Object.freeze({ FONTS, SIZES, COMMANDS: Object.freeze([...COMMANDS]), normalizeFormat, html, render, safeFormula, formulaPreview });
 });

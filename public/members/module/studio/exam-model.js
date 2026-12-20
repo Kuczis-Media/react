@@ -145,11 +145,15 @@
   }
 
   function normalizeImages(value) {
-    return (Array.isArray(value) ? value : value ? [value] : []).map((image) => ({
-      ref: line(typeof image === 'string' ? image : image?.ref, 240),
-      alt: line(typeof image === 'object' ? image?.alt : '', 300) || 'Ilustracja do pytania',
-      ...(/^[a-z0-9][a-z0-9-]{0,39}$/.test(image?.repositoryId || '') ? { repositoryId: image.repositoryId } : {})
-    })).filter((image) => /^(?:photos\/|bank-photos\/|assets\/shared\/)(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_./-]{0,220}$/.test(image.ref)).slice(0, 12);
+    const images = Array.isArray(value) ? value : value ? [value] : [];
+    return images.map(image => {
+      const ref = line(typeof image === 'string' ? image : image?.ref, 240);
+      const alt = line(image?.alt, 300);
+      const slot = image?.ref === '' && alt;
+      if (!slot && !/^(?:photos\/|bank-photos\/|assets\/shared\/)(?!.*\.\.)[A-Za-z0-9][A-Za-z0-9_./-]{0,220}$/.test(ref)) return null;
+      return { ref, alt: alt || 'Ilustracja do pytania',
+        ...(/^[a-z0-9][a-z0-9-]{0,39}$/.test(image?.repositoryId || '') ? { repositoryId: image.repositoryId } : {}) };
+    }).filter(Boolean).slice(0, 12);
   }
 
   function answerOption(source, index, questionId) {
@@ -334,6 +338,11 @@
     return { version: 1, questions: (Array.isArray(source.questions) ? source.questions : []).map(createQuestion) };
   }
 
+  function missingImages(value) {
+    if (!value || typeof value !== 'object') return false;
+    return value.ref === '' || Object.values(value).some(missingImages);
+  }
+
   function validateExam(input, options = {}) {
     const exam = createExam(input);
     const errors = [];
@@ -344,6 +353,7 @@
     if (exam.availability.audienceMode === 'selected' && !exam.availability.userIds.length) {
       errors.push({ code: 'AVAILABILITY_USERS_REQUIRED', message: 'Wybierz co najmniej jednego użytkownika albo ustaw dostęp dla wszystkich.' });
     }
+    if (exam.status === 'published' && missingImages(exam)) errors.push({ code: 'EXAM_IMAGE_MISSING', message: 'Dodaj brakujące obrazy lub usuń puste miejsca przed publikacją.' });
     const seen = new Set();
     exam.questions.forEach((question, index) => {
       if (seen.has(question.questionId)) errors.push({ code: 'DUPLICATE_QUESTION_ID', message: `Pytanie ${index + 1} ma powtórzone ID.` });

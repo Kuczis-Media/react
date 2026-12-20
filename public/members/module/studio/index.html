@@ -60,6 +60,15 @@
   <link rel="stylesheet" href="/assets/css/quiz-flashcards.css">
   <link rel="stylesheet" href="/assets/css/quiz-preview.css">
   <script defer src="/assets/build/dashboard-react.js"></script>
+  <link rel="stylesheet" href="source-editor.css">
+  <script src="material-source.js" defer></script>
+  <script src="lesson-source.js" defer></script>
+  <script src="source-guides.js" defer></script>
+  <script src="guide-lesson.js" defer></script>
+  <script src="guide-presentation.js" defer></script>
+  <script src="guide-quiz.js" defer></script>
+  <script src="guide-exam.js" defer></script>
+  <script src="source-editor.js" defer></script>
   <script src="exam-builder.js" defer></script>
   <script src="/assets/js/presentation-layout.js"></script>
   <script src="/assets/js/presentation-preview.js"></script>
@@ -580,7 +589,9 @@
             <details class="toolbar-overflow"><summary>Plik <span aria-hidden="true">⌄</span></summary><div class="toolbar-overflow-menu">
                 <button class="button button-soft button-new-lesson" id="lesson-new-button" type="button">＋ Nowa lekcja</button>
                 <button class="button button-soft" id="lesson-import-button" type="button">Importuj .md</button>
-                <button class="button button-soft" id="lesson-source-button" type="button">Edytuj kod</button>
+                <button class="button button-soft" id="lesson-source-button" type="button" aria-haspopup="dialog" aria-controls="source-dialog"><span class="source-icon" aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+                <button class="button button-soft" type="button" id="lesson-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog"><span class="source-icon" aria-hidden="true">✨</span> Instrukcje dla AI</button>
+                <button class="button button-soft" type="button" id="lesson-undo-source" hidden>↶ Cofnij import</button>
                 <button class="button button-soft" id="lesson-copy-button" type="button">Kopiuj</button>
                 <button class="button button-soft" id="lesson-download-button" type="button">
                   <span aria-hidden="true">↓</span> Pobierz .md
@@ -944,6 +955,9 @@
                 <button class="button button-soft" id="quiz-new-button" type="button">＋ Nowy quiz</button>
                 <button class="button button-soft" id="quiz-new-deck-button" type="button">＋ Nowa pula fiszek</button>
                 <button class="button button-soft" id="quiz-import-csv-button" type="button">Importuj CSV</button>
+                <button class="button button-soft" type="button" id="quiz-source-button" aria-haspopup="dialog" aria-controls="source-dialog"><span class="source-icon" aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+                <button class="button button-soft" type="button" id="quiz-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog"><span class="source-icon" aria-hidden="true">✨</span> Instrukcje dla AI</button>
+                <button class="button button-soft" type="button" id="quiz-undo-source" hidden>↶ Cofnij import</button>
                 <button class="button button-danger" id="quiz-delete-button" type="button" disabled>Usuń</button>
               </div>
             </details>
@@ -1052,6 +1066,9 @@
           <div class="presentation-toolbar-tools" aria-label="Narzędzia prezentacji">
             <details class="presentation-tool-menu"><summary>Plik <span aria-hidden="true">⌄</span></summary><div class="presentation-menu-items">
               <button type="button" data-presentation-action="new">Nowa prezentacja</button>
+              <button type="button" id="presentation-source-button" aria-haspopup="dialog" aria-controls="source-dialog"><span class="source-icon" aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+              <button type="button" id="presentation-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog"><span class="source-icon" aria-hidden="true">✨</span> Instrukcje dla AI</button>
+                <button class="button button-soft" type="button" id="presentation-undo-source" hidden>↶ Cofnij import</button>
               <button type="button" data-presentation-action="export-pdf" id="presentation-btn-export-pdf">Eksportuj do PDF</button>
               <button type="button" data-presentation-action="focus" aria-pressed="false">Większy slajd</button>
             </div></details>
@@ -1220,6 +1237,9 @@
               <summary>Plik <span aria-hidden="true">⌄</span></summary>
               <div class="toolbar-overflow-menu">
                 <button class="button button-soft" id="exam-new-button" type="button">＋ Nowy egzamin</button>
+                <button class="button button-soft" type="button" id="exam-source-button" aria-haspopup="dialog" aria-controls="source-dialog"><span class="source-icon" aria-hidden="true">&lt;/&gt;</span> Edytuj kod</button>
+                <button class="button button-soft" type="button" id="exam-instructions-button" aria-haspopup="dialog" aria-controls="source-dialog"><span class="source-icon" aria-hidden="true">✨</span> Instrukcje dla AI</button>
+                <button class="button button-soft" type="button" id="exam-undo-source" hidden>↶ Cofnij import</button>
                 <button class="button button-danger" id="exam-delete-button" type="button" aria-label="Usuń egzamin" disabled>Usuń</button>
               </div>
             </details>
@@ -1283,7 +1303,7 @@
     </div>
   </main>
 
-  <dialog class="source-dialog" id="source-dialog">
+  <dialog class="source-dialog" id="source-dialog" aria-labelledby="source-dialog-title">
     <form method="dialog" class="dialog-shell">
       <header>
         <div>
@@ -1293,10 +1313,32 @@
         <button class="icon-button" value="cancel" aria-label="Zamknij" title="Zamknij" type="submit">×</button>
       </header>
       <p id="source-dialog-help">Możesz skopiować kod lub wkleić istniejący Markdown i zastosować go w edytorze.</p>
-      <textarea id="source-textarea" spellcheck="true" aria-label="Kod Markdown"></textarea>
-      <footer>
-        <span class="dialog-status" id="source-dialog-status" role="status" aria-live="polite"></span>
+      <details id="source-steps" hidden>
+        <summary>Jak przygotować materiał w zewnętrznym czacie?</summary>
+        <ol>
+          <li>Skopiuj lub pobierz instrukcję.</li><li>Wklej ją do ChatGPT, Claude, Gemini lub innego asystenta.</li>
+          <li>W tej samej rozmowie prześlij materiały edukacyjne.</li><li>Poproś o wygenerowanie materiału.</li>
+          <li>Skopiuj kod lub pobierz plik z odpowiedzi.</li><li>Wróć do Studio i wybierz Plik → Edytuj kod.</li>
+          <li>Wklej kod lub wczytaj plik.</li><li>Zastosuj zmiany i uzupełnij ilustracje.</li>
+        </ol>
+      </details>
+      <div id="source-tools">
+        <input type="file" id="source-file" hidden>
+        <button class="button button-soft" id="source-pick" type="button" hidden>Wczytaj plik</button>
         <button class="button button-soft" id="source-copy-button" type="button">Kopiuj</button>
+        <button class="button button-soft" id="source-download" type="button" hidden>Pobierz</button>
+        <button class="button button-soft" id="source-markdown" type="button" hidden>Pobierz .md</button>
+        <button class="button button-soft" id="source-expand" type="button" aria-pressed="false">Pełny ekran</button>
+      </div>
+      <div id="source-pane">
+        <pre id="source-lines" aria-hidden="true"></pre><pre id="source-ink" aria-hidden="true"></pre>
+        <textarea id="source-textarea" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Kod Markdown"></textarea>
+      </div>
+      <div class="dialog-status" id="source-dialog-status" role="status" aria-live="polite"></div>
+      <footer>
+        <button class="button button-soft" type="submit" id="source-cancel" value="cancel">Anuluj</button>
+        <button class="button button-soft" id="source-check" type="button" hidden>Sprawdź kod</button>
+        <button class="button button-primary" id="source-to-editor" type="button" hidden>Przejdź do edytora kodu</button>
         <button class="button button-primary" id="source-apply-button" type="button">Zastosuj w edytorze</button>
       </footer>
     </form>

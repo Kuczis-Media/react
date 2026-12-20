@@ -378,8 +378,19 @@ function validateRawQuestionText(value, path, errors) {
 function validateDefinition(value, expectedExamId = '', options = {}) {
   const definition = normalizeDefinition(value, expectedExamId);
   const errors = [];
+  // The reader omits empty references. Check the original slots before publishing.
+  const unfilled = image => image?.ref === '' && typeof image.alt === 'string' && image.alt.trim();
+  const missing = images => Array.isArray(images) && images.some(unfilled);
+  if (definition.status === 'published' && unfilled(value?.metadata?.cover)) {
+    errors.push({ code:'EXAM_IMAGE_MISSING', path:'metadata.cover' });
+  }
   (Array.isArray(value?.questions) ? value.questions : []).forEach((question, index) => {
     validateRawQuestionText(question, `questions[${index}]`, errors);
+    if (definition.status === 'published' && (missing(question?.images) ||
+        ['options','pairs','items'].some(key => Array.isArray(question?.[key]) && question[key].some(row =>
+          missing(row?.images) || missing(row?.leftImages) || missing(row?.rightImages))))) {
+      errors.push({ code:'EXAM_IMAGE_MISSING', path:`questions[${index}]` });
+    }
   });
   if (!definition.examId || (expectedExamId && definition.examId !== expectedExamId)) {
     errors.push({ code: 'INVALID_EXAM_ID', path: 'examId' });
