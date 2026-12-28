@@ -19,6 +19,7 @@
         if (result.repositoryId) query.repo = result.repositoryId;
         return client;
       },
+      notebookRef(key) { return root.ChemNotebook?.card(query.repo,query.deck,key); },
       get records() { return records; },
       get schedule() { return { ...schedule }; },
       now: () => Date.now() + clockOffset,
@@ -31,6 +32,7 @@
         const effectiveGrade = correct === false ? 1 : grade;
         const next = root.ChemStudyScheduler.review(records[card.studyKey], effectiveGrade, client.now(), answer, correct, { schedule });
         records[card.studyKey] = next;
+        root.ChemNotebook?.rate(client.notebookRef(card.studyKey),correct??undefined,answer,effectiveGrade<=2?'hard':'',effectiveGrade);
         if (enabled) {
           queue.push({ eventId: root.crypto.randomUUID(), cardId: card.studyKey, resetVersion: resetVersions[card.studyKey] || 0, grade: effectiveGrade, answer: answer ?? null });
           if (!timer) timer = root.setTimeout(() => { timer = null; void client.flush().catch(() => {}); }, 15000);

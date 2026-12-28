@@ -722,6 +722,30 @@ Zwrot pieniędzy wykonuje się osobno w Stripe. Odebranie dostępu w ChemDisk ni
 
 ## 13. Panel kursanta
 
+### Zeszyt błędów
+
+**Administrator** wchodzi do **Studio → Zarządzanie → Zeszyt błędów**. Bezpośredni adres to `/members/module/studio/notebook/`. Po każdej zmianie kliknij **Zapisz zmiany**.
+
+- Przełącznik **Dostęp do zeszytu** włącza lub wyłącza cały moduł. Wyłączenie zachowuje wcześniejsze wpisy. Zwykłe zakładki slajdów nadal działają lokalnie.
+- **Pokaż kafelek** steruje skrótem w panelu kursanta. Kiedy skrót jest ukryty, włączony zeszyt pozostaje dostępny z linku. Domyślnie skrót jest nad materiałami. Aby przenieść go do konkretnego działu, w edytorze **Panel kursanta** dodaj kartę **Zeszyt błędów** i opublikuj panel. Skrót nad materiałami zniknie.
+- W sekcji **Nauka** ustaw domyślny cel dzienny oraz dostępność testów i automatycznego zbierania błędów. Każdy kursant osobno wybiera, co zapisywać.
+- W **Ograniczeniach dostępu** możesz wpisać role Identity i identyfikatory kursów oddzielone przecinkami. Role ograniczają dostęp do modułu. Kursy określają dozwolone materiały. Puste pola zostawiają dostęp w ramach zwykłych uprawnień użytkownika.
+- W sekcji **Asystent AI** ustaw pomoc, generowanie prywatnych zestawów, limit pytań i opcjonalną instrukcję JSON lub TXT. Generowanie jest początkowo wyłączone. Wymaga włączonej pomocy AI i testów oraz skonfigurowanego dostawcy na platformie.
+
+**Kursant** otwiera **Panel kursanta → Zeszyt błędów** lub `/members/module/notebook/`.
+
+1. W lekcji i prezentacji kliknij zakładkę przy slajdzie. Przy pytaniu lub fiszce wybierz **Zapisz do zeszytu**. W komunikacie po zapisie możesz od razu dopisać notatkę. Powtórne kliknięcie usuwa wpis. W egzaminie można zapisywać udostępnione zadania zamknięte z zakończonych prób, gdy wolno pokazać rozwiązanie.
+2. Przy pierwszym wejściu otwórz zeszyt na urządzeniu, na którym były dawne zakładki lekcji i prezentacji. Po synchronizacji zobaczysz je również na innych urządzeniach na tym samym koncie.
+3. W **Ustawieniach** wybierz rodzaje błędów do automatycznego zapisu i odstępy powtórek. Na telefonie ustawienia otworzysz ikoną suwaków. Opcja **Odpowiedzi „Nie wiem”** dodaje przycisk do zadań w materiałach. Jego użycie zapisuje trudność i pozwala dalej rozwiązywać zadanie. Po ocenie odroczonej otwórz lub odśwież wynik quizu.
+4. Kliknij licznik **Na dziś** albo **Błędne**. Użyj wyszukiwarki i filtrów. Na telefonie wybór widoku znajduje się nad wyszukiwarką. Tytuł wpisu otwiera podgląd, a **•••** pozwala przejść do źródła, zmienić status, zobaczyć historię, zapisać notatkę albo usunąć wpis.
+5. Zaznacz wpisy, kliknij **Do zestawu** i wybierz **Nowy zestaw**. **Zaznacz wszystkie wyniki** obejmuje wszystkie strony wyników. W **Moich zestawach** możesz przesuwać elementy strzałkami lub przeciągać je myszą. Usunięcie zestawu zachowuje materiały.
+6. **Rozpocznij powtórkę** łączy teorię, pytania i fiszki. **Utwórz test** pozwala zmienić tryb, zakres i liczbę pozycji. Rozwiń **Nazwa, punktacja i zasady testu**, aby ustawić próg, czas na pytanie, losowanie i pokazywanie wyników. Symulacja egzaminu pokazuje wynik na końcu. Limit czasu biegnie także po zamknięciu strony.
+7. W trakcie nauki kliknij numer pozycji, aby otworzyć listę. Wróć do zeszytu, aby przerwać sesję. **Kontynuuj** wznawia naukę, a **Historia** pokazuje także starsze testy. Wyniki w zeszycie są prywatnym treningiem. Nie zmieniają zaliczeń kursu.
+8. W **Przed egzaminem** wybierz szybką sesję lub podaj datę, dzienny czas nauki, liczbę pytań i zestawy. Kliknij **Zapisz plan**. W kolejnych dniach użyj **Zacznij na dziś**.
+9. **Zapytaj AI** pojawia się przy materiałach, których autor zezwolił na pomoc. Przed wysłaniem możesz dołączyć prywatną notatkę. W kreatorze testu tryb **Wygeneruj z AI** tworzy prywatny zestaw z maksymalnie 10 wybranych źródeł. Generowanie i ocenianie przez AI korzystają z limitu konta.
+
+Przed zmianą urządzenia sprawdź komunikat **Zsynchronizowano**. Gdy zabraknie internetu, pozostaw dane witryny w przeglądarce do wznowienia zapisu. Otwarcie nowego materiału wymaga połączenia. Jeśli źródło zostało zmienione, otwórz wpis, aby sprawdzić nową wersję. Gdy materiał jest niedostępny, prywatną notatkę znajdziesz w **••• → Notatka i historia**.
+
 Po zalogowaniu kursant widzi:
 
 - stronę Start;

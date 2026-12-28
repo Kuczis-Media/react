@@ -42,6 +42,9 @@
   <script defer src="/assets/js/command-palette.js"></script>
   <script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>
   <script src="/assets/js/auth.js"></script>
+  <link rel="stylesheet" href="/assets/css/notebook-links.css">
+  <script src="/assets/js/notebook-model.js" defer></script>
+  <script src="/assets/js/notebook-client.js" defer></script>
   <script src="/assets/js/progress.js"></script>
   <script defer src="/assets/js/content-library.js"></script>
   <script defer src="/members/dashboard-parser.js"></script>
@@ -190,6 +193,10 @@
 
         <div class="dashboard-message" id="dashboard-message" role="status" aria-live="polite" hidden></div>
         <section class="dashboard-bento" id="dashboard-bento" aria-label="Pulpit i skróty kursanta" hidden></section>
+        <a id="nb-dashboard" href="/members/module/notebook/" hidden>
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M12 3v9l2.5-2 2.5 2V3"/></svg>
+          <span><strong>Zeszyt błędów</strong><small>Wróć do trudnych zagadnień, przejrzyj zapisane materiały i sprawdź swoją wiedzę przed egzaminem.</small></span><b>→</b>
+        </a>
         <section class="study-dashboard" id="study-dashboard" aria-label="Nauka i fiszki" hidden></section>
 
         <section class="course-tools" id="course-tools" aria-labelledby="materials-title" hidden>

@@ -182,9 +182,24 @@
     }
   }
 
+  function bookRef(q) { return !preview && window.ChemNotebook?.card(state.notebookRepo,quizId,q.studyKey||q.questionId); }
+  function notebookButton(q) {
+    const box=document.createElement('div');
+    for (const part of (q.type==='image_occlusion'?window.ChemStudyScheduler.cards([q]):[q])) {
+      const b=window.ChemNotebook.button(bookRef(part),!['image_occlusion','flashcard'].includes(q.type));
+      if(part.studyKey && b.tagName) b.title+=' · '+part.studyKey;
+      box.append(b);
+    }
+    return box;
+  }
   function renderQuestion(question, index) {
-    if (question.type === 'image_occlusion') return window.ChemQuizOcclusion.player(question, reactImageUrl, { askAi: state.askAi });
-    if (question.type === 'flashcard') return window.ChemQuizFlashcards.card(question, reactImageUrl, { askAi: state.askAi });
+    if (['image_occlusion','flashcard'].includes(question.type)) {
+      const render=question.type==='image_occlusion'?window.ChemQuizOcclusion.player:window.ChemQuizFlashcards.card;
+      const card=render(question, reactImageUrl, { askAi: state.askAi });
+      card.dataset.questionId=question.questionId;
+      if(!preview && window.ChemNotebook)card.append(notebookButton(question));
+      return card;
+    }
     const fieldset = create('fieldset', 'quiz-player-question');
     fieldset.dataset.questionId = question.questionId;
     const heading = create('div', 'quiz-player-question-heading');
@@ -227,6 +242,7 @@
     const feedback = create('p', 'quiz-player-feedback');
     feedback.hidden = true;
     fieldset.append(feedback);
+    if(!preview && window.ChemNotebook)fieldset.append(notebookButton(question));
     return window.ChemQuizFlashcards.withAi(fieldset, question, reactImageUrl, { askAi: state.askAi });
   }
 
@@ -374,6 +390,7 @@
       questions: state.questions, answers: state.answers, results: state.questionResults,
       locked: state.controlsLocked, revealId, getUrl: reactImageUrl,
       showExplanation: state.quiz.settings.showFeedback, askAi: state.askAi,
+      notebook: !preview && window.ChemNotebook ? notebookButton : null,
       onAnswer: recordAnswer
     });
   }
@@ -522,7 +539,17 @@
     lockControls(true);
   }
 
-  function renderQuestionResults(result) {
+  function renderQuestionResults(result,submitted) {
+    // Teacher and deferred AI grades can arrive long after the original submission.
+    if(!preview&&window.ChemNotebook&&(submitted||result.attemptId)){
+      (result.results||[]).forEach((entry,index)=>{
+        if(typeof entry.correct!=='boolean'||['pending','not_scored'].includes(entry.reviewStatus))return;
+        const answer=submitted?.[entry.questionId]??entry.answer??state.answers[entry.questionId];
+        const trigger=!entry.correct&&entry.points>0?'partial':'quiz';
+        const uid=result.attemptId?'quiz-'+result.attemptId+'-'+index:undefined;
+        window.ChemNotebook.rate(bookRef(entry),entry.correct,answer,trigger,entry.correct?3:1,uid,result.attemptId);
+      });
+    }
     (result.results || []).forEach((entry) => { if (entry.answer != null) state.answers[entry.questionId] = entry.answer; });
     if (elements.form.dataset.reactView) {
       state.questionResults = Object.fromEntries((result.results || []).map((entry) => [entry.questionId, entry]));
@@ -586,7 +613,7 @@
         const payload = await submitForServerGrading(answers);
         const result = payload.result;
         result.attemptId = payload.attemptId || '';
-        renderQuestionResults(result);
+        renderQuestionResults(result,answers);
         state.attempts = Number(payload.attemptNumber) || state.attempts + 1;
         showResult(result);
         state.lockedAfterAttempt = true;
@@ -612,6 +639,7 @@
       if (['flashcard', 'image_occlusion'].includes(question.type)) continue;
       const evaluated = window.ChemQuizPractice.evaluate(question, answers[question.questionId]);
       const ok = evaluated.correct;
+      if(!preview) window.ChemNotebook?.rate(bookRef(question),ok,answers[question.questionId],'quiz');
       if (ok) earned += question.points;
       const message = `${ok ? 'Poprawnie' : 'Niepoprawnie'} · ${ok ? question.points : 0}/${question.points} pkt`;
       if (elements.form.dataset.reactView) {
@@ -674,6 +702,7 @@
     await beginProgress();
     const quizPayload = await requestQuiz();
     state.quiz = quizPayload.quiz;
+    state.notebookRepo=quizPayload.repositoryId || repositoryId;
     state.askAi = window.ChemQuizFlashcards.aiClient({ repositoryId: quizPayload.repositoryId || repositoryId, quizId, preview });
     if (state.quiz.mode === 'deck' && !preview && window.ChemStudyClient && progressApi?.studyRequest) {
       state.studyClient = await window.ChemStudyClient.connect(repositoryId, quizId).load();
@@ -681,6 +710,8 @@
     state.latestAttempt = quizPayload.latestAttempt || null;
     state.attempts = Math.max(state.attempts, Number(state.latestAttempt?.number) || 0);
     renderQuiz();
+    const jump=state.questions?.find(q=>q.questionId===params.get('reviewItem'));
+    if(jump && state.quiz.mode!=='deck') requestAnimationFrame(()=>jumpToQuestion(jump));
     elements.loading.hidden = true;
     elements.player.hidden = false;
     if (!preview && state.attempts > 0 && state.quiz.mode !== 'deck') {

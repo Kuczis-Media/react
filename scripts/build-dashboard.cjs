@@ -10,6 +10,7 @@ const options = {
   outfile: 'public/assets/build/dashboard-react.js',
   bundle: true,
   minify: true,
+  charset: 'utf8',
   sourcemap: false,
   platform: 'browser',
   format: 'iife',

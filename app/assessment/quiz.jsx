@@ -19,7 +19,9 @@ function QuestionHelp({ question, getUrl, askAi }) {
   const factory = useCallback(() => window.ChemQuizFlashcards.aiHelp(question, getUrl, { askAi }), [question, getUrl, askAi]);
   return <Widget factory={factory} revision={question.questionId} />;
 }
-function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, getUrl, showExplanation = true, askAi }) {
+function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, getUrl, showExplanation = true, askAi, notebook }) {
+  const factory = useCallback(()=>notebook?.(q),[notebook,q]);
+  const save = notebook && <Widget factory={factory} revision={q.questionId} />;
   const incoming = answers[q.questionId] ?? (['open', 'text'].includes(q.type) ? '' : []);
   const [value, setValue] = useState(incoming);
   const signature = JSON.stringify(incoming);
@@ -30,11 +32,11 @@ function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, 
   function change(next) { if (locked) return; setValue(next); onAnswer(q.questionId, next); }
   const text = ['open', 'text'].includes(q.type);
   const Tag = q.type === 'text' || (q.type === 'open' && q.multiline !== false) ? 'textarea' : 'input';
-  if (q.type === 'image_occlusion') return <ImageOcclusion question={q} getUrl={getUrl} askAi={askAi} />;
-  if (q.type === 'flashcard') return <Flashcard question={q} getUrl={getUrl} askAi={askAi} />;
+  if (q.type === 'image_occlusion') return <div data-question-id={q.questionId}><ImageOcclusion question={q} getUrl={getUrl} askAi={askAi} />{save}</div>;
+  if (q.type === 'flashcard') return <div data-question-id={q.questionId}><Flashcard question={q} getUrl={getUrl} askAi={askAi} />{save}</div>;
   return <fieldset className={`quiz-player-question ${tone}`} data-question-id={q.questionId}>
     <div className="quiz-player-question-heading"><span>Pytanie {index + 1}</span><span>{q.type === 'open' && q.gradingMode === 'ungraded' ? 'bez punktów' : `${q.points} pkt`}</span></div>
-    <div className="quiz-player-prompt"><EducationalText value={q.prompt} getUrl={getUrl} /></div>
+    {save}<div className="quiz-player-prompt"><EducationalText value={q.prompt} getUrl={getUrl} /></div>
     {q.image?.ref && <LazyImage image={q.image} getUrl={getUrl} />}
     {text ? <Tag className={`quiz-player-text${q.type === 'open' ? ' quiz-player-open-answer' : ''}`} type={Tag === 'input' ? 'text' : undefined}
       rows={Tag === 'textarea' ? q.type === 'open' ? 7 : 2 : undefined} value={value} maxLength={q.type === 'open' ? 8000 : 500} disabled={locked}

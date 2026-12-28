@@ -896,9 +896,40 @@
     });
   }
 
+  // Filter configured cards before both renderers count, paginate or search them.
+  let notebookVisible=false, originalDashboard;
+  function notebookCards(model) {
+    const fallback=document.getElementById('nb-dashboard');
+    if (!fallback) return model;
+    let placed=false;
+    const walk=nodes=>(nodes||[]).map(node=>{
+      const items=(node.items||[]).filter(item=>{
+        if(!/^\/members\/module\/notebook\/?(?:[?#]|$)/.test(item.href))return true;
+        placed=true;
+        return notebookVisible;
+      });
+      return {...node,items,groups:walk(node.groups)};
+    });
+    const sections=walk(model.sections);
+    fallback.hidden=!notebookVisible || placed;
+    return placed ? {...model,sections} : model;
+  }
+  async function updateNotebookVisibility(){
+    if(!document.getElementById('nb-dashboard') || !window.ChemNotebook)return;
+    const data=await window.ChemNotebook.config().catch(()=>null);
+    const visible=Boolean(data?.enabled && data.config.dashboard);
+    if(visible===notebookVisible)return;
+    notebookVisible=visible;
+    if(originalDashboard)renderDashboard(originalDashboard);
+  }
+  window.addEventListener('notebook-config-changed',updateNotebookVisibility);
+  void updateNotebookVisibility();
+
   function renderDashboard(model, forceProgress = false) {
     if (STUDIO_ADMIN) return;
+    originalDashboard=model;
     model = ensureRequiredDashboardModel(model);
+    model = notebookCards(model);
     configureMaterialTypes(model);
     const viewVersion = ++dashboardViewVersion;
     reactDashboard?.destroy();
@@ -942,7 +973,7 @@
           onError: () => window.setTimeout(() => {
             if (viewVersion !== dashboardViewVersion) return;
             reactDashboardFailed = true;
-            renderDashboard(model);
+            renderDashboard(originalDashboard);
           }, 0)
         });
         totalResources = reactDashboard.total;

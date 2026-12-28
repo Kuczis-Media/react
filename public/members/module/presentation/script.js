@@ -364,6 +364,7 @@
   }
 
   function renderQuiz(item) {
+    const ref=!state.preview && window.NotebookModel?.slide('presentation',state.repositoryId,state.presentationId,state.definition.slides,state.index,item.elementId,state.materialId);
     const type = item.quizType || 'single_choice', multiple = type === 'multiple_choice';
     const textual = type === 'short_text' || type === 'open_answer';
     const card = document.createElement('form');
@@ -418,6 +419,7 @@
       if (state.quizAnswers[item.elementId] === true) return;
       const result = window.ChemPresentationStudioModel.evaluateQuiz(item, response);
       if (!result.valid) { showFeedback(false, textual ? 'Wpisz odpowiedź.' : 'Zaznacz odpowiedź.'); return; }
+      if (ref && result.automatic!==false) window.ChemNotebook?.rate(ref,result.passed,response,'presentation');
       if (result.passed) {
         state.quizAnswers[item.elementId] = true; notice.style.display = 'none';
         refreshSlideAccess();
@@ -474,6 +476,7 @@
       card.append(edit);
     }
     card.append(feedback, notice);
+    if(ref && window.ChemNotebook) card.append(window.ChemNotebook.button(ref,true));
     card.addEventListener('submit', event => { event.preventDefault(); check(); });
     sync();
     if (state.quizAnswers[item.elementId] === true) showFeedback(true, successMessage);
@@ -1447,6 +1450,24 @@
     state.preview = params.get('preview') === '1';
 
     try {
+      if (params.get('notebook')==='1' && window.parent!==window && window.parent.location.origin===location.origin) {
+        const slideData=window.parent.NotebookSlide?.(window);
+        if (!slideData) throw new Error('NOT_AVAILABLE');
+        state.preview=true;
+        state.definition={settings:{aspectRatio:slideData.aspect},slides:[slideData.slide],metadata:{title:slideData.slide.title}};
+        state.index=0;state.currentStep=999;state.loading=false;
+        const shell=elements.stage.parentElement;
+        shell.replaceChildren(elements.stage,elements.mobileQuizzes);
+        document.body.replaceChildren(shell);
+        document.body.style.cssText='display:block;min-height:0;padding:0;overflow:auto';
+        shell.style.cssText='display:grid;grid-template-columns:100%;height:auto;min-height:0;padding:0;gap:8px;justify-items:center;overflow:visible';
+        elements.player.hidden=false;
+        renderSlidePreview(elements.stage,slideData.slide);
+        fitStage();
+        window.addEventListener('resize',scheduleFit);
+        window.MathJax?.typesetPromise?.([shell]).catch(()=>{});
+        return;
+      }
       const progressReady = progressApi && !state.preview ? progressApi.load().catch(() => {}) : Promise.resolve();
       state.definition = await requestDefinition();
       state.index = 0; state.currentStep = 0; state.visited.clear(); state.quizAnswers = Object.create(null); state.quizResponses = Object.create(null);
@@ -1509,6 +1530,15 @@
         }
         initLiveAnnotations();
         render();
+        const target=window.NotebookModel?.indexOf(state.definition.slides,{step:params.get('reviewItem'),occurrence:Number(params.get('occurrence'))});
+        if(target>=0 && (target<=lastReachable||state.visited.has(state.definition.slides[target].slideId))) {
+          state.index=target;render();
+          const item=params.get('part');
+          if(item)requestAnimationFrame(()=>{
+            const card=[...document.querySelectorAll('[data-quiz-id]')].find(n=>n.dataset.quizId===item&&n.getClientRects().length);
+            card?.scrollIntoView?.({block:'center'});
+          });
+        }
         if (params.get('print') === '1') {
           setTimeout(() => exportPresentationToPdf(), 500);
         }

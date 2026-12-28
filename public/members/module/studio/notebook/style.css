@@ -1,0 +1,36 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;font:15px/1.5 system-ui,sans-serif}
+.settings{max-width:830px;margin:0 auto}
+.heading,footer,.toggle,.inline{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.heading{flex-wrap:wrap;margin-bottom:20px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(23px,3vw,30px);letter-spacing:-.7px}
+h2{font-size:16px;margin-bottom:6px;color:var(--chem-primary)}
+a{font-weight:600;text-decoration:none;color:var(--chem-primary)}
+a:hover{text-decoration:underline}
+section,footer{padding:18px 22px;background:var(--chem-surface);border:1px solid var(--chem-line);border-radius:11px;margin:0 0 14px}
+fieldset{border:0;min-width:0;margin:0;padding:0}
+.toggle,.inline{cursor:pointer;padding:14px 0;font-weight:550}
+.toggle+.toggle,.inline,fieldset#ai .toggle{border-top:1px solid var(--chem-line)}
+.main{padding:3px 0;font-size:17px}
+input,button,select{font:inherit;color:inherit;min-width:0;padding:9px 11px;background:var(--chem-surface);border:1px solid var(--chem-line);border-radius:7px;min-height:42px}
+input[role=switch]{appearance:none;flex:none;width:46px;height:26px;min-height:26px;background:var(--chem-muted);padding:3px;border:0;border-radius:20px;cursor:pointer;margin:0}
+input[role=switch]::after{content:'';display:block;width:20px;height:20px;border-radius:50%;background:var(--chem-surface)}
+input[role=switch]:checked{background:var(--chem-primary)}
+input[role=switch]:checked::after{transform:translateX(20px)}
+:disabled{cursor:default}
+fieldset:disabled,.toggle:has(:disabled),button:disabled,.inline:has(:disabled){opacity:.6}
+fieldset:disabled fieldset,fieldset:disabled label{opacity:1!important}
+.inline input{width:90px;flex:none}
+summary,button{cursor:pointer;font-weight:650}
+p,small,footer{font-size:14px;color:var(--chem-muted);font-weight:400}
+p,small{display:block;margin-top:5px}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:15px;margin-top:16px}
+.fields label{display:grid;gap:6px;font-size:14px}
+footer:has(#save:enabled){position:sticky}footer{bottom:10px;justify-content:flex-end;box-shadow:var(--chem-shadow-sm);flex-wrap:wrap;gap:10px;padding-block:12px}
+#status{margin-right:auto;flex:1 1 200px}
+#status[data-error=true]{color:var(--chem-danger)}
+#save{background:var(--chem-primary);color:var(--chem-surface);border-color:transparent}
+:focus-visible{outline:2px solid var(--chem-primary);outline-offset:3px}
+@media(max-width:550px){section,footer{padding:14px}.heading{gap:6px}.toggle{gap:12px}footer{bottom:0}#status{flex-basis:100%}}

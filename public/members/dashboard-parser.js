@@ -236,7 +236,7 @@
       manualCompletion: ['quiz', 'flashcards'].includes(moduleName),
       presentationMode: item.settings?.presentationMode || 'highest',
       videoCompletionThreshold: item.settings?.videoCompletionThreshold || 90,
-      contentFile: moduleName === 'lesson' ? String(params.get('file') || '') : '',
+      contentFile: moduleName === 'lesson' ? String(params.get('file') || '') : moduleName === 'presentation' ? String(params.get('presentation') || '') : '',
       repositoryId,
       examId: moduleName === 'exam' ? String(params.get('exam') || '').toLowerCase() : '',
       quizId: ['quiz', 'flashcards'].includes(moduleName) ? String(params.get('quiz') || '').toLowerCase() : ''

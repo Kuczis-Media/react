@@ -112,6 +112,7 @@
       path: 'quiz',
       quizLabel: 'ID quizu z biblioteki'
     },
+    notebook: { label: 'Zeszyt błędów', icon: '▥', path: 'notebook' },
     flashcards: {
       label: 'Baza fiszek',
       icon: '🗂',
@@ -1028,7 +1029,7 @@
             manualCompletion: ['quiz', 'flashcards'].includes(block.module),
             presentationMode: block.presentationMode,
             videoCompletionThreshold: block.videoCompletionThreshold,
-            contentFile: block.module === 'lesson' ? block.file : '',
+            contentFile: block.module === 'lesson' ? block.file : block.module === 'presentation' ? block.presentationId : '',
             repositoryId: ['lesson', 'exam', 'presentation', 'quiz', 'flashcards'].includes(block.module) ? block.repositoryId : '',
             examId: block.module === 'exam' ? block.examId : '',
             presentationId: block.module === 'presentation' ? block.presentationId : '',

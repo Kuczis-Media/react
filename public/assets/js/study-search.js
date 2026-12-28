@@ -33,10 +33,11 @@
       const row = rows[current];
       bookmark.disabled = !row || row.button.disabled;
       const active = Boolean(row && ids.has(row.id));
-      const label = active ? 'Usuń zakładkę' : 'Dodaj zakładkę';
+      const cloud = key && root.ChemNotebook && !root.ChemNotebook.disabled;
+      const label = cloud ? (active ? 'Usuń z zeszytu błędów' : 'Zapisz do zeszytu błędów') : active ? 'Usuń zakładkę' : 'Dodaj zakładkę';
       bookmark.setAttribute('aria-pressed', String(active));
       bookmark.setAttribute('aria-label', label);
-      bookmark.title = label + (key ? ' na tym urządzeniu' : ' na czas sesji');
+      bookmark.title = label + (key ? (cloud ? '' : ' na tym urządzeniu') : ' na czas sesji');
       saved.textContent = 'Zakładki (' + ids.size + ')';
       saved.setAttribute('aria-pressed', String(onlySaved));
     }
@@ -119,6 +120,7 @@
       if (ids.has(row.id)) ids.delete(row.id);
       else ids.add(row.id);
       row.button.classList.toggle('has-bookmark', ids.has(row.id));
+      if (row.ref && !root.ChemNotebook?.disabled) root.ChemNotebook?.toggle(row.ref,ids.has(row.id));
       if (key) {
         try { localStorage.setItem(key, JSON.stringify([...ids])); }
         catch { key = ''; }
@@ -158,6 +160,7 @@
     });
     root.addEventListener('pagehide', () => { clearTimeout(timer); timer = null; });
 
+    let unsubscribe;
     return {
       clear, focus,
       load(slides, repository, material, preview) {
@@ -172,6 +175,7 @@
         }
         ids = new Set();
         const seen = new Map();
+        const sourceId=root.NotebookModel && new URLSearchParams(root.location?.search||'').get('material');
         rows = slides.map((slide, index) => {
           const item = list.children[index];
           const button = item.matches('button') ? item : item.querySelector('button');
@@ -181,8 +185,28 @@
           const id = JSON.stringify([base, ordinal]);
           if (restored.has(id)) ids.add(id);
           button.classList.toggle('has-bookmark', ids.has(id));
-          return { slide, item, index, button, id, label: button.lastElementChild, title: fold(slide.title) };
+          const ref = !preview && root.NotebookModel?.reference({kind,repo:repository,file:material,step:base,occurrence:ordinal,material:sourceId});
+          return { ref, slide, item, index, button, id, label: button.lastElementChild, title: fold(slide.title) };
         });
+        unsubscribe?.();
+        if (key && root.ChemNotebook && rows.length) {
+          const nb = root.ChemNotebook;
+          const loaded=rows;
+          const syncMarks = () => {
+            if (loaded!==rows) return;
+            if (nb.disabled) {updateBookmark();return;}
+            for (const row of rows) if (row.ref) {
+              const k=root.NotebookModel.key(row.ref);
+              if(nb.keys.has(k)) ids.add(row.id);
+              if(nb.removed.has(k)) ids.delete(row.id);
+              row.button.classList.toggle('has-bookmark',ids.has(row.id));
+            }
+            updateBookmark();
+            if (onlySaved) filter();
+          };
+          unsubscribe=nb.subscribe(syncMarks);
+          nb.marks({kind,repo:repository,file:material}).then(syncMarks);
+        }
         clear();
       },
       sync(index, accessChanged = false) {

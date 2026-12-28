@@ -30,6 +30,9 @@
   <link rel="stylesheet" href="prompt-editor.css">
   <script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>
   <script src="/assets/js/auth.js"></script>
+  <link rel="stylesheet" href="/assets/css/notebook-links.css">
+  <script src="/assets/js/notebook-model.js" defer></script>
+  <script src="/assets/js/notebook-client.js" defer></script>
   <script src="/assets/js/content-library.js"></script>
   <script src="/assets/js/progressive-image.js"></script>
   <script src="paged-list.js"></script>
@@ -117,6 +120,7 @@
           <option value="landing">Strona i wygląd</option>
         </optgroup>
         <optgroup label="Zarządzanie">
+          <option value="notebook-settings">Zeszyt błędów</option>
           <option value="progress">Postępy i raporty</option>
           <option value="ai-usage">Limity AI</option>
           <option value="payments">Płatności</option>
@@ -310,6 +314,17 @@
             <span class="project-arrow" aria-hidden="true">→</span>
           </a>
 
+          <a class="project-card project-card-dashboard" href="/members/module/studio/notebook/" data-tool-group="management">
+            <span class="project-icon" aria-hidden="true">
+              <svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><rect x="7" y="5" width="26" height="30" rx="3"></rect><path d="M13 5v30M20 5v14l4-3 4 3V5M19 26h8"></path></svg>
+            </span>
+            <span class="project-copy">
+              <small>Nauka i powtórki</small>
+              <strong>Zeszyt błędów</strong>
+              <span>Włącz lub wyłącz zeszyt, ustaw widoczność, testy i pomoc AI.</span>
+            </span>
+            <span class="project-arrow" aria-hidden="true">→</span>
+          </a>
           <a class="project-card project-card-dashboard" href="/members/module/studio/manage/?tab=progress" data-tool-group="management">
             <span class="project-icon" aria-hidden="true">
               <svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><path d="M7 31V20M16 31V12M25 31V17M34 31V7"></path><path d="M5 34h31"></path></svg>
@@ -495,6 +510,10 @@
                   <button class="palette-item" type="button" draggable="true" data-dashboard-add="quiz" data-search="quiz test sprawdzian chemdisk">
                     <span class="palette-symbol is-violet">Q</span><span><strong>Quiz</strong><small>Sprawdzenie wiedzy</small></span>
                   </button>
+                  <button class="palette-item" type="button" draggable="true" data-dashboard-add="notebook" data-search="zeszyt błędów powtórki">
+                    <span class="palette-symbol is-teal">Z</span><span><strong>Zeszyt błędów</strong><small>Powtórki i testy kursanta</small></span>
+                  </button>
+                  <a class="palette-item" href="/members/module/studio/notebook/" target="_blank" rel="noopener">Ustawienia zeszytu ↗</a>
                   <button class="palette-item" type="button" draggable="true" data-dashboard-add="exam" data-search="egzamin exam test próba">
                     <span class="palette-symbol is-amber">E</span><span><strong>Egzamin</strong><small>Exam Engine</small></span>
                   </button>

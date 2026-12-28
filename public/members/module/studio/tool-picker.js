@@ -4,6 +4,7 @@
   const destinations = Object.freeze({
     student: '/members/',
     landing: '/members/module/studio/landing/', assets: '/members/module/studio/landing/?tab=images',
+    'notebook-settings': '/members/module/studio/notebook/',
     progress: '/members/module/studio/manage/?tab=progress', 'ai-usage': '/members/module/studio/manage/?tab=ai-usage',
     payments: '/members/module/studio/manage/?tab=payments', 'ai-settings': '/members/module/studio/admin/?tab=ai', env: '/members/module/studio/env/',
     users: '/members/module/studio/admin/?tab=users', forms: '/members/module/studio/admin/?tab=forms', 'content-settings': '/members/module/studio/admin/?tab=content',

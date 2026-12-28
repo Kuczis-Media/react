@@ -271,6 +271,7 @@
       resetCardBtn.title = 'Resetuje postęp tej jednej fiszki (będzie traktowana jak nowa)';
       resetCardBtn.className = 'quiz-player-button mini-button is-secondary';
       cardActions.append(skip, resetCardBtn);
+      if (client.notebookRef && root.ChemNotebook) cardActions.append(root.ChemNotebook.button(client.notebookRef(current.studyKey)));
       const hint = el('div', null, 'quiz-flashcard-hint');
       hint.innerHTML = '<small>Skróty: <kbd>Spacja</kbd> odwróć • <kbd>1</kbd>-<kbd>4</kbd> oceń</small>';
       stage.append(el('p', `Pozostało: ${queue.length} · oceniono: ${reviewed}`, 'quiz-deck-position'), card, ratings, cardActions, hint);

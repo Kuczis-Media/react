@@ -251,7 +251,9 @@
       const actions = node('div', null, 'flashcards-row-actions'), learn = node('a', 'Ucz się'); learn.href = studyLink(active, { cards: c.studyKey });
       learn.addEventListener('click', (event) => { if (busy || data.client.pending) event.preventDefault(); });
       const reset = button('Resetuj', () => void resetCards([c.studyKey]), 'flashcards-card-reset-btn'); reset.disabled = busy || !data.client.canReset || !data.client.records[c.studyKey]?.attempts || data.client.pending > 0;
-      actions.append(learn, reset); row.append(check, details, actions); $('cards-container').append(row);
+      actions.append(learn, reset);
+      if(window.ChemNotebook && data.client.notebookRef) actions.append(window.ChemNotebook.button(data.client.notebookRef(c.studyKey)));
+      row.append(check, details, actions); $('cards-container').append(row);
     }
     if (!filtered.length) $('cards-container').append(node('p', 'Brak kart pasujących do filtra.', 'flashcards-empty-card'));
     const paging = node('nav', null, 'flashcards-paging'); paging.setAttribute('aria-label', 'Strony fiszek');

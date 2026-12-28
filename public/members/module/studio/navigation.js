@@ -5,6 +5,7 @@
     ['Kursanci', [
       ['users', 'Użytkownicy i dostęp', 'admin/?tab=users'],
       ['forms', 'Formularze i wiadomości', 'admin/?tab=forms'],
+      ['notebook', 'Zeszyt błędów', 'notebook/'],
       ['progress', 'Postępy i raporty', 'manage/?tab=progress'],
       ['payments', 'Płatności', 'manage/?tab=payments']
     ]],
@@ -74,7 +75,7 @@
     shell.append(header, nav, content);
     document.body.prepend(shell);
     document.body.classList.add('has-studio-shell');
-    const currentSection = () => page === 'env' ? 'env' : page === 'landing' ? 'appearance'
+    const currentSection = () => page === 'notebook' ? 'notebook' : page === 'env' ? 'env' : page === 'landing' ? 'appearance'
       : new URL(window.location.href).searchParams.get('tab') || (page === 'manage' ? 'progress' : 'users');
     function sync(key = currentSection()) {
       if (page === 'admin' && key === 'dashboard') key = 'dashboard-settings';

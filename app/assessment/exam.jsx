@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { register, RichText, Images, LimitedList } from '../shared/runtime.jsx';
+import { register, RichText, Images, LimitedList, Widget } from '../shared/runtime.jsx';
 
 function Answer({ question: q, value, change, disabled, getUrl }) {
   const common = { disabled, 'data-answer-input': '1' };
@@ -100,7 +100,12 @@ register('exam-navigator', ({ attempt, currentIndex, blocked, answerPresent, onN
       disabled={blocked || (!attempt.exam.navigation.allowFreeNavigation && index > attempt.highestReachedIndex + 1)} onClick={() => onNavigate(index)}>{index + 1}</button>;
   })}</>;
 });
-register('exam-results', ({ questions }) => <LimitedList items={questions} label="pytań" renderItem={(q, index) => <article className="exam-result-question" key={q.questionId || index}>
+register('notebook-answer', function NotebookAnswer({question,initial,onChange,...props}) {
+  const [value,setValue]=useState(initial);
+  return <Answer question={question} value={value} change={v=>{setValue(v);onChange(v);}} {...props}/>;
+});
+register('exam-results', ({ questions, notebook, minimum }) => <LimitedList items={questions} minimum={minimum} label="pytań" renderItem={(q, index) => <article className="exam-result-question" data-question-id={q.questionId} key={q.questionId || index}>
+  {notebook && Array.isArray(q.correctAnswerDisplay) && q.type!=='open_answer' && <Widget factory={()=>notebook(q)} revision={q.questionId} />}
   <RichText as="strong" value={`${index + 1}. ${q.prompt}`} format={q.promptFormat} />
   {Object.hasOwn(q, 'correct') && <small>{q.correct ? 'Odpowiedź poprawna' : 'Odpowiedź niepoprawna'}</small>}
   {q.reviewStatus === 'pending' && <small>Oczekuje na ocenę sprawdzającego</small>}{q.reviewStatus === 'not_scored' && <small>Pytanie nie wpływa na wynik</small>}

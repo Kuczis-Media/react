@@ -14,7 +14,7 @@ test('every members module has stable asset paths and waits for initial auth', (
 
   assert.deepEqual(moduleNames, [
     'atonom', 'bitpaper', 'chat', 'classic', 'contact', 'exam', 'film', 'flashcards', 'forms', 'google',
-    'kalkulator', 'lesson', 'pdf', 'presentation', 'quiz', 'slides', 'studio', 'whiteboard', 'yt'
+    'kalkulator', 'lesson', 'notebook', 'pdf', 'presentation', 'quiz', 'slides', 'studio', 'whiteboard', 'yt'
   ]);
 
   for (const name of moduleNames) {

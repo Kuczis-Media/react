@@ -1,0 +1,18 @@
+button.nb-save,button.nb-unknown,#nb-toast button {
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--chem-line,#ccd6db);
+ border-radius:7px;padding:7px 10px;font:600 13px/1.35 system-ui;color:var(--chem-primary,#136c63);
+ background:var(--chem-surface,#fff);cursor:pointer;min-height:34px;max-width:100%;margin-block:4px;
+}
+.nb-save[aria-pressed=true],button.nb-save:hover {background:var(--chem-primary-soft,#ddf3ed)}
+.nb-save[aria-pressed=true] svg {fill:currentColor}
+button.nb-save[hidden],.nb-disabled button.nb-save,.nb-disabled button.nb-unknown,.nb-disabled #nb-dashboard {display:none!important}
+button.nb-unknown{margin-left:5px;border-color:transparent;background:none}
+.presentation-player-quiz :is(button.nb-save,button.nb-unknown) {font-size:clamp(10px,1.1cqw,14px);align-self:flex-start;flex-shrink:0}
+#nb-toast {position:fixed;inset:auto 12px 18px auto;max-width:min(400px,calc(100vw - 24px));padding:12px 18px;border-radius:8px;
+ background:#122d38;color:white;font:500 14px/1.4 system-ui;box-shadow:0 6px 30px #13262d30;z-index:2147483640}
+#nb-toast button {margin-left:10px}
+#nb-dashboard:not([hidden]) {display:flex;align-items:center;gap:16px;border:1px solid var(--chem-line,#cad5df);
+ background:var(--chem-surface,#fff);padding:16px 20px;margin-block:12px;border-radius:12px;color:var(--chem-text,#172033);text-decoration:none}
+#nb-dashboard svg,#nb-dashboard b {flex:none;color:var(--chem-primary,#11685c)}
+#nb-dashboard b {margin-left:auto} #nb-dashboard small {display:block;margin-top:3px;color:var(--chem-muted,#55657a)}
+#nb-dashboard:hover {border-color:var(--chem-primary,#11685c)}

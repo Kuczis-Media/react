@@ -571,7 +571,16 @@
       elements.loading.hidden = true;
       elements.resetProgress.disabled = false;
       elements.app.removeAttribute('aria-busy');
-      if (state.completed) showCompletion(false);
+      const params=new URLSearchParams(location.search);
+      const target=window.NotebookModel?.indexOf(state.lesson.slides,{step:params.get('reviewItem'),occurrence:Number(params.get('occurrence'))});
+      if (target>=0 && canVisitStep(target,true)) {
+        state.index=target; state.reviewing=state.completed; renderSlide();
+        const part=params.get('part');
+        if(part)requestAnimationFrame(()=>{
+          const card=[...elements.slideContent.querySelectorAll('.lesson-student-answer')].find(n=>n.dataset.questionId===part);
+          card?.scrollIntoView?.({block:'center'});
+        });
+      } else if (state.completed) showCompletion(false);
       else renderSlide();
     } catch (error) {
       if (!isCurrentLessonLoad(requestId)) return;
@@ -824,6 +833,10 @@
     saveUiPreferences();
   });
 
+  function notebookRef(part='') {
+    if (new URLSearchParams(location.search).has('preview')) return null;
+    return window.NotebookModel?.slide('lesson',state.repositoryId,state.filename,state.lesson.slides,state.index,part,lessonMaterialId());
+  }
   function buildOutline() {
     elements.outlineList.replaceChildren();
     state.lesson.slides.forEach((slide, index) => {
@@ -1054,6 +1067,12 @@
       elements.slideContent.querySelectorAll('[data-student-answer-input]').forEach(field => { field.readOnly = true; });
       elements.slideContent.querySelectorAll('[data-student-answer-save], [data-answer-review-ai]').forEach(button => { button.disabled = true; });
       elements.taskHost.querySelectorAll('input, select, button').forEach(field => { field.disabled = true; });
+    }
+    if (window.ChemNotebook && notebookRef()) {
+      if(slide.task) elements.taskHost.append(window.ChemNotebook.button(notebookRef(),true));
+      elements.slideContent.querySelectorAll('.lesson-student-answer[data-question-id]').forEach(node=>{
+        node.append(window.ChemNotebook.button(notebookRef(node.dataset.questionId),true));
+      });
     }
     playSlideTransition(slide.transition);
     elements.previous.disabled = state.index === 0;
@@ -2307,10 +2326,13 @@
             button.disabled = true;
             feedback.dataset.state = 'success';
             feedback.textContent = `Luka ${gapIndex + 1} jest poprawna.`;
-            if (checkedGaps.size === gapFields.length) completeTask();
+            if (checkedGaps.size === gapFields.length) {
+              window.ChemNotebook?.rate(notebookRef(),true,readValue(),'lesson'); completeTask();
+            }
             else gapFields.find((field, index) => !checkedGaps.has(index))?.focus();
           } else {
             setAnswerFieldState(input, 'error');
+            window.ChemNotebook?.rate(notebookRef(),false,readValue(),'lesson');
             showWrongAnswer(input, `Luka ${gapIndex + 1} jest niepoprawna`);
           }
         });
@@ -2324,6 +2346,7 @@
       const attempts = (state.attempts.get(state.index) || 0) + 1;
       state.attempts.set(state.index, attempts);
       const result = markTaskAnswerStates(answer);
+      window.ChemNotebook?.rate(notebookRef(),parser.checkAnswer(task,answer),answer,'lesson');
 
       if (parser.checkAnswer(task, answer)) {
         completeTask();

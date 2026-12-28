@@ -256,6 +256,12 @@
       state.attempts = payload.attempts || [];
       replayFinishedSecurityEvents();
       syncServerTime(payload.serverNow);
+      const review=new URLSearchParams(location.search);
+      const requested=review.get('part');
+      if(!state.preview && review.has('reviewItem') && requested && state.attempts.some(a=>a.attemptId===requested && ['submitted','timed_out'].includes(a.status))){
+        await showStoredResult(requested);
+        return;
+      }
       renderStart();
     } catch (error) { fatal(errorMessage(error)); }
   }
@@ -1722,14 +1728,24 @@
     if (result.points != null) metric('Punkty', `${result.points}/${result.maxPoints}`);
     if (result.passed != null) metric('Status', result.passed ? 'Zaliczono' : 'Nie zaliczono');
     if (result.durationSeconds != null) metric('Czas', formatDuration(result.durationSeconds));
-    const reactResults = window.NextMedUI?.render('exam-results', elements.resultQuestions, { questions: result.questions || [] });
+    const part=result.attemptId || state.resultAttemptId || state.attempt?.attemptId;
+    const examRef=q=>({kind:'exam',repo:state.reference.repositoryId,file:state.reference.examId,step:q.questionId,part});
+    const notebook=!state.preview && part && window.ChemNotebook ? q=>window.ChemNotebook.button(examRef(q)):null;
+    if(notebook)(result.questions||[]).forEach((q,index)=>{
+      if(q.type!=='open_answer'&&typeof q.correct==='boolean'&&Array.isArray(q.correctAnswerDisplay))
+        window.ChemNotebook.rate(examRef(q),q.correct,q.answer,'exam',q.correct?3:1,part+'-'+index);
+    });
+    const review = new URLSearchParams(location.search);
+    const target = part && part===review.get('part') ? (result.questions||[]).findIndex(q=>q.questionId===review.get('reviewItem')) : -1;
+    const reactResults = window.NextMedUI?.render('exam-results', elements.resultQuestions, { questions: result.questions || [], notebook, minimum:target+1 });
     if (!reactResults) {
     elements.resultQuestions.replaceChildren();
     (result.questions || []).forEach((question, index) => {
-      const item = document.createElement('article'); item.className = 'exam-result-question';
+      const item = document.createElement('article'); item.className = 'exam-result-question';item.dataset.questionId=question.questionId;
       const heading = tag('', 'strong');
       window.ChemAssessmentText.render(heading, `${index + 1}. ${question.prompt}`, question.promptFormat);
       item.append(heading);
+      if(notebook && question.type!=='open_answer' && Array.isArray(question.correctAnswerDisplay)) item.append(notebook(question));
       if (Object.hasOwn(question, 'correct')) item.append(tag(question.correct ? 'Odpowiedź poprawna' : 'Odpowiedź niepoprawna', 'small'));
       if (question.reviewStatus === 'pending') item.append(tag('Oczekuje na ocenę sprawdzającego', 'small'));
       if (question.reviewStatus === 'not_scored') item.append(tag('Pytanie nie wpływa na wynik', 'small'));
@@ -1741,6 +1757,10 @@
       elements.resultQuestions.append(item);
     });
     }
+    if(target>=0)requestAnimationFrame(()=>{
+      const card=elements.resultQuestions.querySelectorAll('.exam-result-question')[target];
+      if(card?.dataset.questionId===review.get('reviewItem'))card.scrollIntoView({block:'center'});
+    });
     void reloadAttemptHistory();
   }
 

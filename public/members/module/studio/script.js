@@ -835,6 +835,7 @@
       lesson: ['Lekcja interaktywna', 'Przejdź przez prezentację i zadania.'],
       forms: ['Test wiedzy', 'Sprawdź swoją wiedzę w formularzu.'],
       quiz: ['Quiz', 'Sprawdź swoją wiedzę. Wynik i postępy zostaną zapisane.'],
+      notebook: ['Zeszyt błędów', 'Wróć do trudnych zagadnień, przejrzyj zapisane materiały i sprawdź swoją wiedzę przed egzaminem.'],
       flashcards: ['Baza fiszek', 'Przeglądaj fiszki, sprawdzaj pytania i odpowiedzi oraz powtarzaj materiał.'],
       exam: ['Egzamin', 'Rozwiąż egzamin i zapisz wynik na platformie.'],
       chat: ['Asystent AI', 'Skorzystaj z przygotowanej pomocy.'],
