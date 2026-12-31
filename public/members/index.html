@@ -43,6 +43,8 @@
   <script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>
   <script src="/assets/js/auth.js"></script>
   <link rel="stylesheet" href="/assets/css/notebook-links.css">
+  <link rel="stylesheet" href="/assets/css/messages.css">
+  <script src="/assets/js/messages-client.js" defer></script>
   <script src="/assets/js/notebook-model.js" defer></script>
   <script src="/assets/js/notebook-client.js" defer></script>
   <script src="/assets/js/progress.js"></script>
@@ -84,6 +86,11 @@
       </nav>
 
       <div class="sidebar-spacer"></div>
+
+      <a class="sidebar-action" id="mail-dashboard" href="/members/module/contact/">
+        <span class="action-icon" aria-hidden="true">✉</span>
+        <span><strong>Wiadomości</strong><small>Kontakt z prowadzącymi</small></span>
+      </a>
 
       <a class="sidebar-action studio-sidebar-action" id="content-studio-link" href="/members/module/studio/" hidden>
         <span class="action-icon" aria-hidden="true">◫</span>

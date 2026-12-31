@@ -32,7 +32,11 @@ exports.handler = async function contentMediaHandler(event = {}, context = {}) {
     return json({ error: 'INVALID_CONTENT_SHA' }, 400);
   }
   try {
-    const media = await contentRepository.readMedia(
+    const pdf=query.materialKind==='lesson_pdf';
+    if (pdf && (query.scope!=='local' || query.variant || query.revision)) return json({error:'INVALID_PDF_REFERENCE'},400);
+    const media = pdf
+      ? await contentRepository.readLessonPdf(query.materialId,query.ref,{repositoryId:query.repo || ''})
+      : await contentRepository.readMedia(
       typeof query.scope === 'string' ? query.scope : 'local',
       typeof query.materialKind === 'string' ? query.materialKind : '',
       typeof query.materialId === 'string' ? query.materialId : '',
@@ -71,7 +75,7 @@ exports.handler = async function contentMediaHandler(event = {}, context = {}) {
         'Cache-Control': cacheControl,
         ...(media.thumbnailFallback ? { 'X-Media-Thumbnail': 'fallback' } : {}),
         Vary: 'Authorization',
-        'Content-Disposition': 'inline',
+        'Content-Disposition': pdf ? 'attachment; filename="lekcja.pdf"' : 'inline',
         'X-Content-Type-Options': 'nosniff',
         ...(etag ? { ETag: etag } : {}),
         ...(media.mimeType === 'image/svg+xml'

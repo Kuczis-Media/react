@@ -322,7 +322,7 @@
       node.append(difference);
     }
     const key = create('div', 'quiz-player-answer-key'); key.dataset.localAnswerKey = '1';
-    key.append(create('strong', '', question.type === 'text' ? 'Prawidłowa odpowiedź' : 'Twoje wybory i poprawne odpowiedzi'));
+    key.append(create('strong', '', result.optionStates ? 'Twoje wybory i poprawne odpowiedzi' : 'Prawidłowa odpowiedź'));
     if (result.optionStates) {
       const labels = { correct: '✓ Poprawnie zaznaczona', wrong: '✕ Błędnie zaznaczona', missed: '＋ Poprawna, ale pominięta' };
       result.optionStates.forEach((state) => {
@@ -353,10 +353,15 @@
     node.append(text(question.prompt, getUrl));
     if (question.image?.ref) node.append(image(question.image, getUrl));
     const controls = [], output = create('div'); output.setAttribute('aria-live', 'polite');
-    const read = () => question.type === 'text' ? controls[0].value : controls.filter((input) => input.checked).map((input) => input.value);
+    const custom = root.ChemScored?.quiz.includes(question.type);
+    let widget;
+    const read = () => custom ? widget.read() : question.type === 'text' ? controls[0].value : controls.filter((input) => input.checked).map((input) => input.value);
     let checked = Boolean(options.checked);
     const changed = () => options.onAnswer?.(read());
-    if (question.type === 'text') {
+    if (custom) {
+      widget=root.ChemScored.control(question.type,question.interaction,options.answer,changed);
+      node.append(widget);
+    } else if (question.type === 'text') {
       const input = create('textarea', 'quiz-player-text'); input.rows = 2; input.maxLength = 500;
       input.value = typeof options.answer === 'string' ? options.answer : '';
       input.setAttribute('aria-label', 'Twoja odpowiedź'); input.placeholder = 'Wpisz odpowiedź…';
@@ -379,13 +384,15 @@
       controls.forEach((control) => { control.disabled = true; });
       node.querySelectorAll('.assessment-equation-trigger').forEach((button) => { button.disabled = true; });
       const result = root.ChemQuizPractice.evaluate(question, read());
+      if (custom) widget.replaceWith(root.ChemScored.control(question.type,question.interaction,read(),null,true));
       output.replaceChildren(feedback(question, result, getUrl));
+      if (question.points > 0) output.prepend(create('strong','',`${result.correct ? question.points : 0} / ${question.points} pkt`));
       return result;
     }
     const check = button('Sprawdź odpowiedź', () => {
       if (checked) return;
       const answer = read();
-      if (!answer.length || (typeof answer === 'string' && !answer.trim())) {
+      if (custom ? !root.ChemScored.answered(question.type,question.interaction,answer) : !answer.length || (typeof answer === 'string' && !answer.trim())) {
         output.replaceChildren(create('p', '', 'Najpierw wpisz lub wybierz odpowiedź.')); return;
       }
       checked = true; check.disabled = true;
@@ -515,6 +522,12 @@
     else {
       host.append(text(c.prompt, getUrl));
       if (c.image?.ref) host.append(image(c.image, getUrl));
+      if (root.ChemScored?.quiz.includes(c.type)) {
+        const d=c.interaction, solution=c.type==='hotspot'?d.x+','+d.y:c.type==='slider'?String(d.target):
+          c.type==='fill_blanks'?d.blanks.map(b=>b[0]):(d.items || d.pairs).map((_,i)=>String(i));
+        host.append(root.ChemScored.control(c.type,d,solution,null,true),
+          create('small','',root.ChemScored.evaluate(c.type,d,solution).correctAnswers.join(' / ')));
+      }
       for (const o of c.options || []) {
         const item = create('div', o.correct ? 'flashcards-correct-option' : '');
         item.append(create('span', '', o.correct ? '✓ Poprawna: ' : ''), text(o.text, getUrl));
@@ -583,6 +596,7 @@
       });
       const hint = create('div', 'quiz-flashcard-hint');
       hint.innerHTML = '<small>Skróty: <kbd>Spacja</kbd> odwróć • <kbd>1</kbd>-<kbd>4</kbd> oceń • <kbd>←</kbd> <kbd>→</kbd> przełącz</small>';
+      if (preview && question.contactEnabled && root.ChemMessages) navigation.append(root.ChemMessages.button(null));
       node.replaceChildren(heading, finder, current, actions, navigation, hint, create('small', '', 'Samoocena dotyczy tylko tej sesji. Nie zmienia punktów i nie planuje powtórek.'));
     }
     async function finish() {

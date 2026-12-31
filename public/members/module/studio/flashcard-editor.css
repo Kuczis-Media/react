@@ -29,6 +29,8 @@
 #quiz-workspace .quiz-flashcard-ai-settings > strong { display: block; font-size: 12px; margin-bottom: 12px; }
 #quiz-workspace .quiz-flashcard-ai-settings .quiz-inline-check { display: flex; align-items: center; gap: 10px; font-size: 12px; }
 #quiz-workspace .quiz-flashcard-ai-settings .quiz-editor-hint { display: block; margin-top: 10px; font-size: 11px; line-height: 1.65; }
+#quiz-workspace .quiz-question-tools { display: grid; gap: 8px; grid-column: 1 / -1; min-width: 0; }
+#quiz-workspace .quiz-question-tools > .quiz-inline-check { margin-top: 6px; cursor: pointer; }
 #quiz-workspace .quiz-question-ai-settings > summary { min-height: 36px; cursor: pointer; font-size: 13px; font-weight: 650; }
 #quiz-workspace .quiz-question-ai-settings > .quiz-inline-check { margin-top: 10px; }
 #quiz-workspace .quiz-ai-options { display: grid; min-width: 0; gap: 12px; margin-top: 14px; }

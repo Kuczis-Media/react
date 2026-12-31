@@ -58,6 +58,12 @@
       });
       add.disabled = values.length >= (options.maximum || 30);
     }
+    host.setFirst=value=>{
+      values[0]=value;
+      const first=list.querySelector('input,textarea');
+      if(first) first.value=value;
+      else render();
+    };
     host.append(list, add); render();
     return host;
   }
@@ -200,19 +206,26 @@
     }
     function renderPairs() {
       const section = container('Połącz w pary', 'Każdy wiersz to poprawna para. Uczniowi elementy zostaną przemieszane.');
+      const board=root.ChemScored?.pairEditor(()=>question.pairs.map(p=>[p.left,p.right]),(i,j)=>{
+        const a=question.pairs[i], b=question.pairs[j];
+        [a.right,b.right]=[b.right,a.right];
+        [a.rightImages,b.rightImages]=[b.rightImages,a.rightImages];
+        notify(true);render();
+      });
       question.pairs.forEach((pair, index) => {
         const row = make('div', 'answer-pair-row');
-        row.append(textField(`Lewa strona ${index + 1}`, pair.left, (value) => { pair.left = value; notify(); }),
+        row.append(textField(`Lewa strona ${index + 1}`, pair.left, (value) => { pair.left = value; board?.refresh(); notify(); }),
           make('span', 'answer-connector', '↔'),
-          textField(`Prawa strona ${index + 1}`, pair.right, (value) => { pair.right = value; notify(); }),
+          textField(`Prawa strona ${index + 1}`, pair.right, (value) => { pair.right = value; board?.refresh(); notify(); }),
           action('Usuń parę', () => question.pairs.splice(index, 1), question.pairs.length <= 2));
         section.append(row);
       });
+      if(board) section.append(board);
       section.append(action('＋ Dodaj parę', () => question.pairs.push({ pairId: newId('pair', question.pairs.map((pair) => pair.pairId)), left: '', right: '', leftImages: [], rightImages: [] }), question.pairs.length >= 40));
       host.append(section);
     }
     function renderOrder() {
-      const section = container('Poprawna kolejność', 'Ułóż elementy strzałkami. Ta kolejność jest kluczem odpowiedzi.');
+      const section = container('Poprawna kolejność', 'Przeciągaj elementy lub użyj strzałek. Ta kolejność jest kluczem odpowiedzi.');
       const ordered = question.correctOrder.map((id) => question.items.find((item) => item.itemId === id)).filter(Boolean);
       question.items.filter((item) => !ordered.includes(item)).forEach((item) => ordered.push(item));
       ordered.forEach((item, index) => {
@@ -234,6 +247,14 @@
         }, ordered.length <= 2));
         row.append(actions); section.append(row);
       });
+      if(root.ChemScored) {
+        root.ChemScored.dragRows(section.querySelectorAll('.answer-list-row'),(from,to)=>{
+          ordered.splice(to,0,ordered.splice(from,1)[0]);
+          question.correctOrder=ordered.map(item=>item.itemId);
+          notify(true);render();
+        },true);
+      }
+      section.append(action('Odwróć kolejność',()=>{question.correctOrder=ordered.map(item=>item.itemId).reverse();}));
       section.append(action('＋ Dodaj element', () => {
         const item = { itemId: newId('item', question.items.map((entry) => entry.itemId)), text: '', images: [] };
         question.items.push(item); question.correctOrder = [...ordered.map((entry) => entry.itemId), item.itemId];

@@ -5,10 +5,11 @@
   if (root) root.ChemExamStudioModel = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function createExamStudioModel() {
   'use strict';
+  const scored = typeof module === 'object' && module.exports ? require('../../../assets/js/scored-questions.js') : globalThis.ChemScored;
 
   const QUESTION_TYPES = Object.freeze([
     'single_choice', 'multiple_choice', 'true_false', 'short_text',
-    'number', 'matching', 'ordering', 'fill_blanks', 'open_answer'
+    'number', 'slider', 'hotspot', 'matching', 'ordering', 'fill_blanks', 'open_answer'
   ]);
   const SAFE_EXAM_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
   const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
@@ -197,6 +198,8 @@
     } else if (type === 'short_text') {
       base.acceptedAnswers = Array.isArray(source.acceptedAnswers) ? source.acceptedAnswers.map((answer) => line(answer, 2000)) : ['poprawna odpowiedź'];
       base.caseInsensitive = source.caseInsensitive !== false;
+    } else if (scored?.exam.includes(type)) {
+      base.interaction = source.interaction || scored.create(type);
     } else if (type === 'number') {
       base.correctNumber = Number.isFinite(Number(source.correctNumber)) ? Number(source.correctNumber) : 0;
       base.tolerance = clamp(source.tolerance, 0, Number.MAX_SAFE_INTEGER, 0);
@@ -362,6 +365,10 @@
       if (Array.isArray(question.options) && (question.options.length < 2 || !question.correctAnswerIds.length)) errors.push({ code: 'QUESTION_OPTIONS_REQUIRED', message: `Pytanie ${index + 1} wymaga odpowiedzi i klucza.` });
       if (question.options?.some((option) => !option.text && !option.images.length)) errors.push({ code: 'QUESTION_OPTION_EMPTY', message: `Pytanie ${index + 1}: wpisz treść każdej odpowiedzi albo dodaj obraz.` });
       if (question.type === 'short_text' && !question.acceptedAnswers.some((answer) => answer.trim())) errors.push({ code: 'QUESTION_ANSWER_REQUIRED', message: `Pytanie ${index + 1}: wpisz co najmniej jedną poprawną odpowiedź.` });
+      if (scored?.exam.includes(question.type)) {
+        const message = scored.validate(question.type, question.interaction);
+        if (message) errors.push({ code: 'QUESTION_INTERACTION', message: `Pytanie ${index+1}. ${message}` });
+      }
       if (question.type === 'matching' && question.pairs.length < 2) errors.push({ code: 'QUESTION_PAIRS_REQUIRED', message: `Pytanie ${index + 1} wymaga co najmniej dwóch par.` });
       if (question.pairs?.some((pair) => (!pair.left && !pair.leftImages.length) || (!pair.right && !pair.rightImages.length))) errors.push({ code: 'QUESTION_PAIR_EMPTY', message: `Pytanie ${index + 1}: uzupełnij obie strony każdej pary.` });
       if (question.type === 'ordering' && question.items.length < 2) errors.push({ code: 'QUESTION_ITEMS_REQUIRED', message: `Pytanie ${index + 1} wymaga co najmniej dwóch elementów.` });

@@ -4,8 +4,10 @@
   const groups = [
     ['Kursanci', [
       ['users', 'Użytkownicy i dostęp', 'admin/?tab=users'],
-      ['forms', 'Formularze i wiadomości', 'admin/?tab=forms'],
-      ['notebook', 'Zeszyt błędów', 'notebook/'],
+      ['notebook', 'Ustawienia zeszytu błędów', 'notebook/'],
+      ['message-settings', 'Ustawienia wiadomości', 'messages/'],
+      ['messages', 'Wiadomości od kursantów', '../contact/?staff=1'],
+      ['forms', 'Formularze Netlify', 'admin/?tab=forms'],
       ['progress', 'Postępy i raporty', 'manage/?tab=progress'],
       ['payments', 'Płatności', 'manage/?tab=payments']
     ]],
@@ -75,7 +77,7 @@
     shell.append(header, nav, content);
     document.body.prepend(shell);
     document.body.classList.add('has-studio-shell');
-    const currentSection = () => page === 'notebook' ? 'notebook' : page === 'env' ? 'env' : page === 'landing' ? 'appearance'
+    const currentSection = () => ['notebook', 'message-settings', 'env'].includes(page) ? page : page === 'landing' ? 'appearance'
       : new URL(window.location.href).searchParams.get('tab') || (page === 'manage' ? 'progress' : 'users');
     function sync(key = currentSection()) {
       if (page === 'admin' && key === 'dashboard') key = 'dashboard-settings';

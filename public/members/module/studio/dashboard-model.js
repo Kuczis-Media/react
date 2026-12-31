@@ -159,10 +159,10 @@
       defaultVariant: 'whiteboard'
     },
     contact: {
-      label: 'Formularz kontaktowy',
+      label: 'Wiadomości do prowadzących',
       icon: '✉',
       path: 'contact',
-      internalLabel: 'Wewnętrzna treść wiadomości'
+      internalLabel: 'Proponowany temat rozmowy'
     },
     atonom: {
       label: 'ATONOM',

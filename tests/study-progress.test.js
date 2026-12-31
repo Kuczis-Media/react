@@ -450,3 +450,19 @@ test('dashboard ignores an old removal response after switching accounts', async
   assert.match(w.document.querySelector('.study-dashboard-card h3').textContent, /second/);
   assert.doesNotMatch(w.document.querySelector('[role="status"]').textContent, /Usunięto/);
 });
+
+test('scored ordering in a deck records the actual answer, points and review grade',async t=>{
+  const {call,value}=environment(t);
+  value.questions.push(model.createQuestion({type:'ordering',questionId:'order',prompt:'Kolejność',points:3,interaction:{items:['A','B','C']}}));
+  const first=await call('GET');assert.equal(first.status,200);
+  const review=async (id,answer)=>{
+    const saved=await call('POST',{generation:first.generation,reviews:[{eventId:'review-scored-card-'+id,cardId:'order',grade:4,answer}]});
+    assert.equal(saved.status,200,JSON.stringify(saved));
+    assert.deepEqual(saved.records.order.lastAnswer,answer);return saved.records.order;
+  };
+  const wrong=await review(1,['1','0','2']);
+  assert.equal(wrong.lastPoints,0);assert.equal(wrong.lastGrade,1);assert.equal(wrong.maxPoints,3);
+  const correct=await review(2,['0','1','2']);
+  assert.equal(correct.lastPoints,3);assert.equal(correct.lastGrade,4);
+  const read=await call('GET');assert.equal(read.records.order.lastPoints,3);
+});

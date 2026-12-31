@@ -3,7 +3,7 @@
   "presentationId": "prezentacja-aldehydy",
   "metadata": {
     "title": "Aldehydy — warsztat prezentacji NextMed",
-    "description": "Galeria 10 typów elementów, 11 układów, formatowania i mediów. Dodatkowe warianty prezentują motywy i sposoby zapisywania postępu.",
+    "description": "Galeria elementów, układów, formatowania i mediów. Dodatkowe warianty prezentują motywy i sposoby zapisywania postępu.",
     "status": "published",
     "tags": [
       "chemia-organiczna",
@@ -356,11 +356,23 @@
           "borderRadius": 18
         },
         {
+          "elementId": "materials-contact",
+          "type": "contact",
+          "label": "Zapytaj prowadzącego",
+          "contactDaily": 2,
+          "contactWeekly": 5,
+          "x": 62,
+          "y": 65,
+          "width": 34,
+          "height": 16,
+          "z": 4
+        },
+        {
           "elementId": "materials-embed",
           "type": "embed",
-          "x": 18,
+          "x": 6,
           "y": 57,
-          "width": 64,
+          "width": 52,
           "height": 34,
           "z": 2,
           "title": "Ciekawostka chemiczna",

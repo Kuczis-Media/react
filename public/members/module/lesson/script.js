@@ -513,6 +513,7 @@
     const requestId = ++state.loadRequestId;
     state.navigationPending = false;
     elements.navigation.removeAttribute('aria-busy');
+    window.ChemLessonPdf?.release(elements.slideContent);
     window.ChemProgressiveImage.cancelVisible(elements.slideContent);
     elements.app.setAttribute('aria-busy', 'true');
     elements.resetProgress.disabled = true;
@@ -1051,9 +1052,17 @@
     state.mediaObjectUrls.splice(0).forEach((url) => URL.revokeObjectURL(url));
     readingSize.hidden = slide.layout === 'canvas';
     elements.slideContent.classList.toggle('is-canvas-layout', slide.layout === 'canvas');
+    window.ChemLessonPdf?.release(elements.slideContent);
     elements.slideContent.innerHTML = slide.html;
     decorateLessonModuleLinks(elements.slideContent);
     initializeInteractiveBlocks(elements.slideContent);
+    if (window.ChemMessages) {
+      elements.slideContent.querySelectorAll('.lesson-contact-card').forEach((link,index)=>{
+        const subject=new URL(link.href,location.href).searchParams.get('internal') || slide.title || state.lesson.title;
+        const ref=notebookRef();
+        window.ChemMessages.bind(link,ref && {...ref,button:link.dataset.contactId||'@'+index},subject);
+      });
+    }
     void hydrateManagedImages(elements.slideContent);
     scheduleLessonImagePrefetch();
     typesetMath(elements.slideContent);
@@ -1218,6 +1227,7 @@
 
   function currentTaskAiResponse(task, root = elements.taskHost) {
     if (!task || !root) return '';
+    if (task.interaction) return window.ChemScored.format(task.type,task.interaction,root.querySelector('.sq-control')?.read());
     if (task.type === 'gaps' || task.type === 'gaps-text') {
       return Array.from(root.querySelectorAll('.gap-exercise select, .gap-exercise input'))
         .map((field) => field.value || '');
@@ -1952,6 +1962,8 @@
   }
 
   function initializeInteractiveBlocks(root) {
+    window.ChemLessonBoard?.bind(root,{step:state.index});
+    window.ChemLessonPdf?.bind(root);
     initializeExamBlocks(root);
     initializeStudentAnswerBlocks(root);
     initializeAnswerReviewBlocks(root);
@@ -2093,7 +2105,13 @@
     let perGapMode = false;
     const gapFields = [];
     const checkedGaps = new Set();
-    if (task.type === 'gaps' || task.type === 'gaps-text') {
+    const custom = window.ChemScored?.lesson.includes(task.type);
+    if (custom) {
+      const widget=window.ChemScored.control(task.type,task.interaction,state.taskDrafts.get(task),value=>{
+        state.taskDrafts.set(task,value); feedback.textContent='';
+      },solved || state.reviewing);
+      controls.append(widget); readValue=widget.read;
+    } else if (task.type === 'gaps' || task.type === 'gaps-text') {
       const exercise = document.createElement('p');
       exercise.className = 'gap-exercise';
       String(task.text || '').split('\n').forEach((sourceLine) => {
@@ -2212,7 +2230,7 @@
     feedback.id = `${fieldId}-feedback`;
     if (solved) {
       feedback.dataset.state = 'success';
-      feedback.textContent = task.success;
+      feedback.textContent = task.success+' · '+(task.points || 1)+' pkt';
     }
 
     form.append(heading, label, controls, submit, feedback);
@@ -2220,10 +2238,11 @@
 
     const completeTask = () => {
       state.taskDrafts.set(task, readValue());
+      if (custom) controls.replaceChildren(window.ChemScored.control(task.type,task.interaction,readValue(),null,true));
       state.solved.add(state.index);
       state.completedStepIds.add(state.lesson.slides[state.index].id);
       feedback.dataset.state = 'success';
-      feedback.textContent = task.success;
+      feedback.textContent = task.success+' · '+(task.points || 1)+' pkt';
       submit.disabled = true;
       submit.textContent = 'Odpowiedź zaliczona';
       form.querySelectorAll('input, select, fieldset, .gap-check-one').forEach((field) => {
@@ -2301,7 +2320,7 @@
     // Keep the learner's own input in this open lesson, separate from grades.
     const draft = state.taskDrafts.get(task);
     form.querySelectorAll('input, select').forEach((field, index) => {
-      if (draft) {
+      if (draft && !custom) {
         if (field.type === 'radio') field.checked = field.value === draft;
         else field.value = Array.isArray(draft) ? draft[index] || '' : draft;
       }
@@ -2343,6 +2362,9 @@
       event.preventDefault();
       if (state.reviewing || state.solved.has(state.index) || perGapMode) return;
       const answer = readValue();
+      if (custom && !window.ChemScored.answered(task.type,task.interaction,answer)) {
+        feedback.textContent='Najpierw uzupełnij całą odpowiedź.'; return;
+      }
       const attempts = (state.attempts.get(state.index) || 0) + 1;
       state.attempts.set(state.index, attempts);
       const result = markTaskAnswerStates(answer);
@@ -2494,6 +2516,7 @@
   }
 
   function showCompletion(persist = true) {
+    window.ChemLessonPdf?.release(elements.slideContent);
     cancelAnswerReviews('navigation');
     if (state.reviewing && state.beforeReview != null) state.index = state.beforeReview;
     state.beforeReview = null;
@@ -2596,6 +2619,7 @@
     saveLocalProgress();
     cancelAnswerReviews('navigation');
     if (event.persisted) return;
+    window.ChemLessonPdf?.release(elements.slideContent);
     window.ChemProgressiveImage.cancelVisible(elements.slideContent);
     state.mediaObjectUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
   });

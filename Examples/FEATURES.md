@@ -19,7 +19,7 @@ Główny plik: `lessons/lekcja-chemia-organiczna.md`. Nazwy `example-…` to sta
 | `example-pdfs` | 5 trybów otwierania PDF; część wymaga zezwolenia źródła na osadzenie |
 | `example-ai` | Prompt JSON, TXT punkt 1 i konfiguracja domyślna; dołączanie/wyłączanie slajdu i zadania, własny kontekst autora |
 | `example-links` | Wszystkie 7 ikon linków, własny opis i tekst przycisku, otwarcie w tym/nowym oknie |
-| `example-tools` | Tablica lokalna/BitPaper, formularz kontaktu, wstępnie wpisana wiadomość, nowa karta |
+| `example-tools` | Tablica lokalna/BitPaper, kontakt z prowadzącym, proponowany temat, nowa karta |
 | `example-exams` | Egzamin opcjonalny, wymagane ukończenie, zaliczenie i wskazany próg wyniku |
 | `example-canvas` | Położenie i rozmiar elementów w canvas, zagnieżdżony styl i obraz |
 | `example-task-text` do `example-task-case-sensitive` | Tekst/liczba/wybór/ABCD/luki z listy/luki wpisywane; odpowiedzi, podpowiedź, sukces, wielkość liter, luki razem/osobno |

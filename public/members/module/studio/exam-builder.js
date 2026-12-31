@@ -12,7 +12,7 @@
     multiple_choice: 'Wiele odpowiedzi',
     true_false: 'Prawda / fałsz',
     short_text: 'Krótka odpowiedź',
-    number: 'Liczba',
+    number: 'Liczba', slider: 'Suwak liczbowy', hotspot: 'Zaznacz na obrazku',
     matching: 'Dopasowywanie',
     ordering: 'Ustalanie kolejności',
     fill_blanks: 'Uzupełnianie luk',
@@ -1228,6 +1228,9 @@
         if (panel) { releaseMediaPreviews(panel); panel.replaceWith(mediaPanel('question', question, scope)); }
       }
     };
+    if (window.ChemScored?.exam.includes(question.type)) return [
+      window.ChemScored.editor(question.type, question.interaction, data => { question.interaction = data; changed(); })
+    ];
     if (Array.isArray(question.options) || ['matching', 'ordering', 'fill_blanks'].includes(question.type)) {
       return [window.ChemAnswerFields.exam(question, changed, { onMedia(target) {
         state.mediaTarget = target;
@@ -2146,7 +2149,7 @@
       if ((losesFields || losesKeys) && !window.confirm(losesKeys
         ? 'Pytanie ma kilka poprawnych odpowiedzi. Zachować tylko pierwszą poprawną odpowiedź?'
         : 'Zmiana rodzaju pytania zastąpi pola odpowiedzi i klucz. Polecenie, obrazy pytania i wprowadzenie pozostaną. Kontynuować?')) { control.value = question.type; return; }
-      const replacement = modelApi.createQuestion({ ...question, type: raw, questionId: question.questionId,
+      const replacement = modelApi.createQuestion({ ...question, interaction: undefined, type: raw, questionId: question.questionId,
         ...(raw === 'true_false' ? { options: undefined, correctAnswerIds: undefined } : {}) });
       collection.splice(collection.indexOf(question), 1, replacement);
       if (editor.dataset.questionScope === 'bank') state.bankDirty = true;

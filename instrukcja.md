@@ -48,8 +48,8 @@ Kursant nie musi mieć konta GitHub, Netlify ani Stripe. Kursant ma zwykłe kont
 | Netlify Hosting | Publikuje stronę z katalogu `public` | Nie |
 | Netlify Functions | Bezpiecznie łączy stronę z Gemini, GitHubem i Stripe | Korzysta z kluczy zapisanych w Netlify |
 | Netlify Identity | Rejestracja, logowanie, reset hasła, użytkownicy i role | Nie |
-| Netlify Forms | Formularz publiczny i kontakt kursanta | Nie |
-| Netlify Blobs | Aktywny dashboard, cennik i historia dostępu | W tej aplikacji używa tokenu Netlify |
+| Netlify Forms | Publiczny formularz na stronie głównej | Nie |
+| Netlify Blobs | Rozmowy kursantów, aktywny dashboard, cennik i historia dostępu | W tej aplikacji używa tokenu Netlify |
 | Gemini API | Asystent AI | Tak, `GEMINI_API_KEY` |
 | Stripe | Checkout i płatności za czas dostępu | Tak, klucz tajny i sekret webhooka |
 | Google Drive / Slides / Forms | PDF-y, prezentacje, filmy Drive i formularze | Nie, ale pliki muszą mieć prawidłowe udostępnianie |
@@ -724,7 +724,7 @@ Zwrot pieniędzy wykonuje się osobno w Stripe. Odebranie dostępu w ChemDisk ni
 
 ### Zeszyt błędów
 
-**Administrator** wchodzi do **Studio → Zarządzanie → Zeszyt błędów**. Bezpośredni adres to `/members/module/studio/notebook/`. Po każdej zmianie kliknij **Zapisz zmiany**.
+**Administrator** wchodzi do **Studio → Ustawienia zeszytu błędów**. Bezpośredni adres to `/members/module/studio/notebook/`. Po każdej zmianie kliknij **Zapisz zmiany**.
 
 - Przełącznik **Dostęp do zeszytu** włącza lub wyłącza cały moduł. Wyłączenie zachowuje wcześniejsze wpisy. Zwykłe zakładki slajdów nadal działają lokalnie.
 - **Pokaż kafelek** steruje skrótem w panelu kursanta. Kiedy skrót jest ukryty, włączony zeszyt pozostaje dostępny z linku. Domyślnie skrót jest nad materiałami. Aby przenieść go do konkretnego działu, w edytorze **Panel kursanta** dodaj kartę **Zeszyt błędów** i opublikuj panel. Skrót nad materiałami zniknie.
@@ -874,7 +874,7 @@ Wybierz narzędzie w kategorii **Zarządzanie** w Studio. Między sekcjami przec
 ### Formularze
 
 - pokazuje odpowiedzi formularzy Netlify;
-- obsługuje publiczny `contact` i kursowy `members-contact`;
+- obsługuje publiczny `contact` oraz wcześniejsze zgłoszenia `members-contact`, jeśli pozostały w Netlify Forms.
 - nie pokazuje odpowiedzi Google Forms;
 - przycisk **Pobierz wszystko** tworzy jeden plik JSON ze wszystkimi formularzami Netlify i wszystkimi ich odpowiedziami;
 - usunięcie zgłoszenia jest trwałe;
@@ -1215,6 +1215,8 @@ Moduł `classic` działa lokalnie i obsługuje podstawowe działania, nawiasy, m
 
 Moduł `whiteboard` osadza tldraw. Dane i dostępność zależą od zewnętrznej usługi.
 
+W edytorze lekcji wybierz **Tablica** lub przy zadaniu kliknij **Dodaj tablicę tldraw do obliczeń**. Wybierz **Od razu na slajdzie**, aby tablica pokazała się razem z zadaniem. Wariant **Na slajdzie po kliknięciu** ładuje ją na życzenie. Kliknij **Powiększ**, żeby uzyskać więcej miejsca, albo **Schowaj**, żeby wrócić do zadania. Szkic jest wspólny dla slajdów w otwartej lekcji. Odpowiedź wpisz osobno w polu zadania. Platforma nie ocenia rysunku i nie przesyła go do zeszytu błędów.
+
 ```text
 /members/module/whiteboard/
 ```
@@ -1248,10 +1250,9 @@ Opcjonalny parametr `path=nazwa.json` automatycznie wczytuje planszę opublikowa
 
 ATONOM pokazuje wzór, rodzinę, atomy, wiązania, przybliżoną masę molową oraz model do obracania.
 
-### 19.13. Formularz kontaktowy
+### 19.13. Wiadomości
 
-- Ustaw stałą treść wewnętrzną, która opisuje, skąd otwarto formularz.
-- Wiadomość trafia do Netlify Forms jako `members-contact`.
+Kursant otwiera swoją skrzynkę z menu **Wiadomości**. Przycisk **Nowe pytanie** rozpoczyna rozmowę. Dotychczasowe odnośniki `/members/module/contact/` nadal działają. Parametr `internal` otwiera okno nowego pytania i proponuje temat, który można zmienić.
 
 ```text
 /members/module/contact/?internal=Pytanie%20z%20dzialu%20stechiometria
@@ -1336,7 +1337,7 @@ GitHub tworzy commit usuwający plik, dlatego zawartość można odzyskać z his
 
 Na jednym slajdzie można umieścić wiele klocków treści i najwyżej jedno zadanie sprawdzające.
 
-Na dole przewijanej biblioteki klocków znajduje się sekcja **Narzędzia lekcji**. Są w niej: **Kreator równań**, **Zapytaj AI** i **Tablica**. Formularz kontaktowy znajduje się w grupie **Multimedia i aplikacje**. Kliknięcie działa tak samo jak przeciągnięcie. Studio automatycznie zaznacza dodany klocek i pokazuje jego ustawienia w panelu **Narzędzia i podgląd**.
+Na dole przewijanej biblioteki klocków znajduje się sekcja **Narzędzia lekcji**. Są w niej: **Kreator równań**, **Zapytaj AI** i **Tablica**. Klocek **Zapytaj prowadzącego** znajduje się w grupie **Multimedia i aplikacje**. Kliknięcie działa tak samo jak przeciągnięcie. Studio automatycznie zaznacza dodany klocek i pokazuje jego ustawienia w panelu **Narzędzia i podgląd**.
 
 ### Nowy slajd
 
@@ -1519,18 +1520,27 @@ Wklej link albo 11-znakowe ID. Film jest osadzany z `youtube-nocookie.com`.
 
 Prezentacja jest wyświetlana bezpośrednio wewnątrz lekcji w proporcjach 16:9. Google nadal sprawdza własne uprawnienia, dlatego przed publikacją udostępnij plik odbiorcom kursu. Studio odrzuca linki spoza `docs.google.com` i `drive.google.com`.
 
+### PDF na slajdzie lekcji
+
+1. W Studio otwórz lekcję i dodaj **Dokument PDF**. Możesz też zaznaczyć istniejący klocek **Google Slides**.
+2. W polu **Rodzaj materiału** wybierz **PDF na slajdzie · Dysk Google** albo **PDF na slajdzie · z komputera**.
+3. Dla Dysku Google wklej link do pliku lub jego ID. Sprawdź dostęp z konta ucznia. Dla pliku z komputera wybierz PDF bez hasła do 4 MB i zaczekaj na potwierdzenie przesłania.
+4. Ustaw tytuł i zdecyduj, czy włączyć **Pokaż pasek narzędzi podglądu**. Sprawdź podgląd i kliknij **Opublikuj** lub **Opublikuj zmiany**.
+
+Plik z komputera pozwala całkowicie ukryć pasek. Stronę zmienisz, klikając lewą lub prawą część kartki, przesuwając palcem albo używając strzałek po ustawieniu fokusu na dokumencie. Z włączonym paskiem możesz też wpisać numer strony, powiększyć obraz albo pobrać plik. Pełny ekran jest dostępny w obsługujących go przeglądarkach.
+
+W trybie Dysku Google przełącznik steruje paskiem lekcji. Google może wyświetlać własne przyciski w ramce. Ukrycie paska nie zabezpiecza przed kopiowaniem. Dotychczasowy kafelek otwierający osobny podgląd wybierzesz jako **PDF jako kafelek z odnośnikiem**.
+
 ### ATONOM
 
 Wpisz nazwę związku. Lekcja najpierw pokazuje estetyczny kafelek. Model ładuje się dopiero po kliknięciu **Pokaż związek**, dzięki czemu nie zajmuje od razu całego slajdu.
 
-### Formularz kontaktowy
+### Zapytaj prowadzącego
 
-1. Przeciągnij **Formularz kontaktowy** na slajd.
+1. Przeciągnij **Zapytaj prowadzącego** na slajd.
 2. Wpisz tytuł, opis i tekst przycisku.
-3. Opcjonalnie wpisz do 240 znaków wstępnej wiadomości, np. `Pytanie do slajdu o redoks`.
-4. Zdecyduj, czy formularz ma otwierać się w tej samej, czy w nowej karcie.
-
-Uczeń otwiera istniejący formularz ChemDisk. Imię i e-mail są uzupełniane z konta, a wiadomość trafia do Netlify Forms i jest dostępna w panelu administratora. Wstępna treść pomaga rozpoznać lekcję, lecz nie jest bezpiecznym identyfikatorem użytkownika ani uprawnienia.
+3. Opcjonalnie wpisz propozycję tematu. W starszych materiałach służy do tego pole `internal`. W skrzynce temat można zmienić i skrócić do 120 znaków.
+4. Wybierz okno nad lekcją lub otwarcie skrzynki w nowej karcie. Do pytania automatycznie dołączy się link do kroku lekcji.
 
 ### Zapytaj AI o slajd
 
@@ -1792,17 +1802,37 @@ Te usługi nie wymagają kluczy API w ChemDisk.
 
 Jeżeli iframe jest pusty albo pyta o dostęp, problem zwykle dotyczy ustawień udostępniania Google, a nie kodu ChemDisk.
 
-## 27. Formularze Netlify
+## 27. Wiadomości i formularze
 
-Aplikacja ma:
+### Pytania w kursie
 
-- publiczny formularz `contact`;
-- formularz kursanta `members-contact`;
-- ochronę reCAPTCHA obsługiwaną przez Netlify.
+- **Lekcja** — w grupie **Multimedia i aplikacje** dodaj **Zapytaj prowadzącego**. Działają też wcześniej opublikowane klocki `:::contactform`.
+- **Prezentacja** — w menu dodawania elementów wybierz **Zapytaj prowadzącego**. Przesuń przycisk na slajdzie, dobierz kolory i podpis. W pliku prezentacji to element `type: "contact"`.
+- **Quiz i fiszki** — w edytorze pytania lub karty zaznacz **Dodaj przycisk „Zapytaj prowadzącego”** (`contactEnabled: true`). W ustawieniach można włączyć lub wyłączyć przycisk na wszystkich pytaniach jednocześnie. Opublikuj zmiany.
+
+Po kliknięciu przycisku kursant pisze wiadomość w materiale. Serwer sprawdza dostęp do źródła i dołącza odnośnik do niego. Odpowiedzi do zadań, klucze oceniania i notatki autora nie są pobierane do rozmowy. Rozmowa jest widoczna dla właściciela konta oraz administratorów tej platformy.
+
+W **Studio → Wiadomości od kursantów** administratorzy korzystają ze wspólnej skrzynki. Filtr **Czekają na odpowiedź** pokazuje otwarte rozmowy, w których ostatni napisał kursant. Każdy administrator ma osobny licznik nieprzeczytanych rozmów. W wątku widać autora i czas wysłania odpowiedzi. Wyszukiwanie obejmuje temat, materiał, rozmówcę i ostatnią wiadomość. **Zakończ** zamyka rozmowę bez kasowania historii. Kolejna odpowiedź otwiera ją ponownie.
+
+Powiadomienia i odpowiedzi pojawiają się w aplikacji. Otwarta rozmowa odświeża się co 12 sekund, lista co 48 sekund oraz po powrocie do karty. Niedokończona odpowiedź pozostaje w pamięci bieżącej strony do jej przeładowania. Wiadomość może mieć do 4000 znaków, a wątek do 250 wiadomości. Kursant może rozpocząć do 20 rozmów na godzinę.
+
+### Limity pytań do prowadzących
+
+1. W **Studio → Ustawienia wiadomości** wpisz maksymalną liczbę nowych rozmów dziennie, tygodniowo lub miesięcznie i kliknij **Zapisz zmiany**. Te same ustawienia otworzysz w skrzynce zespołu przyciskiem **Limity pytań**. Każdy kursant ma własny licznik obejmujący wszystkie materiały i przycisk **Nowe pytanie** w skrzynce.
+2. Przy edycji przycisku w lekcji lub prezentacji rozwiń **Limity pytań**. W quizie lub fiszce opcja pojawi się po zaznaczeniu **Dodaj przycisk „Zapytaj prowadzącego”**. Wpisz dodatkowe ograniczenia i opublikuj materiał. Dwa przyciski na jednym slajdzie mogą mieć różne limity.
+3. Puste pole lub 0 wyłącza dane ograniczenie. Można wprowadzić liczby całkowite do 9999. Na początku wszystkie trzy pola są puste. Zabezpieczenia przed spamem pozostają włączone.
+4. Wszystkie ustawione limity obowiązują równocześnie. Przy limicie ogólnym 5 dziennie i limicie 2 tygodniowo na slajdzie kursant może dziś wysłać z tego slajdu najwyżej 2 pytania. Gdy wyśle oba, zostają mu dziś 3 pytania z innych miejsc.
+5. Okno pytania pokazuje dostępne liczby i daty odnowienia według czasu polskiego. Liczniki dotyczą dnia kalendarzowego, tygodnia od poniedziałku i miesiąca od pierwszego dnia. Zmiana limitu ogólnego uwzględnia już rozpoczęte rozmowy z tego okresu. Odpowiedzi w rozmowie i ponowne otwarcie wątku nie zużywają puli.
+
+Przy edycji kodu lekcji użyj pól `daily_limit`, `weekly_limit` i `monthly_limit` w `:::contactform`. Zachowaj unikalne `contact_id` przycisku. W prezentacji, quizie i fiszkach pola JSON nazywają się `contactDaily`, `contactWeekly` i `contactMonthly`. Zachowaj odpowiednio `elementId` lub `questionId`.
+
+### Formularz na stronie głównej
+
+Publiczny formularz `contact` nadal korzysta z Netlify Forms i reCAPTCHA. Wcześniejsze zgłoszenia z formularza kursanta `members-contact` pozostają w Netlify Forms. Eksport formularzy nie obejmuje prywatnych rozmów.
 
 Po deployu Netlify wykrywa formularze w HTML. Odpowiedzi znajdziesz:
 
-- w **Studio → Formularze i wiadomości**; albo
+- w **Studio → Formularze Netlify**; albo
 - w zakładce **Forms** projektu Netlify.
 
 W panelu administratora kliknij **Pobierz wszystko**, aby dostać jeden plik JSON ze wszystkimi formularzami ChemDisk oraz wszystkimi ich odpowiedziami. Eksport może zawierać dane osobowe, więc przechowuj go bezpiecznie i usuń po wykorzystaniu. Usuwanie odpowiedzi jest trwałe. Możesz też pobrać eksport z panelu Netlify. Oficjalna instrukcja: [zgłoszenia Netlify Forms](https://docs.netlify.com/manage/forms/submissions/).
@@ -1811,6 +1841,7 @@ W panelu administratora kliknij **Pobierz wszystko**, aby dostać jeden plik JSO
 
 Blobs przechowują między deployami:
 
+- wiadomości i listy rozmów w `chemdisk-progress` pod prefiksem `messages/v1/`,
 - opublikowany dashboard;
 - konfigurację cen;
 - historię płatności i operacji dostępu.
@@ -1914,7 +1945,7 @@ Przed przyjęciem prawdziwej płatności sprawdź:
 23. Klocki białej tablicy i BitPaper otwierają właściwe narzędzia.
 24. Prompt JSON i wskazany punkt TXT działają w czacie.
 25. Obraz można załączyć do czatu.
-26. Formularz kontaktowy trafia do Netlify Forms.
+26. Wiadomość z publicznej strony trafia do Netlify Forms. Pytanie z kursu pojawia się w Studio, a odpowiedź w skrzynce kursanta.
 27. Administrator widzi i może usunąć testowe zgłoszenie.
 28. **Pobierz wszystko** zapisuje komplet formularzy i odpowiedzi do JSON.
 29. Prezentacja i PDF działają także w trybie `4` z dozwolonym iframe oraz w trybie `5` jako bezpośredni adres.
@@ -1946,7 +1977,7 @@ Raz w miesiącu:
 
 1. Pobierz lub sklonuj repozytorium aplikacji.
 2. Pobierz lub sklonuj wszystkie repozytoria materiałów.
-3. W **Studio → Formularze i wiadomości** kliknij **Pobierz wszystko** i zachowaj ważne zgłoszenia w JSON.
+3. W **Studio → Formularze Netlify** kliknij **Pobierz wszystko** i zachowaj ważne zgłoszenia w JSON.
 4. Zanotuj konfigurację repozytoriów bez wartości tokenów.
 5. Sprawdź daty wygaśnięcia tokenów.
 6. Sprawdź, kto ma dostęp do GitHuba, Netlify, Google i Stripe.

@@ -23,6 +23,16 @@ const options = {
 };
 
 async function run() {
+  // PDF.js is a separate lazy import. Keep workers and fonts on our own origin.
+  const pdf = path.dirname(require.resolve('pdfjs-dist/package.json'));
+  const viewer = path.join(root, 'public/assets/build/pdf');
+  fs.mkdirSync(viewer, { recursive:true });
+  for (const file of ['pdf.min.mjs','pdf.worker.min.mjs','pdf.renderer.min.mjs']) {
+    fs.copyFileSync(path.join(pdf,'legacy/build',file),path.join(viewer,file));
+  }
+  for(const entry of ['LICENSE','standard_fonts','cmaps','wasm','iccs']) {
+    fs.cpSync(path.join(pdf,entry),path.join(viewer,entry),{recursive:true});
+  }
   // Only the fallback encoder and its notices are published. Studio loads
   // them on demand when the browser's canvas cannot export WebP.
   const webp = path.dirname(require.resolve('@jsquash/webp/package.json'));

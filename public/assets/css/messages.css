@@ -1,0 +1,48 @@
+a.mail-question[aria-disabled=true] { cursor:default; opacity:.78 }
+a.mail-question {
+  display:inline-flex; align-items:center; gap:8px; padding:9px 13px; min-height:40px;
+  margin:6px 4px; background:var(--chem-surface); border:1px solid var(--chem-line);
+  border-radius:10px; font:600 14px/1.35 system-ui,sans-serif; text-decoration:none; color:var(--chem-primary);
+}
+a.mail-question::before { content:""; width:17px; height:15px; flex:none; background:currentColor; mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 17'%3E%3Cpath fill='none' stroke='black' stroke-width='1.7' stroke-linejoin='round' d='M4 1h12q3 0 3 3v7q0 3-3 3H8l-5 2v-2q-2 0-2-3V4q0-3 3-3ZM5 6h10M5 9h6'/%3E%3C/svg%3E") center/contain no-repeat; }
+a.mail-question:hover,#mail-dashboard.has-unread .action-icon { background:var(--chem-primary-soft); color:var(--chem-primary); }
+#mail-dashboard.has-unread small { color:#91edd9;font-weight:750 }
+dialog.mail-dialog {
+  box-sizing:border-box; margin:auto; padding:0; width:min(480px,94vw); max-height:94dvh;
+  border:1px solid var(--chem-line); background:var(--chem-surface); color:var(--chem-text);
+  border-radius:20px; box-shadow:var(--chem-shadow-lg); text-align:left; font:15px/1.5 system-ui,sans-serif;
+}
+dialog.mail-dialog::backdrop {background:#0d213b77}
+.mail-dialog form { display:grid; gap:16px; padding:clamp(16px,4vw,27px); margin:0 }
+.mail-dialog header,.mail-dialog footer { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap }
+.mail-dialog h2 { font:700 20px/1.25 system-ui,sans-serif; margin:0; color:inherit }
+.mail-dialog p { margin:0; color:var(--chem-muted);font:inherit }
+.mail-dialog p.mail-location { font-size:13px; color:var(--chem-primary); margin-top:-9px }
+.mail-dialog button { border:none; font:600 15px/1.4 system-ui,sans-serif; background:var(--chem-primary); color:var(--chem-bg); border-radius:10px; padding:11px 20px; cursor:pointer }
+.mail-dialog header button { font-size:22px; background:var(--chem-surface-soft); color:inherit; width:38px; height:38px; padding:0 }
+.mail-dialog label { display:grid; gap:6px; font:600 14px/1.4 system-ui,sans-serif }
+.mail-dialog input,.mail-dialog textarea {
+  box-sizing:border-box; display:block; min-width:0; width:100%; color:var(--chem-text);padding:11px 13px;
+  background:var(--chem-surface-soft); font:400 16px/1.5 system-ui,sans-serif; border-radius:10px; border:1px solid var(--chem-line);
+}
+.mail-dialog textarea {resize:vertical;min-height:110px}
+.mail-dialog small:empty {display:none}
+.mail-dialog small {color:var(--chem-danger)}
+.mail-dialog a { color:var(--chem-primary); font-size:14px; text-decoration:underline; text-underline-offset:3px }
+.mail-dialog :focus-visible {outline:2px solid var(--chem-primary);outline-offset:2px}
+
+.contact-limits {grid-column:1/-1;min-width:0;padding:10px 12px;border:1px solid var(--chem-line);border-radius:11px;background:var(--chem-surface-soft)}
+.contact-limits[hidden] {display:none!important}
+.contact-limits summary {font-size:14px;font-weight:650;cursor:pointer;line-height:1.55;overflow-wrap:anywhere}
+.contact-limits p {font-size:13px;line-height:1.45;color:var(--chem-muted);margin:8px 0}
+details.contact-limits label,.mail-dialog .mail-limit-fields label {display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:14px;margin:6px 0}
+details.contact-limits input[type=number],.mail-dialog .mail-limit-fields input[type=number] {width:102px;min-width:0;padding:7px 10px;min-height:36px;font-size:16px}
+.mail-dialog .mail-quota {padding:10px 12px;border-radius:10px;background:var(--chem-surface-soft);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.mail-quota[hidden] {display:none}
+.mail-quota strong {display:block}
+.mail-dialog .mail-quota button {background:transparent;color:var(--chem-primary);text-decoration:underline;padding:4px 0;font-size:13px}
+.mail-dialog button:disabled {opacity:.55;cursor:default}
+.mail-dialog form {grid-template-columns:minmax(0,1fr)}
+.mail-dialog .mail-limit-fields {padding:0;margin:0;border:0;min-width:0}
+.mail-dialog .mail-limit-fields legend {font-weight:650;font-size:14px}
+.mail-dialog .mail-limit-fields p {font-size:13px}

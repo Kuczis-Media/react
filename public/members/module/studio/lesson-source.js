@@ -9,10 +9,10 @@
     youtube: 'id url title', googleslides: 'id url published controls title',
     googlemedia: 'url id title width height_percent height',
     presentation: card + ' repository presentation', quiz: card + ' study repository quiz',
-    exam: card + ' repository exam requirement minimum_score', pdf: card + ' id url protection type',
+    exam: card + ' repository exam requirement minimum_score', pdf: card + ' id url protection type pdf_mode controls owner repository',
     atonom: 'formula title', formula: 'mode title expression left arrow above below right',
-    linkcard: 'title description url icon color new_tab', board: card + ' variant path new_tab',
-    contactform: card + ' internal new_tab', flashcards: 'title color',
+    linkcard: 'title description url icon color new_tab', board: card + ' variant path new_tab board_mode',
+    contactform: card + ' internal new_tab contact_id daily_limit weekly_limit monthly_limit', flashcards: 'title color',
     aihelp: card + ' repository prompt point include_slide include_task context_json context',
     studentanswer: 'question_id question_json question label placeholder_json placeholder min_height multiline max_length required save_progress allow_edit button',
     answerreview: 'question_id question_json question show_student_answer ai_enabled ai_instruction_json ai_instruction order key_json key',
@@ -27,10 +27,10 @@
       text_tone: api.SLIDE_TEXT_TONES, align: api.STYLE_ALIGNS, size: api.STYLE_SIZES, font: api.STYLE_FONTS,
       icon: api.LINK_ICONS, mode: ['chemistry','math','matematyka'], arrow: api.FORMULA_ARROWS,
       requirement: ['optional','completed','passed','minimum_score'], order: ['student-first','key-first'],
-      protection: ['1','2','3','4','5'], variant: ['whiteboard','bitpaper'], check_mode: ['all','each']
+      pdf_mode: ['drive','local','link'], protection: ['1','2','3','4','5'], variant: ['whiteboard','bitpaper'], board_mode: ['inline','auto','link'], check_mode: ['all','each']
     };
     const booleans = 'published controls new_tab bold study required multiline save_progress allow_edit show_student_answer ai_enabled include_slide include_task case_sensitive'.split(' ');
-    const stack = [], ids = new Set();
+    const stack = [], ids = new Set(), contactIds = new Set();
     let code = false, number = 0, metadata = false, step = false;
     const check = (ok, message) => { if (!ok) throw new Error('Wiersz ' + number + ' — ' + message); };
     const remember = value => {
@@ -45,6 +45,10 @@
       if (type !== 'task' && type !== 'zadanie') check(fields[type].split(' ').includes(key), 'Nieznane pole ' + key + ' w :::' + type);
       check(!entry.keys.has(key) || key === 'row', 'Powtórzone pole ' + key);
       entry.keys.add(key);
+      if (type==='board' && (key==='variant' || key==='board_mode')) {
+        entry[key]=value;
+        check(entry.variant!=='bitpaper' || !entry.board_mode || entry.board_mode==='link','Osadzenie na slajdzie obsługuje tylko tablica tldraw.');
+      }
       if (type === 'image' && key === 'alt') {
         check(value.length <= 220, 'Opis ilustracji może mieć do 220 znaków.');
         entry.alt = value;
@@ -62,7 +66,11 @@
       if (booleans.includes(key)) check(/^(true|false|1|0|tak|nie|yes|no)$/i.test(value), 'Sprawdź wartość logiczną ' + key);
       if (key === 'study') check(['true','false'].includes(value), 'study wymaga true lub false.');
       if (key === 'id' && type === 'layout') remember(value);
-      const range = { x:[0,92], y:[0,92], width:[type === 'layout' ? 8 : 20,100], height_percent:[20,150],
+      if (key === 'contact_id') {
+        check(id.test(value) && !contactIds.has(value), 'Sprawdź, czy ID przycisku kontaktu jest poprawne i unikalne.');
+        contactIds.add(value);
+      }
+      const range = { daily_limit:[0,9999], weekly_limit:[0,9999], monthly_limit:[0,9999], x:[0,92], y:[0,92], width:[type === 'layout' ? 8 : 20,100], height_percent:[20,150],
         min_height:[80,800], max_length:[0,6000], minimum_score:[0,100], point:[1,9999] };
       if (type === 'layout') range.height = [8,100];
       if (Object.hasOwn(range,key)) {
@@ -128,7 +136,8 @@
           check(children.length === 1, ':::layout wymaga dokładnie jednego bloku. Pozostałe umieść w osobnych ramkach.');
         }
         if (entry.type === 'task' || entry.type === 'zadanie') {
-          check(entry.answers?.length && entry.answers.every(a => typeof a === 'string' && a.trim()), 'Uzupełnij klucz odpowiedzi.');
+          if (entry.keys.has('interaction_json')) check(api.TASK_TYPES.includes(entry.task), 'Sprawdź typ pytania.');
+          else check(entry.answers?.length && entry.answers.every(a => typeof a === 'string' && a.trim()), 'Uzupełnij klucz odpowiedzi.');
           if (entry.task?.toLowerCase() === 'abcd') check(entry.answers.length === 1, 'ABCD wymaga jednego klucza.');
         }
         if (['studentanswer','answerreview'].includes(entry.type)) check(entry.keys.has('question_id'), 'Podaj question_id.');

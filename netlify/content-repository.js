@@ -1171,6 +1171,49 @@ async function listMedia(rawScope, rawMaterialKind, rawMaterialId, options = {})
       || left.displayName.localeCompare(right.displayName, 'pl', { sensitivity: 'base' }));
 }
 
+// Lesson documents are immutable and kept out of the image and thumbnail indexes.
+function lessonPdfPath(owner, reference) {
+  const filename=validateFilename('lesson',owner);
+  if (typeof reference!=='string' || !/^documents\/[a-f0-9]{64}\.pdf$/.test(reference)) {
+    throw new ContentRepositoryError('INVALID_PDF_REFERENCE',400);
+  }
+  return `lessons/${filename.replace(/\.md$/i,'')}/${reference}`;
+}
+function checkPdf(buffer) {
+  if (buffer.length>MAX_MEDIA_UPLOAD_BYTES) throw new ContentRepositoryError('CONTENT_FILE_TOO_LARGE',413);
+  if (!/^%PDF-\d\.\d/.test(buffer.subarray(0,8).toString('ascii')) ||
+      !buffer.subarray(-2048).includes('%%EOF')) throw new ContentRepositoryError('PDF_INVALID',422);
+  return 'documents/'+require('node:crypto').createHash('sha256').update(buffer).digest('hex')+'.pdf';
+}
+async function readLessonPdf(owner,reference,options={}) {
+  const path=lessonPdfPath(owner,reference);
+  const response=await githubRequest(configFromOptions(options),path,{...options,raw:true,notFoundCode:'CONTENT_FILE_NOT_FOUND'});
+  const buffer=await readResponseBytes(response,MAX_MEDIA_UPLOAD_BYTES);
+  if(checkPdf(buffer)!==reference) throw new ContentRepositoryError('PDF_INVALID',422);
+  return {buffer,mimeType:'application/pdf',sha:reference.slice(10,-4)};
+}
+async function saveLessonPdf(owner,encoded,options={}) {
+  if (typeof encoded!=='string' || encoded.length>Math.ceil(MAX_MEDIA_UPLOAD_BYTES/3)*4 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) throw new ContentRepositoryError('PDF_INVALID',422);
+  const buffer=Buffer.from(encoded,'base64');
+  if (buffer.toString('base64')!==encoded) throw new ContentRepositoryError('PDF_INVALID',422);
+  const reference=checkPdf(buffer);
+  const path=lessonPdfPath(owner,reference);
+  const config=configFromOptions(options);
+  return enqueueMutation(config,async()=>{
+    try {
+      await githubMutationRequest(config,path,'PUT',{
+        message:'Add PDF to '+owner, content:encoded, branch:config.ref
+      },{...options,creating:true,fileExpected:false});
+    } catch (error) {
+      // Only treat an existing file as a successful retry after verifying it.
+      if (!['CONTENT_FILE_ALREADY_EXISTS','CONTENT_WRITE_CONFLICT'].includes(error.code)) throw error;
+      await readLessonPdf(owner,reference,options);
+    }
+    return {reference,owner,repositoryId:config.id};
+  });
+}
+
 async function saveMedia(rawScope, rawMaterialKind, rawMaterialId, rawFilename, rawBase64, rawMimeType, options = {}) {
   const location = mediaLocation(rawScope, rawMaterialKind, rawMaterialId);
   const media = decodeMedia(rawFilename, rawBase64, rawMimeType);
@@ -1433,6 +1476,8 @@ module.exports = {
   publicConfigurations,
   readAsset,
   readExamMedia,
+  readLessonPdf,
+  saveLessonPdf,
   readMedia,
   renameMedia,
   saveExamMedia,

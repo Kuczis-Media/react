@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="x-members" content="1">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <base href="/members/module/studio/messages/">
+  <title data-brand-title="Ustawienia wiadomości — Studio">Ustawienia wiadomości — Studio</title>
+  <link rel="icon" href="/assets/brand-fallback.svg" type="image/svg+xml">
+  <script src="/members/module/theme.js"></script>
+  <link rel="stylesheet" href="/members/module/theme.css">
+  <link rel="stylesheet" href="../navigation.css">
+  <link rel="stylesheet" href="../settings.css">
+  <script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>
+  <script src="/assets/js/auth.js"></script>
+  <script defer src="/assets/js/landing-delivery-model.js"></script>
+  <script defer src="/assets/js/landing-source.js"></script>
+  <script defer src="/assets/js/site-appearance.js"></script>
+  <script defer src="/assets/js/site-brand.js"></script>
+  <script defer src="/assets/js/messages-client.js"></script>
+  <script defer src="../../contact/limits.js"></script>
+  <script defer src="../navigation.js"></script>
+  <script defer src="script.js"></script>
+</head>
+<body data-studio-page="message-settings">
+  <main>
+    <div class="settings">
+      <div class="heading">
+        <h1>Ustawienia wiadomości</h1>
+        <a href="/members/module/contact/?staff=1">Otwórz skrzynkę zespołu →</a>
+      </div>
+      <p id="loading" role="status">Sprawdzam dostęp do ustawień…</p>
+      <form hidden>
+        <section>
+          <h2 id="limits-title">Limity pytań do prowadzących</h2>
+          <p>Określ, ile nowych rozmów może rozpocząć jeden kursant. Wspólna pula obejmuje skrzynkę, lekcje, prezentacje, quizy i fiszki. Odpowiedzi w rozmowie nie zużywają puli.</p>
+          <fieldset aria-labelledby="limits-title" disabled>
+            <label class="inline"><span>Dziennie<small>Od północy do północy</small></span><input name="daily" type="number" min="0" max="9999" placeholder="Brak"></label>
+            <label class="inline"><span>Tygodniowo<small>Od poniedziałku do niedzieli</small></span><input name="weekly" type="number" min="0" max="9999" placeholder="Brak"></label>
+            <label class="inline"><span>Miesięcznie<small>Od pierwszego dnia miesiąca</small></span><input name="monthly" type="number" min="0" max="9999" placeholder="Brak"></label>
+          </fieldset>
+          <p>Wpisz 0 lub zostaw puste pole, aby wyłączyć dany limit. Wszystkie włączone limity obowiązują równocześnie według czasu polskiego.</p>
+        </section>
+        <section>
+          <h2>Pytania z materiałów</h2>
+          <p>W edytorze wybierz przycisk „Zapytaj prowadzącego” i rozwiń „Limity pytań”, aby dodać ograniczenie dla pojedynczego slajdu, pytania lub fiszki.</p>
+          <p>Ochrona przed spamem pozwala na maksymalnie 20 nowych rozmów w ciągu godziny. Formularz na stronie głównej działa niezależnie.</p>
+        </section>
+        <footer>
+          <span id="status" role="status"></span>
+          <span role="alert"></span>
+          <button type="button" id="reload-settings">Wczytaj ponownie</button>
+          <button type="submit" id="save" disabled>Zapisz zmiany</button>
+        </footer>
+      </form>
+    </div>
+  </main>
+</body>
+</html>

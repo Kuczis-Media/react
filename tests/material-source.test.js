@@ -93,7 +93,7 @@ for (const mode of ['lesson', 'presentation', 'quiz', 'exam']) {
       types(slides.map(s => s.layout), api.LAYOUTS);
       types(elements.map(el => el.type), api.ELEMENT_TYPES);
       types(elements.filter(el => el.type === 'quiz').map(el => el.quizType),
-        ['single_choice','multiple_choice','short_text','open_answer']);
+        ['single_choice','multiple_choice','short_text','open_answer',...require('../public/assets/js/scored-questions').presentation]);
     } else {
       types(all.filter(doc => doc.mode !== 'deck').flatMap(doc => doc.questions.map(q => q.type)), api.QUESTION_TYPES);
       if (mode === 'quiz') {
@@ -168,7 +168,7 @@ test('rejects unknown fields, unsafe references, missing keys, bad IDs and lossy
 });
 
 test('Markdown import reports bad directives, unsafe links, missing answers and discarded extra layout children', () => {
-  for (const text of [':::invalid\n:::', ':::style size=biggest\nSekcja\n:::',':::task\ntype: text\n:::',
+  for (const text of [':::pdf\nid: documents/test.pdf\npdf_mode: local\n:::', ':::pdf\nid: https://example.org/a.pdf\npdf_mode: drive\n:::', ':::board\nvariant: bitpaper\nboard_mode: auto\n:::', ':::board\nboard_mode: url\n:::', ':::invalid\n:::', ':::style size=biggest\nSekcja\n:::',':::task\ntype: text\n:::',
     ':::image\nref: \n:::', ':::layout x=10\n# A\n\nB\n:::', ':::image\nref: ../file.png\nalt: obraz\n:::',
     '[Link](javascript:alert(1))', ':::task\ntype: abcd\noptions: jeden|dwa|trzy|cztery\nanswer: A|B\n:::',
     ':::image\nref:\nalt: opis\nwidth: 500\n:::', ':::style\nTreść']) {

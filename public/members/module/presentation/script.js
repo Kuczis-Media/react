@@ -229,7 +229,7 @@
     });
   }
 
-  function renderElement(item) {
+  function renderElement(item,slideIndex=state.index) {
     const node = document.createElement('div');
     node.className = `presentation-player-element is-${item.type}`;
     geometry(node, item);
@@ -322,11 +322,14 @@
       });
       table.append(thead, tbody);
       node.append(table);
-    } else if (item.type === 'button') {
+    } else if (item.type === 'button' || item.type === 'contact') {
       const link = document.createElement('a');
       link.className = 'presentation-player-button';
       link.textContent = item.label;
-      link.href = item.href;
+      if (item.type === 'contact') {
+        const ref=!state.preview && window.NotebookModel?.slide('presentation',state.repositoryId,state.presentationId,state.definition.slides,slideIndex,'',state.materialId);
+        window.ChemMessages?.bind(link,ref && {...ref,button:item.elementId},state.definition?.slides[slideIndex]?.title || state.definition?.metadata?.title);
+      } else link.href = item.href;
       if (/^https:\/\//.test(item.href)) {
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
@@ -366,6 +369,7 @@
   function renderQuiz(item) {
     const ref=!state.preview && window.NotebookModel?.slide('presentation',state.repositoryId,state.presentationId,state.definition.slides,state.index,item.elementId,state.materialId);
     const type = item.quizType || 'single_choice', multiple = type === 'multiple_choice';
+    const custom = window.ChemScored?.presentation.includes(type);
     const textual = type === 'short_text' || type === 'open_answer';
     const card = document.createElement('form');
     card.className = `presentation-player-quiz${multiple ? ' is-multiple' : ''}`; card.dataset.quizId = item.elementId;
@@ -391,7 +395,12 @@
     notice.textContent = type === 'open_answer' ? 'Wpisz i zatwierdź odpowiedź, aby przejść dalej.' : 'Aby przejść dalej, wybierz lub wpisz poprawną odpowiedź.';
     let response = state.quizResponses[item.elementId] ?? (multiple ? [] : '');
     let input, submit, edit;
-    const successMessage = type === 'open_answer' ? (item.explanation ? 'Odpowiedź zatwierdzona. Porównaj ją z omówieniem.' : 'Odpowiedź zatwierdzona.') : 'Poprawna odpowiedź.';
+    function drawInteraction(locked) {
+      options.replaceChildren(window.ChemScored.control(type,item.interaction,response,v=>{
+        response=v; state.quizResponses[item.elementId]=v; feedback.hidden=true; feedback.style.display='none';
+      },locked));
+    }
+    const successMessage = type === 'open_answer' ? (item.explanation ? 'Odpowiedź zatwierdzona. Porównaj ją z omówieniem.' : 'Odpowiedź zatwierdzona.') : `Poprawna odpowiedź. ${item.points || 1} / ${item.points || 1} pkt`;
     function showFeedback(passed, message) {
       feedback.hidden = false; feedback.style.display = 'block';
       feedback.className = `presentation-quiz-feedback ${passed ? 'is-correct' : 'is-incorrect'}`;
@@ -404,7 +413,7 @@
     }
     function sync() {
       const passed = state.quizAnswers[item.elementId] === true;
-      options.querySelectorAll('button').forEach(button => {
+      options.querySelectorAll('button[data-option-id]').forEach(button => {
         const selected = multiple ? response.includes(button.dataset.optionId) : response === button.dataset.optionId;
         button.classList.toggle('is-selected', selected); button.setAttribute('aria-pressed', String(selected));
         button.disabled = passed;
@@ -417,21 +426,23 @@
     }
     function check() {
       if (state.quizAnswers[item.elementId] === true) return;
-      const result = window.ChemPresentationStudioModel.evaluateQuiz(item, response);
+      const result = window.ChemPresentationStudioModel.gradeQuiz(item, response);
       if (!result.valid) { showFeedback(false, textual ? 'Wpisz odpowiedź.' : 'Zaznacz odpowiedź.'); return; }
       if (ref && result.automatic!==false) window.ChemNotebook?.rate(ref,result.passed,response,'presentation');
       if (result.passed) {
         state.quizAnswers[item.elementId] = true; notice.style.display = 'none';
         refreshSlideAccess();
+        if (custom) drawInteraction(true);
         showFeedback(true, successMessage);
       } else {
-        showFeedback(false, 'To nie jest poprawna odpowiedź. Spróbuj ponownie.');
+        showFeedback(false, `0 / ${result.maximum} pkt. Spróbuj ponownie.`);
         if (input) input.setAttribute('aria-invalid', 'true');
       }
       sync();
-      if (!result.passed && !textual) options.querySelectorAll('button').forEach(button => button.classList.toggle('is-incorrect', button.getAttribute('aria-pressed') === 'true'));
+      if (!result.passed && !textual) options.querySelectorAll('button[data-option-id]').forEach(button => button.classList.toggle('is-incorrect', button.getAttribute('aria-pressed') === 'true'));
     }
-    if (textual) {
+    if (custom) drawInteraction(state.quizAnswers[item.elementId] === true);
+    else if (textual) {
       input = document.createElement(type === 'open_answer' ? 'textarea' : 'input'); input.className = 'presentation-quiz-response';
       input.setAttribute('aria-label', item.question || 'Twoja odpowiedź'); input.placeholder = item.placeholder || 'Wpisz odpowiedź…';
       input.maxLength = type === 'open_answer' ? 4000 : 300; input.value = String(response);
@@ -454,7 +465,7 @@
         if (state.isPresenterMode && option.correct) button.classList.add('is-presenter-hint');
         button.addEventListener('click', event => {
           event.stopPropagation(); if (state.quizAnswers[item.elementId] === true) return;
-          options.querySelectorAll('button').forEach(node => node.classList.remove('is-incorrect'));
+          options.querySelectorAll('button[data-option-id]').forEach(node => node.classList.remove('is-incorrect'));
           if (multiple) { response = response.includes(option.id) ? response.filter(id => id !== option.id) : [...response, option.id]; feedback.hidden = true; }
           else response = option.id;
           state.quizResponses[item.elementId] = response; sync(); if (!multiple) check();
@@ -463,7 +474,7 @@
     }
     if (!multiple) card.append(question);
     card.append(options);
-    if (multiple || textual) { submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'presentation-quiz-submit'; card.append(submit); }
+    if (multiple || textual || custom) { submit = document.createElement('button'); submit.type = 'submit'; submit.className = 'presentation-quiz-submit'; card.append(submit); }
     if (textual) {
       edit = document.createElement('button'); edit.type = 'button'; edit.className = 'presentation-quiz-edit-answer'; edit.textContent = 'Zmień odpowiedź'; edit.hidden = true;
       edit.addEventListener('click', () => {
@@ -789,7 +800,7 @@
     elements.stage.style.background = slide.backgroundType === 'gradient'
       ? `linear-gradient(${slide.gradientAngle ?? 135}deg, ${slide.gradientFrom || '#ffffff'}, ${slide.gradientTo || '#cbd5e1'})`
       : slide.background;
-    const slideElements = slide.elements.slice().sort((a, b) => a.z - b.z).map(renderElement);
+    const slideElements = slide.elements.slice().sort((a, b) => a.z - b.z).map(item=>renderElement(item));
     elements.mobileQuizzes.replaceChildren();
     if (elements.annotationCanvas && elements.laserDot && elements.annotationToolbar) {
       elements.stage.replaceChildren(...slideElements, elements.annotationCanvas, elements.laserDot, elements.annotationToolbar);
@@ -1126,7 +1137,8 @@
       : slide.background;
     const oldStep = state.currentStep;
     state.currentStep = step;
-    stageEl.replaceChildren(...slide.elements.slice().sort((a, b) => a.z - b.z).map(renderElement));
+    const slideIndex=state.definition?.slides?.indexOf(slide);
+    stageEl.replaceChildren(...slide.elements.slice().sort((a, b) => a.z - b.z).map(item=>renderElement(item,slideIndex)));
     state.currentStep = oldStep;
     if (slide.backgroundRef && slide.backgroundType === 'image') void loadBackground(slide, stageEl);
   }
@@ -1531,7 +1543,7 @@
         initLiveAnnotations();
         render();
         const target=window.NotebookModel?.indexOf(state.definition.slides,{step:params.get('reviewItem'),occurrence:Number(params.get('occurrence'))});
-        if(target>=0 && (target<=lastReachable||state.visited.has(state.definition.slides[target].slideId))) {
+        if(target>=0 && (isAdmin||target<=lastReachable||state.visited.has(state.definition.slides[target].slideId))) {
           state.index=target;render();
           const item=params.get('part');
           if(item)requestAnimationFrame(()=>{
@@ -1677,7 +1689,7 @@
 
   let touchStart = null;
   elements.stage.addEventListener('touchstart', (event) => {
-    if (state.activeTool !== 'pointer' || event.target.closest('button,a,input,textarea,select,iframe,[contenteditable]')) { touchStart = null; return; }
+    if (state.activeTool !== 'pointer' || event.target.closest('button,a,input,textarea,select,iframe,[contenteditable],.sq-control')) { touchStart = null; return; }
     const point = event.changedTouches[0];
     touchStart = point ? { x: point.clientX, y: point.clientY } : null;
   }, { passive: true });

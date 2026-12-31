@@ -15,7 +15,7 @@ test('styled Studio tool switch retains the native labeled selector, categories 
   assert.equal((nav.match(/<optgroup /g) || []).length, 3);
   assert.deepEqual([...nav.matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]), [
     'home', 'student', 'lesson', 'quiz', 'exam', 'presentation', 'prompt', 'dashboard', 'landing',
-    'notebook-settings', 'progress', 'ai-usage', 'payments', 'ai-settings', 'users', 'forms', 'content-settings', 'dashboard-settings', 'env'
+    'notebook-settings', 'message-settings', 'messages', 'progress', 'ai-usage', 'payments', 'ai-settings', 'users', 'forms', 'content-settings', 'dashboard-settings', 'env'
   ]);
   assert.match(nav, /class="tool-switch-mark" aria-hidden="true"/);
   assert.match(nav, /class="tool-switch-chevron"[^>]*aria-hidden="true"/);

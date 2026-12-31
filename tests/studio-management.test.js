@@ -301,4 +301,9 @@ test('Studio tool categories, Polish search and the native selector work without
   assert.equal(navigations.at(-1), '/members/module/studio/manage/?tab=payments');
   nodes.get('studio-tool-select').value = 'https://evil.test'; await nodes.get('studio-tool-select').fire('change');
   assert.equal(navigations.length, 1, 'only hard-coded internal routes can be selected');
+  for(const entry of ['notebook-settings','message-settings','messages']){
+    nodes.get('studio-tool-select').value=entry;
+    await nodes.get('studio-tool-select').fire('change');
+  }
+  assert.deepEqual(navigations.slice(1),['/members/module/studio/notebook/','/members/module/studio/messages/','/members/module/contact/?staff=1']);
 });

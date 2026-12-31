@@ -14,7 +14,7 @@
     { title: 'Cząsteczki 3D (ATONOM)', category: 'Narzędzia', icon: '⚛', url: '/members/module/atonom/' },
     { title: 'Tablica wektorowa', category: 'Narzędzia', icon: '✎', url: '/members/module/whiteboard/' },
     { title: 'Przełącz motyw', category: 'Ustawienia', icon: '◐', action: 'toggle-theme' },
-    { title: 'Pomoc i kontakt z nauczycielem', category: 'Pomoc', icon: '✉', url: '/members/module/contact/' }
+    { title: 'Wiadomości i kontakt z prowadzącymi', category: 'Pomoc', icon: '✉', url: '/members/module/contact/' }
   ];
 
   let previousFocus;

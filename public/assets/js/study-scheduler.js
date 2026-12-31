@@ -92,7 +92,7 @@
       hardMarks: Math.min(1e6, (p.hardMarks || 0) + Number(grade === 2)),
       incorrect: Math.min(1e6, (p.incorrect || 0) + Number(!wasCorrect)),
       lastCorrect: wasCorrect,
-      lastAnswer: Array.isArray(answer) ? answer.slice(0, 6).map((a) => String(a).slice(0, 128)) : answer == null ? null : String(answer).slice(0, 500)
+      lastAnswer: Array.isArray(answer) ? answer.slice(0, 12).map((a) => String(a).slice(0, 500)) : answer == null ? null : String(answer).slice(0, 500)
     };
   }
 

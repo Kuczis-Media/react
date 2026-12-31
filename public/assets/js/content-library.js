@@ -85,6 +85,8 @@
     EXAM_MEDIA_INVALID: 'Plik nie jest prawidłowym obrazem PNG, JPG, WEBP lub GIF.',
     INVALID_EXAM_MEDIA_REFERENCE: 'Nazwa albo ścieżka obrazu jest nieprawidłowa.',
     INVALID_MEDIA_NAME: 'Podaj nazwę obrazu o długości od 1 do 120 znaków.',
+    PDF_INVALID: 'Wybierz prawidłowy plik PDF do 4 MB.',
+    INVALID_PDF_REFERENCE: 'Nieprawidłowy adres dokumentu lekcji.',
     MEDIA_INDEX_INVALID: 'Indeks nazw obrazów jest uszkodzony. Sprawdź plik .media-library.json w tym folderze.',
     MEDIA_DIRECTORY_TOO_LARGE: 'Repozytorium zwróciło niepełną listę. Podziel obrazy na foldery materiałów.',
     MEDIA_INVALID: 'Plik nie jest prawidłowym obrazem PNG, JPG, WEBP, GIF lub SVG.',
@@ -511,6 +513,18 @@
     );
   }
 
+  function uploadLessonPdf(input) {
+    return request({}, {method:'PUT',body:{
+      kind:'lesson_pdf',owner:validateFilename('lesson',input.owner),
+      repositoryId:validateRepositoryId(input.repositoryId),contentBase64:input.contentBase64
+    }});
+  }
+  async function readLessonPdf(input,signal) {
+    const owner={scope:'local',materialKind:'lesson_pdf',materialId:validateFilename('lesson',input.owner)};
+    const {blob}=await scheduleMediaFetch(()=>fetchMediaBlob(owner,input,{signal}));
+    return blob;
+  }
+
   async function uploadMedia(input = {}) {
     const owner = normalizeMediaOwner(input);
     const filename = typeof input.filename === 'string' ? input.filename.trim().toLowerCase() : '';
@@ -652,6 +666,7 @@
   }
 
   async function fetchMediaBlob(owner, input, options = {}) {
+    const pdf=owner.materialKind==='lesson_pdf';
     const applicationOrigin = root && root.location ? root.location.origin : 'https://local.invalid';
     const url = new URL(mediaEndpoint(), applicationOrigin);
     if (url.origin !== applicationOrigin) throw new ContentLibraryError('INVALID_CONTENT_ENDPOINT', 400);
@@ -671,21 +686,26 @@
     let lastError = null;
     for (let attempt = 0; attempt < MEDIA_RETRY_DELAYS_MS.length; attempt += 1) {
       if (MEDIA_RETRY_DELAYS_MS[attempt]) await wait(MEDIA_RETRY_DELAYS_MS[attempt]);
+      if (options.signal?.aborted) throw options.signal.reason;
       const token = await accessToken(forceRefresh);
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
-      const timeout = (root?.setTimeout || setTimeout)(() => controller?.abort(), MEDIA_FETCH_TIMEOUT_MS);
+      const timeout = (root?.setTimeout || setTimeout)(() => controller?.abort(), pdf ? 25000 : MEDIA_FETCH_TIMEOUT_MS);
+      const cancel=()=>controller?.abort();
+      if(options.signal?.aborted) cancel();
+      else options.signal?.addEventListener('abort',cancel,{once:true});
       let response, blob, errorPayload;
       try {
         response = await root.fetch(url, {
           method: 'GET',
           cache: options.bypassCache ? 'reload' : 'default',
           credentials: 'same-origin',
-          headers: { Accept: 'image/*', Authorization: `Bearer ${token}` },
+          headers: { Accept: pdf ? 'application/pdf' : 'image/*', Authorization: `Bearer ${token}` },
           ...(controller ? { signal: controller.signal } : {})
         });
         if (response.ok) blob = await response.blob();
         else { try { errorPayload = await response.json(); } catch (error) { if (controller?.signal.aborted) throw error; } }
       } catch (error) {
+        if (options.signal?.aborted) throw options.signal.reason || error;
         lastError = new ContentLibraryError(
           error?.name === 'AbortError' ? 'CONTENT_REPOSITORY_TIMEOUT' : 'CONTENT_REPOSITORY_UNAVAILABLE',
           error?.name === 'AbortError' ? 504 : 503
@@ -693,6 +713,7 @@
         if (attempt + 1 < MEDIA_RETRY_DELAYS_MS.length) continue;
         throw lastError;
       } finally {
+        options.signal?.removeEventListener('abort',cancel);
         (root?.clearTimeout || clearTimeout)(timeout);
       }
       if (response.status === 401 && !forceRefresh) {
@@ -705,8 +726,8 @@
         if (transientMediaStatus(response.status) && attempt + 1 < MEDIA_RETRY_DELAYS_MS.length) continue;
         throw lastError;
       }
-      if (!blob.size || (blob.type && !blob.type.startsWith('image/'))) {
-        throw new ContentLibraryError('MEDIA_INVALID', 422);
+      if (!blob.size || (pdf ? blob.type!=='application/pdf' : blob.type && !blob.type.startsWith('image/'))) {
+        throw new ContentLibraryError(pdf ? 'PDF_INVALID' : 'MEDIA_INVALID', 422);
       }
       return { blob, fallback: input.variant === 'thumbnail' && response.headers?.get?.('X-Media-Thumbnail') === 'fallback' };
     }
@@ -913,6 +934,8 @@
     status,
     studioBootstrap,
     listMedia,
+    readLessonPdf,
+    uploadLessonPdf,
     readMediaBlob,
     readMediaProgressively,
     uploadMedia,

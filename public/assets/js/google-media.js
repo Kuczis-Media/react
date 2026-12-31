@@ -74,6 +74,11 @@
     </section>`;
   }
 
+  function drivePdf(value) {
+    const media=resolve(value);
+    return media && media.embedUrl.startsWith('https://drive.google.com/file/d/') ? media : null;
+  }
+
   function mount(host, value, options = {}) {
     const template = host.ownerDocument.createElement('template');
     template.innerHTML = html(value);
@@ -132,7 +137,7 @@
       }
     });
   }
-  const api = { resolve, dimensions, html, mount, bind };
+  const api = { resolve, drivePdf, dimensions, html, mount, bind };
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) { root.NextMedGoogleMedia = api; bind(root.document); }
 })(typeof window !== 'undefined' ? window : globalThis);

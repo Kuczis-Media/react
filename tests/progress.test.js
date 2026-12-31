@@ -983,6 +983,10 @@ test('removing a dashboard node invalidates learner records without scanning eve
   canonical = { id: USER_ONE, email: 'jan@example.com', app_metadata: { roles: ['active'] } };
   const afterReadding = await progressFunction.handler(eventFor('GET'), contextFor(canonical));
   assert.equal(JSON.parse(afterReadding.body).records.slides, undefined);
+  // A fresh open must be strictly later than the invalidation. In-memory
+  // removal, re-add and open can otherwise share the same millisecond.
+  const reopenedAt = Date.parse(JSON.parse(removed.body).catalog.invalidatedAt.slides) + 1;
+  t.mock.method(Date, 'now', () => reopenedAt);
   await progressFunction.handler(eventFor('POST', {
     materialId: 'slides', materialType: 'presentation', action: 'open', opened: true
   }), contextFor(canonical));

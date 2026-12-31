@@ -148,7 +148,7 @@ async function save(store, auth, repo, deck, body) {
     if (e.action === 'reset') {
       if (e.grade !== undefined || e.answer !== undefined) failure('INVALID_REVIEW');
     } else if (e.action !== undefined || ![1, 2, 3, 4].includes(e.grade)) failure('INVALID_REVIEW');
-    if (e.answer != null && !(typeof e.answer === 'string' && e.answer.length <= 500) && !(Array.isArray(e.answer) && e.answer.length <= 6 && e.answer.every((s) => typeof s === 'string' && s.length <= 128))) failure('INVALID_ANSWER');
+    if (e.answer != null && !(typeof e.answer === 'string' && e.answer.length <= 500) && !(Array.isArray(e.answer) && e.answer.length <= 12 && e.answer.every((s) => typeof s === 'string' && s.length <= 500))) failure('INVALID_ANSWER');
   }
   await migrateStorage(store, auth.userId, repo, deck, ctx);
   const records = Object.create(null), resetVersions = Object.create(null), buckets = {}, now = Date.now();
@@ -170,9 +170,10 @@ async function save(store, auth, repo, deck, body) {
           receipts.add(event.eventId);
           continue;
         }
-        const q = byId.get(event.cardId), objective = ['single', 'multiple', 'text'].includes(q.type);
+        const q = byId.get(event.cardId), objective = !['flashcard','image_occlusion'].includes(q.type);
         const correct = objective ? practice.evaluate(q, event.answer).correct : null;
         next[event.cardId] = scheduler.review(next[event.cardId], correct === false ? 1 : event.grade, now, event.answer, correct, { schedule: ctx.definition.settings.studySchedule });
+        if (objective) Object.assign(next[event.cardId], { lastPoints:correct ? q.points : 0, maxPoints:q.points });
         receipts.add(event.eventId);
       }
       if (Object.keys(next).length > 1200) failure('STUDY_SHARD_FULL', 413);

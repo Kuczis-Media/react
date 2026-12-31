@@ -6,7 +6,20 @@ body[data-studio-mode="home"] .studio-home-button { display: none; }
 .home-view { max-width: 1380px; padding: 36px clamp(18px, 4vw, 48px) 60px; }
 .home-hero { margin: 0 0 26px; padding: 0; text-align: left; }
 .home-hero h1 { margin: 12px 0; font-size: clamp(28px, 3.6vw, 44px); letter-spacing: -.045em; }
-.home-hero p { margin: 0; max-width: 740px; font-size: 14px; line-height: 1.75; }
+.studio-shortcuts { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 24px; }
+.studio-shortcuts a {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; min-height: 44px;
+  background: var(--chem-surface); border: 1px solid var(--chem-line); border-radius: 10px;
+  font-size: 13px; font-weight: 650; color: var(--chem-text); text-decoration: none; line-height: 1.45;
+}
+.studio-shortcuts a:is(:hover, :focus-visible) { border-color: var(--chem-primary); color: var(--chem-primary); }
+.studio-shortcuts a:focus-visible { outline: 2px solid var(--chem-primary); outline-offset: 3px; }
+.studio-shortcuts svg { width: 19px; height: 19px; flex: none; color: var(--chem-primary); fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#mail-staff-count { border-radius: 12px; margin-left: auto; padding: 2px 8px; color: var(--chem-primary); background: var(--chem-primary-soft); font-size: 12px; }
+@media (max-width: 850px) {
+  .studio-shortcuts { display: grid; gap: 6px; margin-bottom: 16px; }
+  .studio-shortcuts a { padding: 8px 12px; }
+}
 .home-hero .eyebrow { border: 0; padding: 0; background: transparent; }
 .tool-filters { padding: 0; gap: 14px; background: none; border: 0; box-shadow: none; }
 .tool-categories { padding: 4px; border: 1px solid var(--chem-line); border-radius: 12px; background: var(--chem-surface); }

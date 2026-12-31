@@ -1,5 +1,6 @@
 (function (root) {
   'use strict';
+  const scored = typeof module === 'object' && module.exports ? require('../../../assets/js/scored-questions.js') : globalThis.ChemScored;
 
   const googleMedia = typeof module === 'object' && module.exports ? require('../../../assets/js/google-media.js') : root.NextMedGoogleMedia;
 
@@ -81,7 +82,7 @@
     'student-answer',
     'answer-review'
   ]);
-  const TASK_TYPES = Object.freeze(['text', 'number', 'choice', 'abcd', 'gaps', 'gaps-text']);
+  const TASK_TYPES = Object.freeze(['text', 'number', 'choice', 'abcd', 'gaps', 'gaps-text', ...(scored?.lesson || [])]);
 
   let idSequence = 0;
   // A restored draft may contain IDs from any previous editor session.
@@ -480,7 +481,11 @@
         title: oneLine(source.title) || 'Dokument PDF',
         description: oneLine(source.description) || 'Otwórz dokument PDF do tej lekcji.',
         button: oneLine(source.button) || 'Otwórz PDF',
-        pdfId: oneLine(source.pdfId || source.id || source.url),
+        pdfId: oneLine(source.pdfId ?? source.url ?? source.id ?? ''),
+        pdfMode: ['drive','local'].includes(source.pdfMode) ? source.pdfMode : 'link',
+        controls: booleanSetting(source.controls,true),
+        owner: oneLine(source.owner),
+        repositoryId: oneLine(source.repositoryId || source.repository),
         protection: ['1', '2', '3', '4', '5'].includes(requestedProtection) ? requestedProtection : '1'
       };
     }
@@ -542,6 +547,7 @@
         description: oneLine(source.description) || 'Szkicuj rozwiązanie, wzory i notatki na interaktywnej tablicy.',
         button: oneLine(source.button) || 'Otwórz tablicę',
         variant,
+        boardMode: variant==='whiteboard' && ['inline','auto'].includes(source.boardMode) ? source.boardMode : 'link',
         path: oneLine(source.path),
         newTab: source.newTab !== false && !/^(?:0|false|no|nie)$/i.test(oneLine(source.newTab))
       };
@@ -550,9 +556,13 @@
       return {
         ...base,
         title: oneLine(source.title) || 'Masz pytanie do prowadzącego?',
-        description: oneLine(source.description) || 'Wyślij wiadomość przez formularz kontaktowy platformy.',
-        button: oneLine(source.button) || 'Otwórz formularz',
+        description: oneLine(source.description) || 'Napisz do prowadzących. Odpowiedź znajdziesz w swoich wiadomościach.',
+        button: oneLine(source.button) || 'Zadaj pytanie',
         internal: oneLine(source.internal).slice(0, 240),
+        ...(source.keepContactId ? { keepContactId: true } : {}),
+        contactDaily: Number(source.contactDaily || 0),
+        contactWeekly: Number(source.contactWeekly || 0),
+        contactMonthly: Number(source.contactMonthly || 0),
         newTab: source.newTab === true || /^(?:1|true|yes|tak|new)$/i.test(oneLine(source.newTab))
       };
     }
@@ -710,6 +720,8 @@
         .filter(Boolean);
     return {
       id: oneLine(source.id) || nextId('task'),
+      ...(source.points != null ? { points:Math.max(1,Math.min(10000,Math.round(Number(source.points)||1))) } : {}),
+      ...(scored?.lesson.includes(type) ? { interaction:source.interaction || scored.create(type) } : {}),
       type,
       question: normalizeNewlines(source.question).trim(),
       text: normalizeNewlines(source.text || source.gapText).trim(),
@@ -880,6 +892,11 @@
       errors.push({ code: 'UNKNOWN_TASK', path: `${path}.type`, message: 'Nieznany typ pytania.' });
       return;
     }
+    if (scored?.lesson.includes(task.type)) {
+      const message = scored.validate(task.type,task.interaction);
+      if (message) errors.push({ code:'QUESTION_INTERACTION',path,message });
+      return;
+    }
     if (!task.answers.length || task.answers.some((answer) => !answer || answer.includes('|'))) {
       errors.push({ code: 'INVALID_ANSWER', path: `${path}.answers`, message: 'Dodaj poprawną odpowiedź bez znaku |.' });
     }
@@ -961,8 +978,15 @@
     )) {
       errors.push({ code: 'INVALID_QUIZ_REFERENCE', path, message: 'Wybierz prawidłowe repozytorium i quiz z biblioteki.' });
     }
-    if (block.type === 'pdf' && !safePdfReference(block.pdfId, block.protection)) {
-      errors.push({ code: 'INVALID_PDF_REFERENCE', path: `${path}.pdfId`, message: 'Podaj prawidłowy identyfikator Dysku Google albo adres HTTPS zgodny z wybranym trybem.' });
+    if (block.type === 'pdf') {
+      const valid=block.pdfMode==='local'
+        ? /^documents\/[a-f0-9]{64}\.pdf$/.test(block.pdfId) && SAFE_FILENAME.test(block.owner) && SAFE_REPOSITORY_ID.test(block.repositoryId)
+        : block.pdfMode==='drive'
+          ? ['1','3'].includes(block.protection) && block.pdfId.length<=500 && googleMedia.drivePdf(block.pdfId)
+          : safePdfReference(block.pdfId,block.protection);
+      if(!valid) errors.push({code:'INVALID_PDF_REFERENCE',path:`${path}.pdfId`,message:block.pdfMode==='local'
+        ? 'Wybierz PDF z komputera i zaczekaj na zapis w folderze lekcji.'
+        : 'Podaj prawidłowy identyfikator Dysku Google albo adres HTTPS zgodny z wybranym trybem.'});
     }
     if (block.type === 'atonom' && !safeAtonomFormula(block.formula)) {
       errors.push({ code: 'INVALID_ATONOM_FORMULA', path: `${path}.formula`, message: 'Podaj nazwę związku dla ATONOM.' });
@@ -1002,11 +1026,14 @@
       }
     }
     if (block.type === 'contact') {
+      if (![block.contactDaily, block.contactWeekly, block.contactMonthly].every(n => Number.isInteger(n) && n >= 0 && n <= 9999)) {
+        errors.push({ code: 'INVALID_CONTACT_LIMIT', path, message: 'Podaj liczbę pytań od 0 do 9999.' });
+      }
       if (!block.title || !block.button || block.internal.length > 240) {
         errors.push({
           code: 'INVALID_CONTACT_FORM',
           path,
-          message: 'Formularz kontaktowy wymaga tytułu i tekstu przycisku; wstępna wiadomość może mieć maksymalnie 240 znaków.'
+          message: 'Dodaj tytuł i tekst przycisku kontaktu. Proponowany temat może mieć do 240 znaków.'
         });
       }
     }
@@ -1323,6 +1350,8 @@
       return [
         ':::pdf',
         `id: ${cleanDirectiveValue(block.pdfId)}`,
+        ...(block.pdfMode==='link' ? [] : [`pdf_mode: ${block.pdfMode}`,`controls: ${block.controls}`]),
+        ...(block.pdfMode==='local' ? [`owner: ${cleanDirectiveValue(block.owner)}`,`repository: ${cleanDirectiveValue(block.repositoryId)}`] : []),
         `protection: ${block.protection}`,
         `title: ${cleanDirectiveValue(block.title)}`,
         `description: ${cleanDirectiveValue(block.description)}`,
@@ -1380,6 +1409,7 @@
         `description: ${cleanDirectiveValue(block.description)}`,
         `button: ${cleanDirectiveValue(block.button)}`,
         `variant: ${block.variant}`,
+        ...(block.variant==='whiteboard' && ['inline','auto'].includes(block.boardMode) ? [`board_mode: ${block.boardMode}`] : []),
         `path: ${cleanDirectiveValue(block.path)}`,
         `new_tab: ${block.newTab ? 'true' : 'false'}`,
         ':::'
@@ -1392,6 +1422,11 @@
         `description: ${cleanDirectiveValue(block.description)}`,
         `button: ${cleanDirectiveValue(block.button)}`,
         `internal: ${cleanDirectiveValue(block.internal)}`,
+        ...(block.keepContactId || block.contactDaily || block.contactWeekly || block.contactMonthly
+          ? [`contact_id: ${cleanDirectiveValue(block.id)}`] : []),
+        ...(block.contactDaily ? [`daily_limit: ${block.contactDaily}`] : []),
+        ...(block.contactWeekly ? [`weekly_limit: ${block.contactWeekly}`] : []),
+        ...(block.contactMonthly ? [`monthly_limit: ${block.contactMonthly}`] : []),
         `new_tab: ${block.newTab ? 'true' : 'false'}`,
         ':::'
       ].join('\n');
@@ -1499,7 +1534,9 @@
       lines.push(/\n/.test(task.text) ? `text_json: ${JSON.stringify(task.text)}` : `text: ${task.text}`);
     }
     if (task.type === 'gaps-text') lines.push(`check_mode: ${task.checkMode}`);
-    writeList('answer', task.answers);
+    if (task.points != null) lines.push('points: '+task.points);
+    if (task.interaction) lines.push('interaction_json: '+JSON.stringify(task.interaction));
+    else writeList('answer', task.answers);
     if (task.caseSensitive && (task.type === 'text' || task.type === 'gaps-text')) {
       lines.push('case_sensitive: true');
     }
@@ -1599,6 +1636,7 @@
 
   function parseTaskLines(lines) {
     const aliases = {
+      interaction_json: 'interaction', points:'points',
       options_json: 'optionsJson', answer_json: 'answerJson', label_json: 'labelJson', hint_json: 'hintJson', success_json: 'feedbackJson',
       answer: 'answer',
       answers: 'answer',
@@ -1663,7 +1701,15 @@
     const readList = (value) => (Array.isArray(value) ? value : String(value || '').split('|')).map((item) => normalizeNewlines(item).trim()).filter(Boolean);
     const options = readList(values.options);
     const answers = readList(values.answer);
+    let interaction;
+    if (scored?.lesson.includes(type)) {
+      try { interaction = JSON.parse(values.interaction); }
+      catch { throw new StudioLessonError('INVALID_TASK_FIELD','Sprawdź pole interaction_json.','task'); }
+      const message=scored.validate(type,interaction);
+      if (message) throw new StudioLessonError('INVALID_TASK_FIELD',message,'task');
+    }
     return createTask({
+      points:values.points, interaction,
       type,
       label: values.label,
       placeholder: values.placeholder,
@@ -1847,6 +1893,10 @@
             blocks.push(createBlock({
               type: 'pdf',
               pdfId: values.id || values.url,
+              pdfMode: values.pdf_mode,
+              controls: values.controls,
+              owner: values.owner,
+              repositoryId: values.repository,
               protection: values.protection || values.type,
               title: values.title,
               description: values.description,
@@ -1911,6 +1961,7 @@
               description: values.description,
               button: values.button,
               variant: values.variant,
+              boardMode: values.board_mode,
               path: values.path,
               newTab: values.new_tab
             }));
@@ -1922,6 +1973,11 @@
               description: values.description,
               button: values.button,
               internal: values.internal,
+              id: values.contact_id,
+              keepContactId: Boolean(values.contact_id),
+              contactDaily: values.daily_limit,
+              contactWeekly: values.weekly_limit,
+              contactMonthly: values.monthly_limit,
               newTab: values.new_tab
             }));
           } else if (type === 'exam') {

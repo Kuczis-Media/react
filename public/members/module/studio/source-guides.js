@@ -1,6 +1,22 @@
 (function (root) {
   'use strict';
   const guides = {};
+  const interactions = {
+    multiple_choice: ['Wskaż pierwiastki wchodzące w skład wody.',{options:['Tlen','Wodór','Hel'],correct:['0','1']}],
+    true_false: ['Woda jest związkiem chemicznym.',{correct:'1'}],
+    ordering: ['Ułóż etapy ogrzewania od lodu do pary.',{items:['Lód','Woda ciekła','Para']}],
+    matching: ['Połącz pierwiastki z symbolami.',{pairs:[['Wodór','H'],['Tlen','O']]}],
+    fill_blanks: ['Uzupełnij opis.',{template:'Gaz zmienia się w ciecz przez {{}}.',blanks:[['skraplanie','kondensację']]}],
+    slider: ['Podaj temperaturę krzepnięcia czystej wody w °C przy normalnym ciśnieniu.',{min:-10,max:10,step:1,target:0,tolerance:1}],
+    hotspot: ['Zaznacz środek atomu tlenu.',{image:'/assets/water-molecule.svg',alt:'Model cząsteczki wody',x:50,y:36,radius:8}]
+  };
+  function tasks(mode) {
+    const scored = root.ChemScored || (typeof require === 'function' && require('../../../assets/js/scored-questions.js'));
+    return (scored?.[mode] || []).map(type=>{
+      const [prompt,interaction]=interactions[type];
+      return {type,prompt,points:2,interaction};
+    });
+  }
   function register(mode, build) { guides[mode] = build; }
 
   // This interface deliberately accepts model APIs only, never the active material.
@@ -19,6 +35,14 @@
       lesson ? 'Zwróć Markdown UTF-8 do 512 KiB. Każdy blok zapisz jako edytowalną jednostkę. Nie opakowuj całej lekcji w cytat.' :
         'Zwróć jeden obiekt JSON UTF-8 do 2 MiB także po uzupełnieniu domyślnych pól i wcięciu dwiema spacjami. Używaj podwójnych cudzysłowów, kropki dziesiętnej i prawdziwych boolean true/false. Zapisuj koniec wiersza jako \\n, cudzysłów jako \\" i ukośnik LaTeX jako \\\\. Bez komentarzy, duplikatów kluczy, końcowych przecinków, NaN, dopisków i pól spoza specyfikacji. Nie myl wielkości liter. Pole opcjonalne możesz pominąć. Nie podawaj null poza wyraźnie dopuszczonymi przypadkami. Wartości w przykładach pokazują typy. Pojedynczy wiersz tekstu zapisuj bez tabulatorów i skrajnych spacji. Generuj jawne stabilne ID zamiast polegać na automatycznej naprawie formularza. ID materiału to tekst 1–80 znaków, małe litery ASCII, cyfry i myślnik, zaczynaj od litery lub cyfry. Pozostałe techniczne ID mają 1–128 znaków ASCII, pierwszy alfanumeryczny, potem litery, cyfry, kropki, myślniki, podkreślenia lub dwukropki. ID zasobu repositoryId, gdy znane, to 1–40 znaków jak ID materiału. Kolor to tekst #RRGGBB. Ustaw status draft. W przykładach rozwiniętych widać też domyślne pola techniczne. Nie zmieniaj pól wyliczanych.',
       reference,
+      '### Pytania punktowane z interakcją',
+      (lesson ? 'W :::task użyj pola interaction_json z obiektem w jednym wierszu zamiast answer. ' : 'Użyj obiektu interaction. ')+
+      'Typy dla tego modułu to '+tasks(mode).map(q=>q.type).join(', ')+'. Pole points określa liczbę punktów. '+
+      'Suwak ma min, max, step, target i tolerance. Krok musi dzielić zakres. W hotspot podaj image, alt, współrzędne x i y oraz radius w procentach. Obraz z przykładu przedstawia cząsteczkę wody. Inny plik dodaj w Studio. '+
+      (mode==='exam'?'W pozostałych typach zachowaj dotychczasowe klucze egzaminu.':
+      'W ordering wpisz items w poprawnej kolejności. W matching wpisz pairs jako tablicę par tekstów. W fill_blanks użyj template ze znacznikami {{}} i blanks z tablicą wariantów dla każdej luki. Od 2 do 12 pozycji lub od 1 do 12 luk. '+
+      (['lesson','presentation'].includes(mode)?'W true_false poprawna odpowiedź correct to tekst "1" dla prawdy albo "0" dla fałszu. ':'')+
+      (lesson?'W multiple_choice podaj options i correct jako listę indeksów zapisanych tekstowo od "0".':'')),
       ...(!lesson && math?.COMMANDS ? [
         '### Zapis wzorów i formatowanie',
         (mode === 'presentation' ? 'Dotyczy pól question, explanation i tekstów opcji w quizie. W elemencie formula użyj osobnego expression bez zewnętrznych ograniczników, z limitem tego pola.' :
@@ -34,5 +58,5 @@
       'Oddaj wyłącznie kompletny plik ' + filename + ' do pobrania lub samą zawartość gotową do skopiowania. Nie zwracaj tej instrukcji ani checklisty. Nie skracaj treści zwrotami „pozostałe pytania analogicznie”, „tutaj dodaj kolejne slajdy”, „reszta bez zmian” ani wielokropkiem. Jeżeli zabraknie miejsca, uzgodnij mniejszy zakres przed generowaniem. Nigdy nie oddawaj uciętego pliku.'
     ].join('\n\n');
   }
-  root.ChemSourceGuides = Object.freeze({ register, instructions, examples: (mode, api) => guides[mode](api).examples });
+  root.ChemSourceGuides = Object.freeze({ register, tasks, instructions, examples: (mode, api) => guides[mode](api).examples });
 })(typeof window !== 'undefined' ? window : globalThis);

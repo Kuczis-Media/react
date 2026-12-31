@@ -179,6 +179,10 @@ async function mutateContent(event) {
 
   try {
     if (event.httpMethod === 'PUT') {
+      if (validation.value.kind === 'lesson_pdf') {
+        const {owner,contentBase64,repositoryId}=validation.value;
+        return json(await contentRepository.saveLessonPdf(owner,contentBase64,{repositoryId}),201);
+      }
       if (validation.value.kind === 'media_thumbnail') {
         const value = validation.value;
         await ensureMediaOwner(value);
@@ -306,6 +310,14 @@ async function validateExamQuestionReferences(rawContent, repositoryId) {
 
 function validateMutationBody(value, method) {
   if (!plainObject(value)) return { ok: false, code: 'INVALID_CONTENT_REQUEST' };
+  if (value.kind === 'lesson_pdf') {
+    if (method!=='PUT' || Object.keys(value).some(k=>!['kind','owner','contentBase64','repositoryId'].includes(k))
+      || typeof value.owner!=='string' || typeof value.contentBase64!=='string'
+      || (value.repositoryId!=null && typeof value.repositoryId!=='string')) {
+      return {ok:false,code:'INVALID_CONTENT_REQUEST'};
+    }
+    return {ok:true,value};
+  }
   if (value.kind === 'media_thumbnail') {
     const allowed = new Set(['kind', 'scope', 'materialKind', 'materialId', 'reference', 'expectedSha', 'thumbnailBase64', 'repositoryId']);
     if (method !== 'PUT' || Object.keys(value).some(key => !allowed.has(key))

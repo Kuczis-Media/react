@@ -1,6 +1,12 @@
 <!doctype html>
 <html lang="pl">
 <head>
+  <link rel="stylesheet" href="/assets/css/scored-questions.css">
+  <link rel="stylesheet" href="/assets/css/lesson-board.css">
+  <script src="/assets/js/lesson-board.js"></script>
+  <link rel="stylesheet" href="/assets/css/lesson-pdf.css">
+  <script src="/assets/js/lesson-pdf.js"></script>
+  <script src="/assets/js/scored-questions.js"></script>
   <base href="/members/module/studio/">
   <meta charset="utf-8">
   <meta name="x-members" content="1">
@@ -33,6 +39,8 @@
   <link rel="stylesheet" href="/assets/css/notebook-links.css">
   <script src="/assets/js/notebook-model.js" defer></script>
   <script src="/assets/js/notebook-client.js" defer></script>
+  <link rel="stylesheet" href="/assets/css/messages.css">
+  <script src="/assets/js/messages-client.js" defer></script>
   <script src="/assets/js/content-library.js"></script>
   <script src="/assets/js/progressive-image.js"></script>
   <script src="paged-list.js"></script>
@@ -44,6 +52,7 @@
   <script src="/assets/js/google-media.js"></script>
   <script src="/members/module/lesson/lesson-parser.js"></script>
   <script src="dashboard-model.js"></script>
+  <script src="contact-limits.js"></script>
   <script src="lesson-model.js"></script>
   <script src="answer-fields.js"></script>
   <script src="prompt-model.js"></script>
@@ -120,13 +129,15 @@
           <option value="landing">Strona i wygląd</option>
         </optgroup>
         <optgroup label="Zarządzanie">
-          <option value="notebook-settings">Zeszyt błędów</option>
+          <option value="notebook-settings">Ustawienia zeszytu błędów</option>
+          <option value="message-settings">Ustawienia wiadomości</option>
+          <option value="messages">Wiadomości od kursantów</option>
           <option value="progress">Postępy i raporty</option>
           <option value="ai-usage">Limity AI</option>
           <option value="payments">Płatności</option>
           <option value="ai-settings">Konfiguracja AI</option>
           <option value="users">Użytkownicy i dostęp</option>
-          <option value="forms">Formularze i wiadomości</option>
+          <option value="forms">Formularze Netlify</option>
           <option value="content-settings">Biblioteki materiałów</option>
           <option value="dashboard-settings">Ustawienia panelu kursanta</option>
           <option value="env">Generator .env</option>
@@ -167,9 +178,22 @@
         <div class="home-hero">
           <span class="eyebrow">Wszystko w jednym miejscu</span>
           <h1>Co chcesz dziś zrobić?</h1>
-          <p>Twórz materiały, dopasuj wygląd platformy lub sprawdź, jak idzie uczestnikom. Wybierz narzędzie, aby zacząć.</p>
         </div>
-
+        <nav class="studio-shortcuts" aria-label="Zeszyt i kontakt z kursantami">
+          <a href="/members/module/studio/notebook/">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M12 3v8l2.5-2 2.5 2V3"/></svg>
+            Ustawienia zeszytu błędów
+          </a>
+          <a href="/members/module/studio/messages/">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+            Ustawienia wiadomości
+          </a>
+          <a href="/members/module/contact/?staff=1">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m3 6 9 7 9-7"/></svg>
+            Wiadomości od kursantów
+            <span id="mail-staff-count" hidden></span>
+          </a>
+        </nav>
         <div id="studio-tools">
         <div class="tool-filters" role="group" aria-label="Znajdź narzędzie">
           <div class="tool-categories" role="group" aria-label="Kategorie narzędzi">
@@ -278,6 +302,27 @@
             <span class="project-arrow" aria-hidden="true">→</span>
           </a>
 
+          <a class="project-card project-card-dashboard" href="/members/module/studio/notebook/" data-tool-group="management">
+            <span class="project-icon" aria-hidden="true">
+              <svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><rect x="7" y="5" width="26" height="30" rx="3"></rect><path d="M13 5v30M20 5v14l4-3 4 3V5M19 26h8"></path></svg>
+            </span>
+            <span class="project-copy">
+              <small>Nauka i powtórki</small>
+              <strong>Ustawienia zeszytu błędów</strong>
+              <span>Włącz lub wyłącz zeszyt, ustaw widoczność, testy i pomoc AI.</span>
+            </span>
+            <span class="project-arrow" aria-hidden="true">→</span>
+          </a>
+          <a class="project-card project-card-dashboard" href="/members/module/studio/messages/" data-tool-group="management">
+            <span class="project-icon" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><rect x="4" y="6" width="32" height="24" rx="5"></rect><path d="M11 30v5l8-5M10 14h4m6 0h10M10 22h11m6 0h3"></path><circle cx="17" cy="14" r="3"></circle><circle cx="24" cy="22" r="3"></circle></svg></span>
+            <span class="project-copy"><small>Czat z autorami</small><strong>Ustawienia wiadomości</strong><span>Ustal dzienne, tygodniowe i miesięczne limity pytań do autorów kursu.</span></span>
+            <span class="project-arrow" aria-hidden="true">→</span>
+          </a>
+          <a class="project-card project-card-dashboard" href="/members/module/contact/?staff=1" data-tool-group="management">
+            <span class="project-icon" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><path d="M10 6h20q5 0 5 5v13q0 5-5 5H17L7 35v-7q-2-1-2-5V11q0-5 5-5ZM12 14h16M12 21h10"/></svg></span>
+            <span class="project-copy"><small>Wspólna skrzynka</small><strong>Wiadomości od kursantów</strong><span>Czytaj pytania, odpowiadaj kursantom i sprawdzaj, kto z zespołu już odpisał.</span></span>
+            <span class="project-arrow" aria-hidden="true">→</span>
+          </a>
           <a class="project-card project-card-prompt" href="/members/module/studio/env/" data-tool-group="management">
             <span class="project-icon" aria-hidden="true">
               <svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><path d="M24 4H9a3 3 0 0 0-3 3v26a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3V14L24 4Zm0 0v10h10M15 19l-4 5 4 5M25 19l4 5-4 5M22 18l-4 12"></path></svg>
@@ -314,17 +359,6 @@
             <span class="project-arrow" aria-hidden="true">→</span>
           </a>
 
-          <a class="project-card project-card-dashboard" href="/members/module/studio/notebook/" data-tool-group="management">
-            <span class="project-icon" aria-hidden="true">
-              <svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><rect x="7" y="5" width="26" height="30" rx="3"></rect><path d="M13 5v30M20 5v14l4-3 4 3V5M19 26h8"></path></svg>
-            </span>
-            <span class="project-copy">
-              <small>Nauka i powtórki</small>
-              <strong>Zeszyt błędów</strong>
-              <span>Włącz lub wyłącz zeszyt, ustaw widoczność, testy i pomoc AI.</span>
-            </span>
-            <span class="project-arrow" aria-hidden="true">→</span>
-          </a>
           <a class="project-card project-card-dashboard" href="/members/module/studio/manage/?tab=progress" data-tool-group="management">
             <span class="project-icon" aria-hidden="true">
               <svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><path d="M7 31V20M16 31V12M25 31V17M34 31V7"></path><path d="M5 34h31"></path></svg>
@@ -355,7 +389,7 @@
           </a>
           <a class="project-card project-card-dashboard" href="/members/module/studio/admin/?tab=forms" data-tool-group="management">
             <span class="project-icon" aria-hidden="true"><svg viewBox="0 0 40 40" width="40" height="40" focusable="false"><rect x="5" y="6" width="30" height="28" rx="4"></rect><path d="m5 11 15 12 15-12M12 29h10"></path></svg></span>
-            <span class="project-copy"><small>Kontakt z uczestnikami</small><strong>Formularze i wiadomości</strong><span>Czytaj zgłoszenia i przeglądaj odpowiedzi z formularzy.</span></span>
+            <span class="project-copy"><small>Strona publiczna</small><strong>Formularze Netlify</strong><span>Przeglądaj zgłoszenia ze strony głównej i archiwalne formularze.</span></span>
             <span class="project-arrow" aria-hidden="true">→</span>
           </a>
           <a class="project-card project-card-dashboard" href="/members/module/studio/admin/?tab=content" data-tool-group="management">
@@ -542,8 +576,9 @@
                     <span class="palette-symbol is-teal">⚛</span><span><strong>ATONOM</strong><small>Modele cząsteczek</small></span>
                   </button>
                   <button class="palette-item palette-item-wide" type="button" draggable="true" data-dashboard-add="contact" data-search="kontakt formularz wiadomość pytanie zgłoszenie">
-                    <span class="palette-symbol is-amber">✉</span><span><strong>Formularz kontaktowy</strong><small>Wiadomość do prowadzącego</small></span>
+                    <span class="palette-symbol is-amber">✉</span><span><strong>Zapytaj prowadzącego</strong><small>Wiadomość do prowadzącego</small></span>
                   </button>
+                  <a class="palette-item" href="/members/module/studio/messages/" target="_blank" rel="noopener">Ustawienia wiadomości ↗</a>
                   <button class="palette-item" type="button" draggable="true" data-dashboard-add="external" data-search="link zewnętrzny strona">
                     <span class="palette-symbol is-navy">↗</span><span><strong>Link zewnętrzny</strong><small>Dowolny adres HTTPS</small></span>
                   </button>
@@ -724,8 +759,8 @@
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="youtube" data-search="youtube film wideo iframe">
                     <span class="palette-symbol is-red">YT</span><span><strong>Wideo YouTube</strong><small>Film wewnątrz lekcji</small></span>
                   </button>
-                  <button class="palette-item" type="button" draggable="true" data-lesson-add="slides" data-search="google slides prezentacja slajdy iframe">
-                    <span class="palette-symbol is-amber">GS</span><span><strong>Google Slides</strong><small>Prezentacja wewnątrz lekcji</small></span>
+                  <button class="palette-item" type="button" draggable="true" data-lesson-add="slides" data-search="google slides prezentacja slajdy iframe dokument pdf dysk">
+                    <span class="palette-symbol is-amber">GS</span><span><strong>Google Slides</strong><small>Slajdy lub PDF w lekcji</small></span>
                   </button>
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="google" data-search="google drive dysk notebook notebooklm audio mp3 plik iframe pdf">
                     <span class="palette-symbol is-blue">▱</span><span><strong>Plik Google / Notebook</strong><small>Audio, pliki i skalowalny podgląd</small></span>
@@ -740,7 +775,7 @@
                     <span class="palette-symbol is-teal">↻</span><span><strong>Powtórka / Fiszki</strong><small>Pula nauki z zapisem postępu</small></span>
                   </button>
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="pdf" data-search="pdf dokument drive plik materiał">
-                    <span class="palette-symbol is-red">PDF</span><span><strong>Dokument PDF</strong><small>Dysk Google lub HTTPS</small></span>
+                    <span class="palette-symbol is-red">PDF</span><span><strong>Dokument PDF</strong><small>Na slajdzie z Dysku lub komputera</small></span>
                   </button>
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="exam" data-search="egzamin exam próba zaliczenie wynik">
                     <span class="palette-symbol is-amber">E</span><span><strong>Egzamin</strong><small>Odwołanie z biblioteki</small></span>
@@ -752,7 +787,7 @@
                     <span class="palette-symbol is-violet">↻</span><span><strong>Fiszki</strong><small>Odwracane karty do utrwalenia</small></span>
                   </button>
                   <button class="palette-item palette-item-wide" type="button" draggable="true" data-lesson-add="contact" data-search="kontakt formularz wiadomość pytanie prowadzący zgłoszenie">
-                    <span class="palette-symbol is-amber">✉</span><span><strong>Formularz kontaktowy</strong><small>Uczeń wysyła wiadomość bezpośrednio z platformy</small></span>
+                    <span class="palette-symbol is-amber">✉</span><span><strong>Zapytaj prowadzącego</strong><small>Uczeń wysyła wiadomość bezpośrednio z platformy</small></span>
                   </button>
                 </div>
               </section>
@@ -763,6 +798,13 @@
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="task-abcd" data-search="quiz abcd test">
                     <span class="palette-symbol is-violet">AB</span><span><strong>Quiz ABCD</strong><small>4 odpowiedzi</small></span>
                   </button>
+                  <button class="palette-item" type="button" draggable="true" data-lesson-add="task-multiple_choice" data-search="quiz wiele odpowiedzi"><span class="palette-symbol is-violet">☑</span><span><strong>Wiele odpowiedzi</strong></span></button>
+                  <button class="palette-item" type="button" draggable="true" data-lesson-add="task-true_false" data-search="quiz prawda / fałsz"><span class="palette-symbol is-violet">✓</span><span><strong>Prawda / Fałsz</strong></span></button>
+                  <button class="palette-item" type="button" draggable="true" data-lesson-add="task-ordering" data-search="quiz ułóż kolejność"><span class="palette-symbol is-violet">↕</span><span><strong>Ułóż kolejność</strong></span></button>
+                  <button class="palette-item" type="button" draggable="true" data-lesson-add="task-matching" data-search="quiz połącz w pary"><span class="palette-symbol is-violet">⇄</span><span><strong>Połącz w pary</strong></span></button>
+                  <button class="palette-item" type="button" draggable="true" data-lesson-add="task-fill_blanks" data-search="quiz luki z wariantami"><span class="palette-symbol is-violet">…</span><span><strong>Luki z wariantami</strong></span></button>
+                  <button class="palette-item" type="button" draggable="true" data-lesson-add="task-slider" data-search="quiz suwak liczbowy"><span class="palette-symbol is-violet">±</span><span><strong>Suwak liczbowy</strong></span></button>
+                  <button class="palette-item" type="button" draggable="true" data-lesson-add="task-hotspot" data-search="quiz zaznacz na obrazku"><span class="palette-symbol is-violet">⊙</span><span><strong>Zaznacz na obrazku</strong></span></button>
                   <button class="palette-item" type="button" draggable="true" data-lesson-add="task-choice" data-search="wybór opcje quiz">
                     <span class="palette-symbol is-violet">✓</span><span><strong>Wybór</strong><small>2–8 odpowiedzi</small></span>
                   </button>
@@ -791,8 +833,8 @@
                   <button class="palette-item palette-item-featured" type="button" draggable="true" data-lesson-add="ai" data-search="ai sztuczna inteligencja pytanie pomoc asystent slajd">
                     <span class="palette-symbol is-violet">?</span><span><strong>Zapytaj AI</strong><small>Pytania do slajdu</small></span>
                   </button>
-                  <button class="palette-item palette-item-featured" type="button" draggable="true" data-lesson-add="board" data-search="tablica interaktywna whiteboard bitpaper rysowanie">
-                    <span class="palette-symbol is-blue">✎</span><span><strong>Tablica</strong><small>Whiteboard lub BitPaper</small></span>
+                  <button class="palette-item palette-item-featured" type="button" draggable="true" data-lesson-add="board" data-search="tablica interaktywna tldraw whiteboard bitpaper rysowanie obliczenia brudnopis">
+                    <span class="palette-symbol is-blue">✎</span><span><strong>Tablica</strong><small>tldraw na slajdzie lub BitPaper</small></span>
                   </button>
                 </div>
               </section>
@@ -1019,6 +1061,11 @@
               <button type="button" data-quiz-add="multiple"><b>☑</b><span>Wiele odpowiedzi</span></button>
               <button type="button" data-quiz-add="true_false"><b>✓</b><span>Prawda / fałsz</span></button>
               <button type="button" data-quiz-add="text"><b>T</b><span>Odpowiedź tekstowa</span></button>
+              <button type="button" data-quiz-add="ordering"><b>↕</b><span>Ułóż kolejność</span></button>
+              <button type="button" data-quiz-add="matching"><b>⇄</b><span>Połącz w pary</span></button>
+              <button type="button" data-quiz-add="fill_blanks"><b>…</b><span>Uzupełnij luki</span></button>
+              <button type="button" data-quiz-add="slider"><b>±</b><span>Suwak liczbowy</span></button>
+              <button type="button" data-quiz-add="hotspot"><b>⊙</b><span>Zaznacz na obrazku</span></button>
               <button type="button" data-quiz-add="open"><b>Aa</b><span>Pytanie otwarte</span></button>
               <button type="button" data-quiz-add="flashcard"><b>↔</b><span>Fiszka — przód i tył</span></button>
               <button type="button" data-quiz-add="image_occlusion"><b>▧</b><span>Obraz z maskami</span></button>
@@ -1041,6 +1088,7 @@
                 <label class="quiz-wide-field"><span>Opis</span><textarea id="quiz-description" rows="3" maxlength="1200" placeholder="Krótka informacja dla ucznia"></textarea></label>
                 <label><span>Próg zaliczenia (%)</span><input id="quiz-passing-score" type="number" min="0" max="100" step="1"></label>
                 <label><span>Tagi</span><input id="quiz-tags" type="text" maxlength="500" placeholder="chemia, klasa 8"></label>
+                <label class="quiz-check quiz-wide-field"><input id="quiz-contact-all" type="checkbox"><span>Dodaj „Zapytaj prowadzącego” do wszystkich pytań i fiszek</span></label>
                 <label class="quiz-check"><input id="quiz-shuffle" type="checkbox"><span>Losuj kolejność pytań</span></label>
                 <label class="quiz-check"><input id="quiz-show-feedback" type="checkbox"><span>Pokazuj wyjaśnienia</span></label>
                 <label class="quiz-check"><input id="quiz-allow-retry" type="checkbox"><span>Pozwól powtórzyć quiz</span></label>
@@ -1185,6 +1233,7 @@
                 <button type="button" data-presentation-add="table">Tabela</button>
                 <button type="button" data-presentation-add="formula">Wzór matematyczny</button>
                 <button type="button" data-presentation-add="icon">Ikona</button>
+                <button type="button" data-presentation-add="contact">Zapytaj prowadzącego</button>
                 <button type="button" data-presentation-add="button">Przycisk z linkiem</button>
                 <button type="button" data-presentation-add="code">Blok kodu</button>
                 <button type="button" data-presentation-add="embed">Osadzony materiał</button>

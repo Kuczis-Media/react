@@ -31,11 +31,12 @@ ChemSourceGuides.register('presentation', api => {
     slide('liczby','Temperatura','blank',[heading('Ze stopni Celsjusza na kelwiny'),make('icon',7,26,10,19,{symbol:'K',groupId:'jednostki'}),
       make('formula',21,25,70,20,{mode:'math',expression:'T = t + 273.15',groupId:'jednostki',fontSize:30}),
       make('code',8,51,84,22,{language:'python',code:'kelvin = celsius + 273.15'}),
-      make('button',8,78,38,12,{label:'Wróć do kursu',href:'/members/'})]),
+      make('button',8,78,38,12,{label:'Wróć do kursu',href:'/members/'}),make('contact',50,78,42,12,{label:'Zapytaj prowadzącego'})]),
     slide('chemia','Reakcja','question',[heading('Czy liczba atomów się zgadza?'),make('formula',6,30,88,35,{expression:'2H2 + O2 -> 2H2O'})]),
     slide('test','Stan ciekły','quiz',[quiz('single_choice','Co jest cieczą?',{blockNextUntilCorrect:true,options:[{id:'a',text:'Deszcz',correct:true},{id:'b',text:'Lód',correct:false}]})]),
     slide('test2','Przykłady','quiz',[quiz('multiple_choice','Wskaż formy stałe.',{options:[{id:'a',text:'Grad',correct:true},{id:'b',text:'Para',correct:false},{id:'c',text:'Śnieg',correct:true}],explanation:'Grad i śnieg zawierają lód.'})]),
     slide('test3','Wzór','quiz',[quiz('short_text','Wpisz wzór wody.',{acceptedAnswers:['H2O','H₂O'],caseInsensitive:false})]),
+    ...ChemSourceGuides.tasks('presentation').map(({type,prompt,interaction,points},i)=>slide('test-'+i,'Ćwiczenie '+(i+1),'quiz',[quiz(type,prompt,{interaction,points})])),
     slide('wniosek','Podsumowanie','open-question',[quiz('open_answer','Opisz parowanie własnymi słowami.',{placeholder:'Podaj przykład i wyjaśnij go.'})],{aiScope:'off'})
   ];
   const build = (slides, settings={}) => api.createPresentation({presentationId:'woda',metadata:{title:'Woda i jej przemiany'},slides,settings});
@@ -58,6 +59,7 @@ Wymagaj type i elementId. slideId i elementId są unikalne w całym pliku. Geome
 - icon ma wymagany symbol do 12 znaków np. K, color #0d7a6a, background #dff4ef, fontSize 12–180 (56), borderRadius 0–80 (24).
 - formula wymaga expression w jednym wierszu do 1000. mode chemistry (domyślnie opakowane w \\\\ce) lub math z bezpiecznym TeX np. "\\\\frac{m}{V}". color #17233a, fontSize 12–140 (42).
 - table wymaga headers (1–8 wierszy tekstu po 160) i rows (1–20 tablic komórek po 240 o długości zgodnej z headers). headerColor #0d7a6a, accentColor #dff4ef, fontSize 8–48 (18).
+- contact to przycisk pytania do prowadzącego. Ustaw label do 120 znaków, color, background i borderRadius jak dla button. Nie podawaj href. Platforma sama dołączy link do slajdu. Opcjonalne contactDaily, contactWeekly i contactMonthly ograniczają liczbę nowych rozmów na kursanta z tego przycisku (0–9999, 0 wyłącza dany limit).
 - button ma label do 120 (Otwórz), wymagane href do 500 (HTTPS, /ścieżka, #kotwica lub mailto:), color #ffffff, background #0d7a6a, borderRadius 0–80 (14).
 - code ma wymagany code do 10000, language wiersz do 24 domyślnie pusty, color #e8eef8, background #101927, fontSize 8–48 (18). To przykład do czytania.
 - embed wymaga url HTTPS do 500. Dozwolone www.youtube.com lub www.youtube-nocookie.com /embed/ID, docs.google.com z /presentation/, /document/, /spreadsheets/ lub /forms/, drive.google.com/file/d/ID/preview. title do 180 (Osadzony materiał). Film demonstracyjny w ostatnim pliku pokazuje format, stosuj wyłącznie adres podany przez autora.

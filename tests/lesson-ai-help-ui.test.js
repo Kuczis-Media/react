@@ -30,7 +30,7 @@ async function player(t, settings, source) {
   const markdown = source || model.serializeLesson(model.createLesson(seed(settings)));
   w.ChemContentLibrary = { readLesson: async () => ({ content: markdown }), repositories: async () => [], list: async () => [] };
   w.ChemProgress = { load: async () => {}, record: () => null, materialId: (_, value) => value, update: async () => ({ saved: true }) };
-  ['assets/js/lesson-navigation.js', 'assets/js/study-search.js', 'assets/js/progressive-image.js', 'members/module/lesson/lesson-parser.js', 'assets/js/lesson-answer-ai.js'].forEach(file => w.eval(read(file)));
+  ['assets/js/google-media.js','assets/js/lesson-pdf.js','assets/js/lesson-board.js','assets/js/scored-questions.js','assets/js/notebook-model.js','assets/js/lesson-navigation.js', 'assets/js/study-search.js', 'assets/js/progressive-image.js', 'members/module/lesson/lesson-parser.js', 'assets/js/lesson-answer-ai.js'].forEach(file => w.eval(read(file)));
   await w.eval(read('members/module/lesson/script.js'));
   assert.equal(h.d.getElementById('error-state').hidden, true);
   return h;
@@ -192,4 +192,86 @@ test('Studio warns when final context reaches 48000 characters and keeps the exi
   const token = h.opened.at(-1).searchParams.get('lesson_context');
   assert.equal(JSON.parse(h.w.localStorage.getItem(`chem.lesson-ai-context.${token}`)).context.length, 48000);
   h.w.aiStudioTest.seed(seed()); assert.equal(h.d.querySelector('[data-lesson-ai-context-summary]').dataset.state, '');
+});
+
+test('lesson matching records the wrong and corrected pair arrays and awards points only once',async t=>{
+  const source=seed({});
+  source.slides[0].task={type:'matching',points:4,question:'Dopasuj stolice.'};
+  const h=await player(t,{},model.serializeLesson(model.createLesson(source)));
+  const {w,d}=h, calls=[];
+  w.ChemNotebook={rate:(ref,ok,value,kind)=>calls.push([ref.kind,ok,[...value],kind])};
+  function pair(a,b) {
+    d.querySelectorAll('.task-controls select').forEach((el,i)=>{el.value=[a,b][i];el.dispatchEvent(new w.Event('change',{bubbles:true}));});
+    d.querySelector('.task-submit').click();
+  }
+  pair('1','0'); assert.equal(d.querySelector('.task-submit').disabled,false);
+  pair('0','1'); assert.equal(d.querySelector('.task-submit').disabled,true);
+  assert.match(d.querySelector('.task-feedback').textContent,/4 pkt/);
+  assert.deepEqual(calls,[['lesson',false,['1','0'],'lesson'],['lesson',true,['0','1'],'lesson']]);
+});
+
+test('lesson tldraw opens on demand, keeps the same iframe across hiding and navigation, and never fills in the answer',async t=>{
+  const task={type:'number',question:'Ile to dwa razy trzy?',answers:['6']};
+  const source=model.serializeLesson(model.createLesson({title:'Notatki',filename:'pomoc.md',navigation:'free',slides:[
+    {blocks:[{type:'board',variant:'whiteboard',boardMode:'inline',button:'Licz na tablicy'}],task},
+    {blocks:[{type:'text',text:'Bez tablicy'}]},
+    {blocks:[{type:'board',variant:'whiteboard',boardMode:'auto'}]}
+  ]}));
+  const {w,d,opened}=await player(t,{},source);
+  const card=d.querySelector('#slide-card'), link=card.querySelector('[data-lesson-board]');
+  assert.equal(link.dataset.lessonBoard,'inline');
+  assert.equal(card.querySelector('iframe'),null);
+  const answer=card.querySelector('.task-controls input');
+  answer.value='3';answer.dispatchEvent(new w.Event('input',{bubbles:true}));
+  link.click();
+  const panel=card.querySelector('.lesson-scratchpad'), frame=panel.querySelector('iframe');
+  assert.equal(panel.hidden,false);assert.equal(link.getAttribute('aria-expanded'),'true');
+  assert.equal(frame.src,'https://www.tldraw.com/');
+  assert.equal(frame.referrerPolicy,'no-referrer');
+  assert.ok(frame.hasAttribute('sandbox'));assert.equal(opened.length,0);
+  assert.equal(answer.value,'3');
+  panel.querySelector('button').click();assert.ok(panel.classList.contains('is-large'));
+  panel.querySelector('button:last-child').click();assert.ok(panel.hidden);
+  link.click();assert.equal(panel.querySelector('iframe'),frame);
+  answer.value='6';answer.dispatchEvent(new w.Event('input',{bubbles:true}));card.querySelector('.task-submit').click();
+  d.querySelector('#next-button').click();await tick();
+  assert.ok(panel.hidden);assert.ok(frame.isConnected);
+  d.querySelector('#next-button').click();await tick();
+  assert.equal(panel.hidden,false);assert.equal(card.querySelector('iframe'),frame);
+  assert.equal(card.querySelectorAll('iframe').length,1);
+});
+
+test('lesson tldraw auto mode opens at step entry and legacy board links keep their target',async t=>{
+  const source=model.serializeLesson(model.createLesson({title:'Tablice',filename:'pomoc.md',slides:[{blocks:[
+    {type:'board',variant:'whiteboard',newTab:false},
+    {type:'board',variant:'bitpaper',path:'plan.json',newTab:true},
+    {type:'board',variant:'whiteboard',boardMode:'auto'}
+  ]}]}));
+  const {d}=await player(t,{},source);
+  const links=d.querySelectorAll('#slide-card .lesson-board-card');
+  assert.equal(links[0].target,'');assert.equal(links[0].dataset.lessonBoard,undefined);
+  assert.equal(links[1].target,'_blank');assert.match(links[1].href,/bitpaper\/\?path=plan\.json/);
+  assert.equal(links[2].getAttribute('aria-expanded'),'true');
+  assert.equal(d.querySelectorAll('#slide-card .lesson-scratchpad:not([hidden]) iframe').length,1);
+});
+
+test('lesson PDF preview preserves Drive keys, controls, reader limits and unloads on navigation',async t=>{
+  const drive='https://drive.google.com/file/d/DriveLessonPDF123/view?resourcekey=abc-001&usp=sharing';
+  const source=model.serializeLesson(model.createLesson({title:'Notatki',filename:'pomoc.md',slides:[
+    {blocks:[{type:'pdf',pdfId:drive,pdfMode:'drive',controls:false,protection:'1'},
+      {type:'pdf',pdfId:'DriveOtherPDF123',pdfMode:'drive',controls:true,protection:'3'}]},
+    {blocks:[{type:'pdf',pdfId:'DriveOtherPDF123',protection:'3'}]}
+  ]}));
+  const {d}=await player(t,{},source);
+  const [clean,normal]=d.querySelectorAll('.lesson-pdf-view');
+  assert.equal(clean.querySelector('iframe').src,'https://drive.google.com/file/d/DriveLessonPDF123/preview?resourcekey=abc-001');
+  assert.equal(clean.querySelector('.lesson-pdf-toolbar').hidden,true);
+  assert.ok(clean.querySelector('iframe').hasAttribute('sandbox'));
+  assert.equal(clean.querySelector('a'),null);
+  assert.equal(normal.querySelector('.lesson-pdf-toolbar').hidden,false);
+  assert.equal(normal.querySelector('a').href,'https://drive.google.com/file/d/DriveOtherPDF123/view');
+  assert.equal(normal.querySelector('iframe').hasAttribute('sandbox'),false);
+  d.querySelector('#next-button').click();await tick();
+  assert.equal(clean.querySelector('iframe'),null);
+  assert.match(d.querySelector('.lesson-pdf-card a').href,/module\/pdf\/\?id=DriveOtherPDF123&type=3/);
 });

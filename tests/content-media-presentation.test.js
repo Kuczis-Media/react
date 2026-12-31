@@ -776,3 +776,30 @@ test('selected media repositories survive presentation, exam and quiz model roun
   assert.equal(presentationCommon.normalizeDefinition(slides).slides[0].backgroundRepositoryId, 'biology');
   assert.equal(presentationCommon.normalizeDefinition(slides).slides[0].elements[0].repositoryId, 'biology');
 });
+
+test('lesson PDF writes are admin-only, immutable, bounded and separate from the photo library', async()=>{
+  const data=Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
+  const encoded=data.toString('base64'), writes=[];
+  const opts={config:configured,fetchImpl:async(url,request)=>{
+    assert.match(String(url),/lessons\/redoks\/documents\/[a-f0-9]{64}\.pdf/);
+    if(request.method!=='PUT')return response(data);
+    writes.push(JSON.parse(request.body));
+    return writes.length>1 ? response({},409) : response({content:{sha:'a'.repeat(40)}},201);
+  }};
+  const body={kind:'lesson_pdf',owner:'redoks.md',contentBase64:encoded,repositoryId:'default'};
+  assert.equal(contentFunction._test.validateMutationBody(body,'PUT').ok,true);
+  assert.equal(contentFunction._test.validateMutationBody({...body,path:'photos/test'},'PUT').ok,false);
+  assert.equal(contentFunction._test.validateMutationBody(body,'DELETE').ok,false);
+  const unauthorized=await contentFunction.handler({httpMethod:'PUT',body:JSON.stringify(body),headers:{'content-type':'application/json'}},{});
+  assert.ok([401,403].includes(unauthorized.statusCode));
+  const result=await repository.saveLessonPdf('redoks.md',encoded,opts);
+  assert.deepEqual(await repository.saveLessonPdf('redoks.md',encoded,opts),result);
+  assert.equal(writes[0].content,encoded);assert.equal(writes[0].sha,undefined);
+  const asset=await repository.readLessonPdf('redoks.md',result.reference,opts);
+  assert.equal(asset.mimeType,'application/pdf');assert.deepEqual(asset.buffer,data);
+  assert.equal(asset.sha.length,64);
+  await assert.rejects(repository.saveLessonPdf('../secret.md',encoded,opts),{code:'INVALID_CONTENT_FILENAME'});
+  await assert.rejects(repository.saveLessonPdf('redoks.md',Buffer.from('<html>').toString('base64'),opts),{code:'PDF_INVALID'});
+  await assert.rejects(repository.readLessonPdf('redoks.md','documents/../image.svg',opts),{code:'INVALID_PDF_REFERENCE'});
+  await assert.rejects(repository.readLessonPdf('redoks.md',result.reference,{...opts,fetchImpl:async()=>response(Buffer.from('%PDF-1.4\n%%EOF'))}),{code:'PDF_INVALID'});
+});

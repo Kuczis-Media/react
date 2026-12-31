@@ -4,11 +4,12 @@
   if (root) root.ChemPresentationStudioModel = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function createPresentationModel() {
   'use strict';
+  const scored = typeof module === 'object' && module.exports ? require('../../../assets/js/scored-questions.js') : globalThis.ChemScored;
 
   const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
   const SAFE_STABLE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
   const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
-  const ELEMENT_TYPES = Object.freeze(['text', 'heading', 'image', 'shape', 'formula', 'icon', 'table', 'button', 'code', 'embed', 'quiz']);
+  const ELEMENT_TYPES = Object.freeze(['text', 'heading', 'image', 'shape', 'formula', 'icon', 'table', 'button', 'contact', 'code', 'embed', 'quiz']);
   const LAYOUTS = Object.freeze(['blank', 'title', 'title-content', 'title-image', 'text-image', 'two-columns', 'image-full', 'quote', 'table', 'question', 'quiz', 'open-question', 'section']);
   const FONTS = Object.freeze(['inter', 'roboto', 'open-sans', 'montserrat', 'poppins', 'lato', 'nunito', 'arial', 'verdana', 'lora', 'merriweather', 'playfair', 'georgia', 'times', 'jetbrains-mono', 'source-code-pro', 'mono']);
   let sequence = 0;
@@ -94,6 +95,12 @@
     };
   }
 
+  function contactLimits(source) {
+    return Object.fromEntries(['contactDaily','contactWeekly','contactMonthly']
+      .filter(key => Number.isInteger(source[key]) && source[key] > 0 && source[key] <= 9999)
+      .map(key => [key, source[key]]));
+  }
+
   function createElement(typeOrSeed, maybeSeed = {}) {
     const source = typeof typeOrSeed === 'string' ? { ...maybeSeed, type: typeOrSeed } : { ...(typeOrSeed || {}) };
     const type = ELEMENT_TYPES.includes(source.type) ? source.type : 'text';
@@ -135,10 +142,10 @@
       accentColor: color(source.accentColor, '#dff4ef'),
       fontSize: clamp(source.fontSize, 18, 8, 48)
     };
-    if (type === 'button') return {
+    if (type === 'button' || type === 'contact') return {
       ...base,
-      label: line(source.label, 120) || 'Otwórz',
-      href: safeLink(source.href),
+      label: line(source.label, 120) || (type === 'contact' ? 'Zapytaj prowadzącego' : 'Otwórz'),
+      ...(type === 'button' ? { href: safeLink(source.href) } : contactLimits(source)),
       color: color(source.color, '#ffffff'),
       background: color(source.background, '#0d7a6a'),
       borderRadius: clamp(source.borderRadius, 14, 0, 80)
@@ -172,7 +179,9 @@
       if (source.quizType !== 'multiple_choice' && !options.some((o) => o.correct) && options.length > 0) options[0].correct = true;
       return {
         ...base,
-        quizType: ['single_choice', 'multiple_choice', 'short_text', 'open_answer'].includes(source.quizType) ? source.quizType : 'single_choice',
+        points: source.quizType === 'open_answer' ? 0 : Math.round(clamp(source.points,1,1,10000)),
+        ...(scored?.presentation.includes(source.quizType) ? { interaction:source.interaction || scored.create(source.quizType) } : {}),
+        quizType: ['single_choice', 'multiple_choice', 'short_text', 'open_answer', ...(scored?.presentation || [])].includes(source.quizType) ? source.quizType : 'single_choice',
         question: String(source.question ?? source.content ?? 'Wybierz poprawną odpowiedź:').replace(/\0/g, '').slice(0, 1000),
         options,
         acceptedAnswers: (Array.isArray(source.acceptedAnswers) ? source.acceptedAnswers : []).map(value => line(value, 300)).filter(Boolean).slice(0, 20),
@@ -273,7 +282,7 @@
         case 'table': return [item.headers, ...item.rows].map(row => row.join(' | ')).join('\n');
         case 'image': return item.alt && 'Ilustracja – ' + item.alt;
         case 'code': return item.code;
-        case 'button': return item.label;
+        case 'contact': case 'button': return item.label;
         case 'embed': return item.title;
         case 'quiz': return [item.question, ...(['single_choice', 'multiple_choice'].includes(item.quizType)
           ? item.options.map(option => option.text) : [])].join('\n');
@@ -423,7 +432,8 @@
         if (element.type === 'quiz') {
           const choice = ['single_choice', 'multiple_choice'].includes(element.quizType);
           if (!element.question.trim() || (choice && (element.options.length < 2 || !element.options.some(option => option.correct) || element.options.some(option => !option.text)))
-            || (element.quizType === 'short_text' && presentation.metadata.status === 'published' && !element.acceptedAnswers.length)) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', message: element.quizType === 'short_text' ? 'Wpisz przynajmniej jedną poprawną krótką odpowiedź.' : 'Uzupełnij pytanie i poprawne odpowiedzi quizu.' });
+            || (scored?.presentation.includes(element.quizType) && scored.validate(element.quizType,element.interaction))
+          || (element.quizType === 'short_text' && presentation.metadata.status === 'published' && !element.acceptedAnswers.length)) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', message: element.quizType === 'short_text' ? 'Wpisz przynajmniej jedną poprawną krótką odpowiedź.' : 'Uzupełnij pytanie i poprawne odpowiedzi quizu.' });
         }
         if (element.type === 'image' && !element.ref) {
           const raw = value?.slides?.[slideIndex]?.elements?.[elementIndex];
@@ -466,7 +476,17 @@
     return copy;
   }
 
+  function gradeQuiz(item, response) {
+    const result = evaluateQuiz(item,response);
+    const maximum = result.automatic ? item.points || 1 : 0;
+    return { ...result, maximum, points:result.passed ? maximum : 0 };
+  }
+
   function evaluateQuiz(item, response) {
+    if (scored?.presentation.includes(item.quizType)) return {
+      valid: scored.answered(item.quizType,item.interaction,response),
+      passed: scored.evaluate(item.quizType,item.interaction,response).correct, automatic:true
+    };
     const type = item.quizType || 'single_choice';
     if (type === 'multiple_choice') {
       const selected = new Set(Array.isArray(response) ? response : []);
@@ -486,7 +506,7 @@
   }
 
   return Object.freeze({
-    AI_CONTEXT_LIMIT, aiSettings, aiScope, aiContext, publicationAiErrors, normalizeSearch, slideSearchText, slideText, matchesSlide, slideLabel,
+    AI_CONTEXT_LIMIT, contactLimits, aiSettings, aiScope, aiContext, publicationAiErrors, normalizeSearch, slideSearchText, slideText, matchesSlide, slideLabel,
     ELEMENT_TYPES,
     FONTS,
     LAYOUTS,
@@ -496,7 +516,7 @@
     createPresentation,
     createSlide,
     duplicateSlide,
-    evaluateQuiz,
+    evaluateQuiz, gradeQuiz,
     parse,
     serialize,
     validate

@@ -340,3 +340,88 @@ test('a saved presentation behind a mandatory exercise needs a recorded visit',a
   put(storage.userKey(auth.userId),{});
   assert.equal((await call({action:'items'})).rows[0].unavailable,true);
 });
+
+test('Studio notebook shortcut opens the administrator controls and can save when the student module is disabled',async t=>{
+  const {call}=fixtures();
+  await configure(call,{enabled:false});
+  const read=file=>fs.readFileSync('public/members/module/studio/'+file,'utf8');
+  const dom=new JSDOM(read('notebook/index.html'),{runScripts:'outside-only',url:'https://course.test/members/module/studio/notebook/'});
+  const w=dom.window,d=w.document;
+  t.after(()=>w.close());
+  w.ChemAuth={ready:Promise.resolve({authenticated:true,session:{ok:true}})};
+  w.NotebookModel=M;
+  w.ChemNotebook={post:body=>call(body,asAdmin),announceConfig(){}};
+  w.eval(read('navigation.js'));
+  await w.eval(read('notebook/script.js'));
+  assert.equal(d.querySelector('form').hidden,false);
+  assert.equal(d.querySelector('#enabled').checked,false);
+  assert.equal(d.querySelector('#open').hidden,true);
+  assert.equal(d.querySelector('.studio-shell-nav [aria-current=page]').dataset.studioSection,'notebook');
+  assert.equal(d.querySelector('.studio-shell-mobile option:checked').dataset.section,'notebook');
+  assert.equal(new URL(d.querySelector('[data-studio-section=message-settings]').href).pathname,'/members/module/studio/messages/');
+  d.querySelector('#enabled').click();
+  assert.equal(d.querySelector('#save').disabled,false);
+  await d.querySelector('form').onsubmit({preventDefault(){}});
+  assert.equal((await call({action:'config'},asAdmin)).config.enabled,true);
+  assert.equal(d.querySelector('#open').hidden,false);
+  assert.equal(d.querySelector('#save').disabled,true);
+});
+
+test('scored interactions from live sources retain the mistake after correction and grade released exam snapshots only', async()=>{
+  const {call,events,save,op,ref,put,assets}=fixtures();
+  const exam=require('../netlify/exam-common');
+  const lesson=require('../public/members/module/studio/lesson-model');
+  const quiz=require('../public/members/module/studio/quiz-model');
+  const scored=require('../public/assets/js/scored-questions');
+  require('../public/members/module/studio/source-guides');
+  const tasks=globalThis.ChemSourceGuides.tasks;
+  const samples={
+    true_false:['0','1'], multiple_choice:[['0','2'],['1','0']], ordering:[['2','1','0'],['0','1','2']],
+    matching:[['1','0'],['0','1']], fill_blanks:[['lód'],['skraplanie']],slider:['-9','0'], hotspot:['0,0','50,36']
+  };
+  await save('preferences',{auto:{lesson:true,presentation:true,quiz:true,hard:true,exam:true}});
+  const sources=[];
+  const doc=lesson.createLesson({filename:'test.md',title:'Woda',navigation:'free',slides:tasks('lesson').map(q=>({
+    task:{type:q.type,question:q.prompt,interaction:q.interaction,points:q.points}
+  }))});
+  const md=lesson.serializeLesson(doc);
+  assets.set('lesson/test.md',md);
+  for(const s of parser.parseLesson(md,'test.md').slides) sources.push([ref('lesson','test.md',s.id),s.task.type,'lesson']);
+  const slides=tasks('presentation').map(({type,prompt,points,interaction},i)=>({
+    slideId:'slide-'+i,elements:[{elementId:'item-'+i,type:'quiz',quizType:type,question:prompt,points,interaction}]
+  }));
+  assets.set('presentation/pres',pres.createPresentation({presentationId:'pres',metadata,slides}));
+  for(const s of slides) sources.push([ref('presentation','pres',s.slideId,s.elements[0].elementId),s.elements[0].quizType,'presentation']);
+  for(const mode of ['quiz','deck']){
+    const questions=tasks('quiz').map(q=>({...q,questionId:'q-'+q.type}));
+    assets.set('quiz/'+mode,quiz.createQuiz({mode,quizId:mode,metadata:{...metadata,courseId:'test'},questions}));
+    for(const q of questions)sources.push([ref('quiz',mode,q.questionId),q.type,mode==='deck'?'hard':'quiz']);
+  }
+  const questions=tasks('exam').map(q=>({...q,questionId:'q-'+q.type}));
+  const def=exam.normalizeDefinition({examId:'test',status:'published',metadata:{name:'Sprawdzian'},questions,
+    resultVisibility:{studentResultVisible:true,feedbackMode:'after_submit',ownAnswers:true,correctAnswers:true}},'test');
+  const attemptId=crypto.randomUUID();
+  assets.set('exam/test',def);
+  put(exams.attemptKey('course','test','alice',attemptId),{attemptId,userId:'alice',definitionSnapshot:def,questions:def.questions,result:{questionResults:[]},status:'submitted'});
+  for(const q of questions)sources.push([ref('exam','test',q.questionId,attemptId),q.type,'exam']);
+  for(const [r,type,trigger] of sources){
+    const [wrong,right]=samples[type];
+    await events(op('rate',{ref:r,grade:1,correct:false,answer:wrong,trigger}));
+    const item=await call({action:'item',ref:r});
+    assert.equal(item.summary.gradable,true);
+    assert.equal(item.summary.points,2);
+    assert.equal(item.summary.bad,1);
+    assert.ok(scored.display(item.data,wrong));
+    if(r.kind==='exam'){
+      assert.equal(item.data.question.interaction.target,undefined);
+      assert.equal(item.data.question.interaction.x,undefined);
+      assert.equal((await call({action:'grade',ref:r,answer:right})).points,2);
+      assert.equal((await call({action:'grade',ref:r,answer:wrong})).points,0);
+    }
+    await events(op('rate',{ref:r,grade:3,correct:true,answer:right,practice:true}));
+    const updated=await call({action:'item',ref:r});
+    assert.deepEqual(updated.lastWrong,wrong);
+    assert.deepEqual(updated.answer,right);
+    assert.equal(updated.summary.lastWrong,undefined);
+  }
+});

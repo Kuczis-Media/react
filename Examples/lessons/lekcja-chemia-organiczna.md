@@ -618,6 +618,7 @@ title: Biała tablica NextMed
 description: Szkicuj wzory i rozwiązania bez wychodzenia z lekcji.
 button: Otwórz tablicę
 variant: whiteboard
+board_mode: inline
 path: 
 new_tab: false
 :::
@@ -633,16 +634,19 @@ new_tab: true
 
 :::contactform
 title: Zapytaj prowadzącego
-description: Otwiera wewnętrzny formularz kontaktowy platformy.
+description: Odpowiedź otrzymasz w swojej skrzynce na platformie.
 button: Napisz wiadomość
 internal: Pytanie do lekcji „Chemia organiczna” — slajd „Tablice i kontakt”.
+contact_id: tablice-pytanie
+daily_limit: 2
+weekly_limit: 5
 new_tab: false
 :::
 
 :::contactform
-title: Formularz w nowej karcie
-description: Ten wariant otwiera formularz osobno.
-button: Otwórz formularz
+title: Wiadomość w nowej karcie
+description: Ten wariant otwiera skrzynkę w osobnej karcie.
+button: Zadaj pytanie
 internal: Proszę o pomoc z materiałem o aldehydach i ketonach.
 new_tab: true
 :::
@@ -1155,4 +1159,130 @@ check_mode: all
 answer: etanal
 hint_json: "Końcówka nazwy: -al.\nW zadaniu liczbowym podaj liczbę atomów węgla w etanalu: 2."
 success_json: "Poprawnie!\nZachowaliśmy nowe wiersze."
+:::
+
+---
+
+<!-- chemdisk-step:{"id":"example-enters-multiple_choice","includeInLesson":"ON","requiredToAdvance":false,"condition":{"type":"next_click","materialId":"","minimumScore":0}} -->
+
+## Ćwiczenie z chemii
+
+:::question
+Woda i jej właściwości
+Wskaż pierwiastki wchodzące w skład wody.
+:::
+
+:::task
+type: multiple_choice
+label: Rozwiąż zadanie
+points: 2
+interaction_json: {"options":["Tlen","Wodór","Hel"],"correct":["0","1"]}
+:::
+
+---
+
+<!-- chemdisk-step:{"id":"example-enters-true_false","includeInLesson":"ON","requiredToAdvance":false,"condition":{"type":"next_click","materialId":"","minimumScore":0}} -->
+
+## Ćwiczenie z chemii
+
+:::question
+Woda i jej właściwości
+Woda jest związkiem chemicznym.
+:::
+
+:::task
+type: true_false
+label: Rozwiąż zadanie
+points: 2
+interaction_json: {"correct":"1"}
+:::
+
+---
+
+<!-- chemdisk-step:{"id":"example-enters-ordering","includeInLesson":"ON","requiredToAdvance":false,"condition":{"type":"next_click","materialId":"","minimumScore":0}} -->
+
+## Ćwiczenie z chemii
+
+:::question
+Woda i jej właściwości
+Ułóż etapy ogrzewania od lodu do pary.
+:::
+
+:::task
+type: ordering
+label: Rozwiąż zadanie
+points: 2
+interaction_json: {"items":["Lód","Woda ciekła","Para"]}
+:::
+
+---
+
+<!-- chemdisk-step:{"id":"example-enters-matching","includeInLesson":"ON","requiredToAdvance":false,"condition":{"type":"next_click","materialId":"","minimumScore":0}} -->
+
+## Ćwiczenie z chemii
+
+:::question
+Woda i jej właściwości
+Połącz pierwiastki z symbolami.
+:::
+
+:::task
+type: matching
+label: Rozwiąż zadanie
+points: 2
+interaction_json: {"pairs":[["Wodór","H"],["Tlen","O"]]}
+:::
+
+---
+
+<!-- chemdisk-step:{"id":"example-enters-fill_blanks","includeInLesson":"ON","requiredToAdvance":false,"condition":{"type":"next_click","materialId":"","minimumScore":0}} -->
+
+## Ćwiczenie z chemii
+
+:::question
+Woda i jej właściwości
+Uzupełnij opis.
+:::
+
+:::task
+type: fill_blanks
+label: Rozwiąż zadanie
+points: 2
+interaction_json: {"template":"Gaz zmienia się w ciecz przez {{}}.","blanks":[["skraplanie","kondensację"]]}
+:::
+
+---
+
+<!-- chemdisk-step:{"id":"example-enters-slider","includeInLesson":"ON","requiredToAdvance":false,"condition":{"type":"next_click","materialId":"","minimumScore":0}} -->
+
+## Ćwiczenie z chemii
+
+:::question
+Woda i jej właściwości
+Podaj temperaturę krzepnięcia czystej wody w °C przy normalnym ciśnieniu.
+:::
+
+:::task
+type: slider
+label: Rozwiąż zadanie
+points: 2
+interaction_json: {"min":-10,"max":10,"step":1,"target":0,"tolerance":1}
+:::
+
+---
+
+<!-- chemdisk-step:{"id":"example-enters-hotspot","includeInLesson":"ON","requiredToAdvance":false,"condition":{"type":"next_click","materialId":"","minimumScore":0}} -->
+
+## Ćwiczenie z chemii
+
+:::question
+Woda i jej właściwości
+Zaznacz środek atomu tlenu.
+:::
+
+:::task
+type: hotspot
+label: Rozwiąż zadanie
+points: 2
+interaction_json: {"image":"/assets/water-molecule.svg","alt":"Model cząsteczki wody","x":50,"y":36,"radius":8}
 :::

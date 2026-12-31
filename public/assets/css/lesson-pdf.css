@@ -1,0 +1,42 @@
+.lesson-pdf-view {
+  box-sizing:border-box; width:100%; min-width:0; max-width:100%;
+  margin:1.1rem auto; border:1px solid var(--line,var(--chem-line,#d4dde4));
+  border-radius:12px; overflow:hidden; background:var(--surface,var(--chem-surface,#fff));
+  color:var(--text,var(--chem-text,#213340)); text-align:left; font:500 .92rem/1.45 system-ui,sans-serif;
+}
+.lesson-pdf-view [hidden] {display:none!important}
+.lesson-pdf-view .lesson-pdf-toolbar,.lesson-pdf-view .lesson-pdf-nav,.lesson-pdf-view>p[role=status] {
+  margin:0; display:flex; flex-wrap:wrap; gap:.45rem; align-items:center;
+}
+.lesson-pdf-view .lesson-pdf-toolbar,.lesson-pdf-view>p[role=status],.lesson-pdf-view>small,.lesson-pdf-view>strong {padding:.6rem .75rem;}
+.lesson-pdf-toolbar strong {margin-right:auto; min-width:0; overflow-wrap:anywhere; font-size:.94rem;}
+.lesson-pdf-view :is(button,input[type=number],a) {
+  display:inline-flex; align-items:center; justify-content:center;
+  cursor:pointer; padding:.38rem .63rem; min-height:40px; box-sizing:border-box; font:inherit;
+  background:transparent; color:inherit; border:1px solid var(--line,var(--chem-line,#ccd6db)); border-radius:8px;
+}
+.lesson-pdf-view button {min-width:40px}
+.lesson-pdf-view button:disabled {opacity:.42;cursor:default}
+.lesson-pdf-view button:hover:enabled {background:color-mix(in srgb,currentColor 7%,transparent)}
+.lesson-pdf-view input[type=number] {cursor:text; width:4.15rem; min-width:0; padding:.35rem; text-align:center}
+.lesson-pdf-view :focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+.lesson-pdf-view .lesson-pdf-stage {
+  display:block; min-width:0; width:100%; overflow:auto;
+  max-height:76vh; max-height:76dvh; background:#eceff3;
+  overscroll-behavior-x:contain; position:relative;
+}
+.lesson-pdf-view .lesson-pdf-stage iframe {
+  display:block; position:static; width:100%; height:clamp(340px,69vh,920px);
+  height:clamp(340px,69dvh,920px); border:0;
+}
+.lesson-pdf-view .lesson-pdf-stage canvas {display:block; max-width:none; height:auto; margin:0; cursor:pointer;}
+.lesson-pdf-view>small {display:block;}
+.lesson-pdf-view:fullscreen {display:flex;flex-direction:column;margin:0;border:0;border-radius:0}
+.lesson-pdf-view:fullscreen .lesson-pdf-stage {flex:1;max-height:none;}
+.lesson-pdf-view:fullscreen .lesson-pdf-stage iframe {height:100%;}
+@media(max-width:540px) {
+  .lesson-pdf-view .lesson-pdf-toolbar {padding:.5rem;}
+  .lesson-pdf-view .lesson-pdf-nav {gap:.22rem}
+  .lesson-pdf-nav button {padding:.3rem; min-width:35px}
+  .lesson-pdf-toolbar strong {flex-basis:100%}
+}

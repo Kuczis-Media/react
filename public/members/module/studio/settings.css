@@ -30,7 +30,20 @@ p,small{display:block;margin-top:5px}
 .fields label{display:grid;gap:6px;font-size:14px}
 footer:has(#save:enabled){position:sticky}footer{bottom:10px;justify-content:flex-end;box-shadow:var(--chem-shadow-sm);flex-wrap:wrap;gap:10px;padding-block:12px}
 #status{margin-right:auto;flex:1 1 200px}
-#status[data-error=true]{color:var(--chem-danger)}
+#status[data-error=true],footer [role=alert]{color:var(--chem-danger)}
+footer [role=alert]:empty,footer #status:empty{display:none}
+footer [role=alert]{flex-basis:100%}
+.settings [aria-labelledby="limits-title"]{margin-top:16px}
+.settings .inline small{margin-top:2px;font-size:13px}
 #save{background:var(--chem-primary);color:var(--chem-surface);border-color:transparent}
 :focus-visible{outline:2px solid var(--chem-primary);outline-offset:3px}
-@media(max-width:550px){section,footer{padding:14px}.heading{gap:6px}.toggle{gap:12px}footer{bottom:0}#status{flex-basis:100%}}
+@media(max-width:550px){
+  section,footer{padding:14px}
+  .heading{gap:6px}
+  .toggle,.inline{gap:10px}
+  .settings h1,.inline span{overflow-wrap:anywhere}
+  .inline input{font-size:16px}
+  footer{bottom:0}
+  footer button{flex-grow:1}
+  #status{flex-basis:100%}
+}

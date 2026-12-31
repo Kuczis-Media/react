@@ -11,6 +11,7 @@ ChemSourceGuides.register('exam', api => {
     { type:'ordering',prompt:'Ułóż etapy ogrzewania od lodu do pary.',items:[{itemId:'gaz',text:'Para'},{itemId:'lod',text:'Lód'},{itemId:'ciecz',text:'Woda ciekła'}],correctOrder:['lod','ciecz','gaz'] },
     { type:'fill_blanks',prompt:'Wpisz nazwy przemian.',template:'Lód przechodzi w wodę przez {{pierwsza}}, a woda w lód przez {{druga}}.',
       blanks:[{blankId:'pierwsza',acceptedAnswers:['topnienie']},{blankId:'druga',acceptedAnswers:['krzepnięcie','zamarzanie']}] },
+    ...ChemSourceGuides.tasks('exam'),
     { type:'open_answer',prompt:'**Uzasadnij**, dlaczego chłodna szyba pokrywa się kroplami.',
       promptFormat:{font:'serif',size:'large',color:'#154e51'},gradingMode:'ai',points:2,answerKey:'Para wodna w powietrzu ochładza się przy szybie i skrapla po osiągnięciu punktu rosy.',
       aiInstruction:'1 punkt za ochłodzenie, 1 za powiązanie ze skraplaniem pary wodnej.',timeLimitSeconds:240 }

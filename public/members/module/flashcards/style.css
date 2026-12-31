@@ -58,13 +58,15 @@ html[data-theme="dark"] .flashcards-badge-hard { color: #ffafa5; }
 .flashcards-bulk-select-all { color: var(--fc-primary); border: 0; background: none; padding: 5px 0; text-decoration: underline; }
 .flashcards-cards-container { display: grid; gap: 8px; }
 .flashcards-card-row { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 14px; padding: 15px 16px; border: 1px solid var(--fc-line); border-radius: 10px; background: var(--fc-surface); align-items: start; }
+.flashcards-card-row:has(.mail-question) .flashcards-row-actions { grid-column: 2 / -1; gap: 6px 12px; }
+.flashcards-card-row .mail-question { margin: 0; font-size: 13px; }
 .flashcards-card-row > input { width: 17px; height: 17px; accent-color: var(--fc-primary); margin: 5px 0 0; }
 .flashcards-card-row details { min-width: 0; }
 .flashcards-card-row summary { display: flex; justify-content: space-between; gap: 15px; align-items: baseline; cursor: pointer; list-style: none; }
 .flashcards-card-row summary::-webkit-details-marker { display: none; }
 .flashcards-row-title { font-size: .9rem; font-weight: 550; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .flashcards-card-row details[open] .flashcards-row-title { white-space: normal; overflow-wrap: anywhere; }
-.flashcards-row-actions { display: flex; gap: 12px; align-items: center; font-size: .78rem; padding-top: 3px; }
+.flashcards-row-actions { display: flex; flex-wrap: wrap; min-width: 0; gap: 12px; align-items: center; font-size: .78rem; padding-top: 3px; }
 .flashcards-card-reset-btn { padding: 0; border: 0; color: var(--fc-muted); background: none; font-size: .78rem; }
 .flashcards-detail-body, .flashcards-card-row .io-card { margin-top: 18px; border-top: 1px solid var(--fc-line); padding-top: 16px; overflow-wrap: anywhere; }
 .flashcards-detail-body h4 { color: var(--fc-muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; }

@@ -1,4 +1,5 @@
 'use strict';
+const scored = require('../public/assets/js/scored-questions.js');
 
 const openAnswerGrader = require('./open-answer-grader.js');
 const practice = require('../public/assets/js/quiz-practice.js');
@@ -7,7 +8,7 @@ const occlusion = require('../public/assets/js/quiz-occlusion-model.js');
 const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const SAFE_STABLE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
-const QUESTION_TYPES = new Set(['single', 'multiple', 'true_false', 'text', 'open', 'flashcard', 'image_occlusion']);
+const QUESTION_TYPES = new Set(['single', 'multiple', 'true_false', 'text', 'open', 'flashcard', 'image_occlusion', ...scored.quiz]);
 
 function object(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -52,9 +53,13 @@ function validateDefinition(value, expectedQuizId = '') {
     ids.add(question.questionId);
     if (question.tags !== undefined && (!Array.isArray(question.tags) || question.tags.length > 20 || question.tags.some((tag) => !string(tag, 60, true)))) return invalid();
     if (!QUESTION_TYPES.has(question.type) || !string(question.prompt, 3000, question.type !== 'flashcard')) return invalid();
-    if ((question.aiHelpEnabled !== undefined && typeof question.aiHelpEnabled !== 'boolean')
+    if (['contactDaily','contactWeekly','contactMonthly'].some(key => question[key] !== undefined &&
+      (!Number.isInteger(question[key]) || question[key] < 0 || question[key] > 9999))) return invalid();
+    if ((question.contactEnabled !== undefined && typeof question.contactEnabled !== 'boolean')
+      || (question.aiHelpEnabled !== undefined && typeof question.aiHelpEnabled !== 'boolean')
       || (question.aiIncludeContent !== undefined && typeof question.aiIncludeContent !== 'boolean')
       || (question.aiContext !== undefined && !string(question.aiContext, 16_000))) return invalid();
+    if (scored.quiz.includes(question.type) && scored.validate(question.type, question.interaction)) return invalid();
     if (value.mode === 'deck' && !practice.DECK_TYPES.includes(question.type)) return invalid();
     if (!Number.isFinite(question.points) || question.points < 0 || question.points > 10_000 || typeof question.required !== 'boolean') return invalid();
     if (!validImage(question.image, published) || !string(question.explanation, 3000)) return invalid();

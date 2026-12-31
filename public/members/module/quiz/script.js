@@ -190,6 +190,10 @@
       if(part.studyKey && b.tagName) b.title+=' · '+part.studyKey;
       box.append(b);
     }
+    if (q.contactEnabled && window.ChemMessages) {
+      const first=q.type==='image_occlusion'?window.ChemStudyScheduler.cards([q])[0]:q;
+      if (first) box.append(window.ChemMessages.button(bookRef(first),q.prompt || q.front?.text));
+    }
     return box;
   }
   function renderQuestion(question, index) {
@@ -216,7 +220,9 @@
       image.dataset.quizMediaRepository = question.image.repositoryId || '';
       fieldset.append(image);
     }
-    if (question.type === 'open') {
+    if (window.ChemScored?.quiz.includes(question.type)) {
+      fieldset.append(window.ChemScored.control(question.type,question.interaction,state.answers[question.questionId],v=>recordAnswer(question.questionId,v)));
+    } else if (question.type === 'open') {
       const input = create(question.multiline === false ? 'input' : 'textarea', 'quiz-player-text quiz-player-open-answer');
       if (question.multiline !== false) input.rows = 7;
       input.maxLength = 8000; input.autocomplete = 'off';
@@ -291,7 +297,8 @@
   function recordAnswer(id, value) {
     if (state.controlsLocked) return;
     state.answers[id] = value;
-    const complete = typeof value === 'string' ? Boolean(value.trim()) : Boolean(value?.length);
+    const question = progressQuestions.find(q=>q.questionId===id);
+    const complete = question && isAnswered(question,value);
     if (answered.has(id) === complete) return;
     if (complete) answered.add(id); else answered.delete(id);
     elements.validation.textContent = '';
@@ -406,12 +413,22 @@
     if (elements.form.dataset.reactView) return state.answers[question.questionId] ?? (['text', 'open'].includes(question.type) ? '' : []);
     const fieldset = elements.form.querySelector(`[data-question-id="${question.questionId}"]`);
     if (!fieldset) return [];
+    if (window.ChemScored?.quiz.includes(question.type)) return fieldset.querySelector('.sq-control')?.read();
     if (['text', 'open'].includes(question.type)) return fieldset.querySelector('[data-answer-text]')?.value || '';
     return Array.from(fieldset.querySelectorAll('input:checked')).map((input) => input.value);
   }
 
   function isAnswered(question, answer) {
+    if (window.ChemScored?.quiz.includes(question.type)) return window.ChemScored.answered(question.type,question.interaction,answer);
     return ['text', 'open'].includes(question.type) ? Boolean(normalized(answer)) : Array.isArray(answer) && answer.length > 0;
+  }
+
+  function refreshInteractions(locked) {
+    for (const q of state.questions) {
+      if (!window.ChemScored?.quiz.includes(q.type)) continue;
+      const previous = elements.form.querySelector(`[data-question-id="${q.questionId}"] .sq-control`);
+      previous?.replaceWith(window.ChemScored.control(q.type,q.interaction,state.answers[q.questionId],v=>recordAnswer(q.questionId,v),locked));
+    }
   }
 
   function lockControls(locked) {
@@ -424,6 +441,7 @@
     }
     elements.form.querySelectorAll('input, textarea').forEach((input) => { if (!input.closest('.quiz-flashcard-ai')) input.disabled = locked; });
     elements.form.querySelectorAll('.assessment-equation-trigger').forEach((button) => { button.disabled = locked; });
+    refreshInteractions(locked);
     elements.check.disabled = locked;
   }
 
@@ -689,6 +707,7 @@
     elements.form.querySelectorAll('.quiz-player-feedback').forEach((feedback) => { feedback.hidden = true; });
     elements.form.querySelectorAll('.assessment-equation-trigger').forEach((button) => { button.disabled = false; });
     elements.form.querySelectorAll('.quiz-practice-feedback, [data-local-answer-key]').forEach((key) => key.remove());
+    refreshInteractions(false);
     }
     elements.result.hidden = true;
     elements.retry.hidden = true;

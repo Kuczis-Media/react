@@ -66,11 +66,11 @@ netlify.toml                           # publikacja, nagłówki i ochrona /membe
 tests/                                 # testy auth i Netlify Functions
 ```
 
-To nie jest aplikacja SPA ani projekt wymagający własnego, stale uruchomionego serwera. Netlify publikuje katalog `public`, a pliki z `netlify/functions` uruchamia na żądanie jako funkcje serverless. Profile i role przechowuje Identity, zgłoszenia — Netlify Forms, aktywny Markdown edytora — Netlify Blobs, a lekcje, prompty i definicje egzaminów — osobne prywatne repozytorium GitHub odczytywane wyłącznie przez Functions.
+To nie jest aplikacja SPA ani projekt wymagający własnego, stale uruchomionego serwera. Netlify publikuje katalog `public`, a pliki z `netlify/functions` uruchamia na żądanie jako funkcje serverless. Profile i role przechowuje Identity, zgłoszenia publiczne — Netlify Forms, prywatne rozmowy — Netlify Blobs, aktywny Markdown edytora — Netlify Blobs, a lekcje, prompty i definicje egzaminów — osobne prywatne repozytorium GitHub odczytywane wyłącznie przez Functions.
 
 ## Zeszyt błędów
 
-Kursant korzysta z `/members/module/notebook/`. Administrator konfiguruje moduł w **Studio → Zarządzanie → Zeszyt błędów** pod `/members/module/studio/notebook/`. [Instrukcja użytkownika](instrukcja.md#zeszyt-błędów) obejmuje też ręczne pozycjonowanie kafelka. Domyślnie są włączone dostęp, skrót, testy i możliwość korzystania z pomocy AI. Automatyczny zapis wymaga decyzji kursanta. Generowanie przez AI wymaga decyzji administratora.
+Kursant korzysta z `/members/module/notebook/`. Administrator konfiguruje moduł w **Studio → Ustawienia zeszytu błędów** pod `/members/module/studio/notebook/`. [Instrukcja użytkownika](instrukcja.md#zeszyt-błędów) obejmuje też ręczne pozycjonowanie kafelka. Domyślnie są włączone dostęp, skrót, testy i możliwość korzystania z pomocy AI. Automatyczny zapis wymaga decyzji kursanta. Generowanie przez AI wymaga decyzji administratora.
 
 - Endpoint `POST /.netlify/functions/notebook` stosuje kontrolę pochodzenia, sesji kursanta i zgodności właściciela z kontem w Identity. Funkcja korzysta z istniejących zmiennych `SITE_ID` i `NETLIFY_API_TOKEN` oraz magazynu `chemdisk-progress`. Ustawienia `config/notebook-v1` może zmieniać tylko rola `admin`. Zapis wymaga aktualnej rewizji konfiguracji. Wyłączenie modułu blokuje prywatne operacje po stronie serwera.
 - Dane konta znajdują się pod `notebook/v1/<base64url(userId)>/`. Pliki `items/00…63` przechowują wpisy według źródła. Osobne dokumenty obejmują `preferences`, `plan`, `sets/<id>`, `sessions/<id>`, indeksy `history/00…63` i prywatne `generated/<id>`. Wpis zawiera identyfikator, metadane do wyszukiwania, notatkę, statystyki, stan harmonogramu, ostatnią odpowiedź i 40 ostatnich ocen. Pełne odpowiedzi z testów są w sesjach. Zmiany używają warunkowych zapisów Blobs, identyfikatorów zdarzeń i znaczników czasu. Zamkniętych sesji nie można nadpisać.
@@ -164,7 +164,7 @@ Dodanie `chemdisk.pl` jako domeny własnej do tej samej witryny nie zmienia dany
 
 W logu deployu sprawdź również etap post-processingu: Netlify powinien potwierdzić regułę limitu wywołań funkcji `chat`. Platformowy limit per IP jest uzupełniony limitem per konto wewnątrz funkcji.
 
-Formularz kontaktowy jest oznaczony `data-netlify="true"` i korzysta z Netlify Forms oraz reCAPTCHA. Netlify musi przetworzyć stronę podczas deployu, aby formularz pojawił się w panelu witryny.
+Formularz kontaktowy na stronie głównej jest oznaczony `data-netlify="true"` i korzysta z Netlify Forms oraz reCAPTCHA. Netlify musi przetworzyć stronę podczas deployu, aby formularz pojawił się w panelu witryny.
 
 ## Prywatne repozytoria materiałów
 
@@ -491,7 +491,9 @@ Panel pokazuje termin aktywnej roli czasowej. Po wygaśnięciu roli nadanej ręc
 
 Panel administracyjny wymaga środowiska Netlify Functions (`netlify dev` lub deployu), ponieważ lokalne otwarcie statycznego HTML nie dostarcza serwerowego kontekstu Identity. Jeśli kontekst administratora Identity nie jest dostępny, endpoint kończy żądanie bezpiecznym błędem `503` zamiast wykonywać operację bez weryfikacji.
 
-Zakładka **Formularze** pokazuje formularze przetworzone przez Netlify Forms, np. `members-contact` oraz publiczny `contact`. Nie pobiera odpowiedzi z osadzonych Google Forms — te pozostają w Google Forms/Sheets. Przycisk **Pobierz wszystko** pobiera jeden plik JSON zawierający wszystkie formularze Netlify i wszystkie strony ich odpowiedzi; podpisane tokeny służące do usuwania nie trafiają do eksportu. Panel widoku stronicuje odpowiedzi po 50 i wczytuje maksymalnie 100 stron; po przekroczeniu tego zakresu przerywa z jawnym błędem zamiast pokazywać niepełną listę. Każde usunięcie wymaga potwierdzenia, a funkcja wydaje dla konkretnego zgłoszenia podpisany token ważny przez 15 minut. Po jego wygaśnięciu odśwież listę przed ponowieniem; `NETLIFY_API_TOKEN` nigdy nie trafia do przeglądarki.
+**Wiadomości od kursantów** w Studio otwierają wspólną skrzynkę administratorów. Osobny przycisk **Ustawienia wiadomości** prowadzi do `/members/module/studio/messages/`, gdzie można zmienić limity bez otwierania rozmów. Kursant widzi swoje rozmowy w sekcji **Wiadomości**. Klocki w lekcjach, prezentacjach, quizach i fiszkach opisuje rozdział 27 w [instrukcji](instrukcja.md). Funkcja `messages` wymaga tych samych `SITE_ID` i `NETLIFY_API_TOKEN` co postępy. Rozmowy są w `chemdisk-progress/messages/v1/`. Każdy wątek ma oddzielny dokument. Listy zawierają skróty z osobnymi znacznikami odczytu. Zapis warunkowy chroni przed utratą równoczesnych odpowiedzi, a identyfikator wysyłki pozwala bez duplikatów ponowić zapis i uzupełnić indeksy po przerwaniu połączenia. Zamknięcie wątku nie usuwa danych.
+
+Zakładka **Formularze Netlify** pokazuje odpowiedzi z publicznego formularza `contact` oraz wcześniejsze zgłoszenia `members-contact` zachowane w Netlify Forms. Nie pobiera odpowiedzi z osadzonych Google Forms — te pozostają w Google Forms/Sheets. Przycisk **Pobierz wszystko** pobiera jeden plik JSON zawierający wszystkie formularze Netlify i wszystkie strony ich odpowiedzi; podpisane tokeny służące do usuwania nie trafiają do eksportu. Panel widoku stronicuje odpowiedzi po 50 i wczytuje maksymalnie 100 stron; po przekroczeniu tego zakresu przerywa z jawnym błędem zamiast pokazywać niepełną listę. Każde usunięcie wymaga potwierdzenia, a funkcja wydaje dla konkretnego zgłoszenia podpisany token ważny przez 15 minut. Po jego wygaśnięciu odśwież listę przed ponowieniem; `NETLIFY_API_TOKEN` nigdy nie trafia do przeglądarki.
 
 ## Edycja dashboardu
 
@@ -575,7 +577,7 @@ Usunięcie definicji wymaga aktualnego SHA i potwierdzenia. Gdy materiał ma lok
 
 Studio udostępnia kreatory treści oraz bezpośrednie wejścia **Obrazy lekcji**, **Strona i wygląd** i administracyjny panel **AI / Modele**:
 
-- **Dashboard Builder** — przeciąganie sekcji, harmonijek poziomów 3–6, organizerów sekwencyjnych, tekstów, komunikatów i kart modułów, w tym natywnego quizu oraz formularza kontaktowego zapisującego odpowiedzi w Netlify Forms. Organizer numeruje umieszczone w nim moduły i odblokowuje każdy następny dopiero po ukończeniu wcześniejszych. Do istniejącej harmonijki można dodać osobny organizer przyciskiem **+1→** albo akcją w inspektorze; można też przełączyć całą harmonijkę na tryb sekwencyjny. Każdą dużą sekcję oraz każdą zagnieżdżoną harmonijkę można tymczasowo zwinąć strzałką w jej nagłówku, aby skrócić obszar roboczy; nie zmienia to jej ustawienia dla kursanta. Inspektor konfiguruje ID lub link materiału, wariant kalkulatora/tablicy, tryb ochrony `type`, plik lekcji, quiz, prompt czatu, notatkę kontaktową albo bezpieczny własny link. Selektor przełącza przeszukiwane repozytorium, a karta zapamiętuje jego `id`, więc identyczne nazwy plików nie kolidują;
+- **Dashboard Builder** — przeciąganie sekcji, harmonijek poziomów 3–6, organizerów sekwencyjnych, tekstów, komunikatów i kart modułów, w tym natywnego quizu oraz odnośnika do prywatnej skrzynki wiadomości. Organizer numeruje umieszczone w nim moduły i odblokowuje każdy następny dopiero po ukończeniu wcześniejszych. Do istniejącej harmonijki można dodać osobny organizer przyciskiem **+1→** albo akcją w inspektorze; można też przełączyć całą harmonijkę na tryb sekwencyjny. Każdą dużą sekcję oraz każdą zagnieżdżoną harmonijkę można tymczasowo zwinąć strzałką w jej nagłówku, aby skrócić obszar roboczy; nie zmienia to jej ustawienia dla kursanta. Inspektor konfiguruje ID lub link materiału, wariant kalkulatora/tablicy, tryb ochrony `type`, plik lekcji, quiz, prompt czatu, notatkę kontaktową albo bezpieczny własny link. Selektor przełącza przeszukiwane repozytorium, a karta zapamiętuje jego `id`, więc identyczne nazwy plików nie kolidują;
 - **Lesson Builder** — układanie slajdów oraz bloków nagłówka, tekstu, obrazu z Media Managera lub starszego HTTPS, wideo YouTube, osadzonych prezentacji Google Slides, listy, tabeli, cytatu, calloutu, kodu, stylowanej sekcji, harmonijki, wzorów, pomocy AI, tablic interaktywnych, formularza kontaktowego i estetycznych kafelków z linkiem. Slajd może korzystać ze zgodnego wstecznie układu automatycznego albo swobodnego płótna 16:9: zaznaczony klocek przeciąga się po podglądzie i skaluje czterema uchwytami, a dokładne X, Y, szerokość i wysokość pozostają dostępne w inspektorze. Na telefonie płótno przechodzi w bezpieczny układ pionowy. Obrazy wybiera się lub wgrywa przez Media Manager; w układzie automatycznym nadal działa szybki uchwyt szerokości. Tabela ma od 2 do 8 kolumn, do 30 wierszy, opcjonalny podpis i wyrównanie; w odtwarzaczu przewija się poziomo na wąskim ekranie. Dedykowany wizualny kreator równań działa podobnie do uproszczonego edytora z Worda: ma gotowe szablony, palety symboli, klikalne strzałki, osobne pola substratów i produktów, warunki nad i pod strzałką oraz bieżący podgląd. Przy pytaniu jest dodatkowa paleta H₂O, CO₂, H₂SO₄, NH₄⁺, SO₄²⁻ oraz przyciski indeksu dolnego i górnego. Każdy slajd może osobno wyłączyć animację albo użyć zanikania, ruchu w górę, ruchu z boku lub miękkiego przybliżenia. Do slajdu można dodać pytanie tekstowe, liczbowe, wyboru, ABCD, luki z listą albo luki wpisywane ręcznie. Materiały z repozytorium wybiera się z własnych, przeszukiwalnych kart pokazujących tytuł i nazwę pliku zamiast z systemowego `datalist`. Lekcję można wyszukać, wczytać, zapisać, zaktualizować albo usunąć w repozytorium wybranym z listy;
 - **Quiz Builder** — tworzenie samodzielnych quizów z pytaniami jednokrotnego i wielokrotnego wyboru, prawda/fałsz oraz odpowiedzią tekstową. Builder ma lokalny autosave, walidację, interaktywny podgląd z punktacją, próg zaliczenia, wyjaśnienia, obrazy z Media Managera oraz jawne akcje **Zapisz draft** i **Opublikuj**. Definicja trafia do `quizzes/<quizId>/quiz.json`; backend ponownie sprawdza schemat, stabilne ID i referencje mediów przed zapisem. Dashboard Builder wybiera quiz z biblioteki, a `/members/module/quiz/` udostępnia uczniowi wyłącznie wersję opublikowaną, zapisuje wynik, zaliczenie i liczbę prób w centralnym postępie;
 - **Prompt Builder** — tworzenie pojedynczego promptu `.json` lub zestawu ponumerowanych instrukcji `.txt`. Builder waliduje numery punktów, limity treści i format, pokazuje gotowe źródło oraz obsługuje ten sam ręczny, repozytoryjny i wielorepozytoryjny obieg co lekcje;
@@ -611,9 +613,23 @@ Studio nie wykonuje cichego automatycznego zapisu do GitHuba. Autosave zapisuje 
 
 Odtwarzacz lekcji odrzuca plik większy niż 512 KiB lub zawierający ponad 100 slajdów. Builder pilnuje liczby slajdów, lecz obecnie nie blokuje pobrania tylko dlatego, że wynikowy Markdown przekroczył limit bajtów odtwarzacza. Przed wysłaniem bardzo dużej lekcji sprawdź rozmiar, np. `wc -c lessons/nazwa.md`, i utrzymaj go poniżej 524 288 bajtów.
 
-Klocek **Google Slides** przyjmuje ID, standardowy link `docs.google.com/presentation/d/...`, link opublikowany `.../d/e/...` albo link pliku z Dysku. Eksport zapisuje wyłącznie zweryfikowane ID, tryb publikacji i tytuł w dyrektywie `:::googleslides`; odtwarzacz osadza prezentację w responsywnym iframe z ograniczonym sandboxem. Plik nadal musi być udostępniony odbiorcom kursu.
+Klocek **Google Slides** przyjmuje ID, standardowy link `docs.google.com/presentation/d/...`, link opublikowany `.../d/e/...` albo link pliku z Dysku. Eksport zapisuje ID, tryb publikacji, ustawienie kontrolek i tytuł w dyrektywie `:::googleslides`. Odtwarzacz osadza prezentację w responsywnym iframe z ograniczonym sandboxem. Plik nadal musi być udostępniony odbiorcom kursu.
 
-Na jednym slajdzie może znajdować się najwyżej jedno zadanie. Pytanie można dodać bezpośrednio z pustego slajdu, a następnie wpisać każdą opcję osobno i wskazać poprawną znakiem ✓. Quiz ABCD wymaga czterech opcji; pytanie `choice` co najmniej dwóch, a graficzne pole Studio zachowuje maksymalnie osiem. Przy lukach każde pole zwykłego tekstu ma przycisk **Dodaj lukę tutaj**. Studio pokazuje kolejność fragmentów i luk jako osobne kontrolki, a poprawną odpowiedź ustawia się na karcie danej luki. Dla luk tekstowych można ustawić sprawdzanie każdej luki osobno albo wszystkich naraz. Opcje i aliasy odpowiedzi nie mogą zawierać separatora `|`. Kontenery `:::style` i `:::accordion` muszą mieć treść i nie mogą zawierać kolejnego kontenera tego typu. Dla obrazu przycisk **Wybierz z Media Managera** zapisuje referencję, ALT, szerokość i wyrównanie w ścisłej dyrektywie `:::image`; odtwarzacz pobiera prywatny plik dopiero po uwierzytelnieniu. Kafelek z linkiem przyjmuje adresy `http`, `https`, `mailto`, kotwice i wewnętrzne ścieżki `/...`; niebezpieczne protokoły są odrzucane. Klocek formularza otwiera chroniony `/members/module/contact/`, może dołączyć maksymalnie 240 znaków treści wstępnej i zapisuje wysłane wiadomości w Netlify Forms. Klocek AI może opcjonalnie wskazać prompt `.json` lub punkt z `.txt` w wybranym repozytorium. Klocek tablicy otwiera `/members/module/whiteboard/` albo `/members/module/bitpaper/`; dla BitPaper może przekazać bezpieczną nazwę planszy `.json`. Przejście jest zapisywane osobno w każdym slajdzie, a systemowe `prefers-reduced-motion` wyłącza animację.
+**PDF bezpośrednio w lekcji** wybierzesz w Studio w polu **Rodzaj materiału** w klocku Google Slides lub Dokument PDF. Stare bloki `:::pdf` bez `pdf_mode` pozostają odnośnikami. Przykład osadzenia z Dysku Google po podmianie przykładowego ID na ID udostępnionego pliku
+
+```markdown
+:::pdf
+id: ID_PLIKU_Z_DYSKU
+pdf_mode: drive
+protection: 3
+controls: false
+title: Karta pracy
+:::
+```
+
+`controls: false` ukrywa pasek lekcji. Google może wyświetlać swoje przyciski. Dla pełnej kontroli nad paskiem wybierz w Studio PDF z komputera (bez hasła, do 4 MB). Studio nada mu `pdf_mode: local` i zapisze `owner`, `repository` oraz `id` wskazujące plik w `lessons/<nazwa>/documents/<sha256>.pdf`. Zapis pliku wymaga roli administratora, a odczyt dostępu do kursu. Kopia samego Markdownu nadal wskazuje oryginalny plik. Przy przenoszeniu kursu zachowaj folder dokumentów i identyfikator repozytorium. Czytnik PDF.js i jego zasoby kopiuje `npm run build:dashboard`. W przeglądarce silnik uruchamia się dopiero przy otwieraniu lokalnego PDF-u lub sprawdzaniu pliku w Studio.
+
+Na jednym slajdzie może znajdować się najwyżej jedno zadanie. Pytanie można dodać bezpośrednio z pustego slajdu, a następnie wpisać każdą opcję osobno i wskazać poprawną znakiem ✓. Quiz ABCD wymaga czterech opcji; pytanie `choice` co najmniej dwóch, a graficzne pole Studio zachowuje maksymalnie osiem. Przy lukach każde pole zwykłego tekstu ma przycisk **Dodaj lukę tutaj**. Studio pokazuje kolejność fragmentów i luk jako osobne kontrolki, a poprawną odpowiedź ustawia się na karcie danej luki. Dla luk tekstowych można ustawić sprawdzanie każdej luki osobno albo wszystkich naraz. Opcje i aliasy odpowiedzi nie mogą zawierać separatora `|`. Kontenery `:::style` i `:::accordion` muszą mieć treść i nie mogą zawierać kolejnego kontenera tego typu. Dla obrazu przycisk **Wybierz z Media Managera** zapisuje referencję, ALT, szerokość i wyrównanie w ścisłej dyrektywie `:::image`; odtwarzacz pobiera prywatny plik dopiero po uwierzytelnieniu. Kafelek z linkiem przyjmuje adresy `http`, `https`, `mailto`, kotwice i wewnętrzne ścieżki `/...`; niebezpieczne protokoły są odrzucane. Klocek kontaktu otwiera okno wiadomości, proponuje temat i dołącza odnośnik do kroku lekcji. Klocek AI może opcjonalnie wskazać prompt `.json` lub punkt z `.txt` w wybranym repozytorium. Klocek tablicy otwiera `/members/module/whiteboard/` albo `/members/module/bitpaper/`; dla BitPaper może przekazać bezpieczną nazwę planszy `.json`. Przejście jest zapisywane osobno w każdym slajdzie, a systemowe `prefers-reduced-motion` wyłącza animację.
 
 Eksport zawsze synchronizuje nagłówek `#` pierwszego slajdu z globalnym tytułem lekcji. Ton calloutu nie ma osobnego pola w Markdownzie i po ponownym imporcie jest rozpoznawany z jego tytułu. Tak jak przy dashboardzie, dla ważnego ręcznie pisanego źródła zachowaj kopię przed round-tripem przez graficzne klocki.
 
@@ -682,7 +698,7 @@ Wartość `id` może być bezpośrednim identyfikatorem. Moduły Google i YouTub
 | `/members/module/quiz/` | `quiz` — ID opublikowanego quizu z `quizzes/<quizId>/quiz.json`; opcjonalne `repo` wybiera repozytorium, a `material` wiąże kartę z postępem dashboardu. Draft jest dostępny tylko administratorowi przez `preview=1`. | `/members/module/quiz/?repo=organiczna&quiz=stechiometria-1` |
 | `/members/module/chat/` | Opcjonalne `repo` oraz `prompt=nazwa.json` albo `plik=nazwa.txt&punkt=N`; prompt jest wybierany po stronie funkcji. | `/members/module/chat/?repo=organiczna&plik=prompty-przyklad.txt&punkt=1` |
 | `/members/module/forms/` | `id` — ID albo zakodowany link Google Forms. | `/members/module/forms/?id=ID_FORMULARZA` |
-| `/members/module/contact/` | `internal` — stała informacja dołączana do zgłoszenia, maks. 240 znaków. | `/members/module/contact/?internal=Pytanie%20o%20dzia%C5%82%201` |
+| `/members/module/contact/` | `internal` — propozycja tematu nowej rozmowy. | `/members/module/contact/?internal=Pytanie%20o%20dzia%C5%82%201` |
 | `/members/module/slides/` | `id` — ID/link Google Slides dla `type=1/2` albo pełny HTTPS dla `type=4/5`; `1` zwykły podgląd, `2` ograniczony interfejs, `4` osadzenie adresu w iframe, `5` bezpośrednie otwarcie w przeglądarce. | `/members/module/slides/?id=https%3A%2F%2Fexample.com%2Fprezentacja&type=4` |
 | `/members/module/pdf/` | `id` — ID/link z Dysku dla `type=1/2/3` albo pełny HTTPS dla `type=4/5`; `1` podgląd z maskami, `2` pobranie, `3` zwykły Google, `4` iframe, `5` bezpośredni widok przeglądarki. | `/members/module/pdf/?id=https%3A%2F%2Fexample.com%2Fmaterial.pdf&type=5` |
 | `/members/module/film/` | `id` — ID/link; `type=1` YouTube z ograniczonym interfejsem, `type=2` Google Drive, `type=3` zwykły YouTube. | `/members/module/film/?id=CH50zuS8DD0&type=1` |
@@ -819,21 +835,40 @@ context_json: "Dodatkowe objaśnienia autora"
 
 Handoff `chem.lesson-ai-context.<token>` w localStorage jest ważny 10 minut. Po zweryfikowanym zapisaniu kopii `chem.lesson-ai-chat.<token>` w sessionStorage czat usuwa handoff. Kopia jest przypisana do użytkownika i trasy i działa do 12 godzin, także po reloadzie; zwykły URL czatu nie dziedziczy materiału. W adresie zostaje losowy token, nigdy tekst kontekstu. Przy niedostępnym sessionStorage handoff nie jest konsumowany, a UI informuje o ograniczeniu. Brak lub błąd oczekiwanego kontekstu wymaga ponowienia albo jawnego wyboru czatu ogólnego.
 
-Formularz kontaktowy do prowadzącego:
+#### Pytanie do prowadzącego
 
 ```md
 :::contactform
 title: Zapytaj prowadzącego
 description: Napisz, który fragment lekcji wymaga wyjaśnienia.
-button: Otwórz formularz
+button: Napisz wiadomość
 internal: Pytanie do lekcji o stechiometrii
+contact_id: stechiometria-pytanie
+daily_limit: 2
+weekly_limit: 5
 new_tab: false
 :::
 ```
 
-`internal` jest opcjonalną informacją wstępną o długości do 240 znaków. Kafelek otwiera chroniony moduł kontaktowy, który uzupełnia imię i e-mail z konta kursanta, a odpowiedź zapisuje w Netlify Forms. Parametr pomaga rozpoznać kontekst zgłoszenia, ale nie jest zaufanym identyfikatorem użytkownika ani uprawnienia.
+`internal` jest opcjonalną propozycją tematu. Kursant może ją zmienić przed wysłaniem. Tożsamość nadawcy pochodzi z Netlify Identity. Przykład ogranicza każdego kursanta do dwóch nowych rozmów dziennie i pięciu tygodniowo z tego przycisku. Działa też `monthly_limit`. Limit ogólny dla wszystkich źródeł ustawia administrator w **Studio → Ustawienia wiadomości**. Obowiązuje czas polski i tydzień od poniedziałku.
 
-Tablica interaktywna:
+### Tablica na slajdzie w lekcji
+
+W Studio wybierz **Lekcja → Tablica** albo kliknij **Dodaj tablicę tldraw do obliczeń** przy pytaniu. Jako sposób otwierania wybierz **Na slajdzie po kliknięciu** (domyślnie dla nowego klocka), **Od razu na slajdzie** lub **Jako odnośnik**. W podglądzie Studio ramka zawsze czeka na kliknięcie. Uczeń może ją powiększyć lub schować. Na slajdach tej samej otwartej lekcji korzysta z jednej ramki. Platforma zapisuje odpowiedź z pola zadania, a szkic pozostaje w zewnętrznym tldraw. Po przeładowaniu strony dostępność szkicu zależy od usługi i ustawień przeglądarki.
+
+```md
+:::board
+title: Obliczenia
+description: Rozpisz równanie i wpisz wynik w zadaniu.
+button: Pokaż tablicę
+variant: whiteboard
+board_mode: inline
+:::
+```
+
+Wpisz `board_mode: auto`, aby uczeń od razu widział ramkę na slajdzie. Przy `board_mode: link` lub braku pola zostaje odnośnik, którego sposób otwierania zależy od `new_tab`. Blok nie przyjmuje dowolnego adresu ramki. Gdy przeglądarka blokuje tldraw, pod tablicą jest odnośnik do osobnej karty.
+
+**Plansza BitPaper**
 
 ```md
 :::board

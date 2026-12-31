@@ -619,7 +619,8 @@
     const taken = new Set(state.contentLibrary.lessons.map(asset => asset.filename));
     const repositoryId = state.contentLibrary.selectedRepositoryId;
     visitLessonBlocks(block => {
-      if (block.ref?.startsWith('photos/') && (block.repositoryId || repositoryId) === repositoryId) {
+      if ((block.ref?.startsWith('photos/') || (block.type==='pdf' && block.pdfMode==='local' && block.pdfId))
+        && (block.repositoryId || repositoryId) === repositoryId) {
         taken.add(block.owner || state.lesson.model.filename);
       }
     });
@@ -844,7 +845,7 @@
       whiteboard: ['Biała tablica', 'Szkicuj wzory, reakcje i notatki.'],
       bitpaper: ['Tablica BitPaper', 'Wspólna przestrzeń do rozwiązywania zadań.'],
       atonom: ['ATONOM', 'Buduj modele cząsteczek z polskich nazw.'],
-      contact: ['Formularz kontaktowy', 'Wyślij wiadomość do prowadzącego bez opuszczania platformy.'],
+      contact: ['Kontakt z prowadzącym', 'Wyślij wiadomość do prowadzącego bez opuszczania platformy.'],
       external: ['Materiał zewnętrzny', 'Otwórz materiał w nowej karcie.']
     };
     return defaults[type] || ['Nowy materiał', 'Otwórz materiał kursowy.'];
@@ -1802,7 +1803,7 @@
       }
       if (node.module === 'contact') {
         form.append(field(
-          'Wstępna treść wiadomości',
+          'Proponowany temat rozmowy',
           textareaInput(node.internal, 'internal', { rows: 4, maxLength: 240 })
         ));
       }
@@ -2621,7 +2622,9 @@
         description: 'Otwórz dokument PDF do tej lekcji.',
         button: 'Otwórz PDF',
         pdfId: '',
-        protection: '1'
+        pdfMode: 'drive',
+        controls: true,
+        protection: '3'
       });
     }
     if (type === 'exam') {
@@ -2672,6 +2675,7 @@
         description: 'Rozpisz rozwiązanie, równanie albo schemat na interaktywnej tablicy.',
         button: 'Otwórz tablicę',
         variant: 'whiteboard',
+        boardMode: 'inline',
         path: '',
         newTab: true
       });
@@ -2679,9 +2683,9 @@
     if (type === 'contact') {
       return lessonModelApi.createBlock('contact', {
         title: 'Masz pytanie do prowadzącego?',
-        description: 'Wyślij wiadomość przez formularz kontaktowy platformy.',
-        button: 'Otwórz formularz',
-        internal: 'Pytanie dotyczące bieżącej lekcji',
+        description: 'Napisz do prowadzących. Odpowiedź znajdziesz w swoich wiadomościach.',
+        button: 'Zadaj pytanie',
+        internal: '',
         newTab: false
       });
     }
@@ -2738,6 +2742,9 @@
 
   function lessonTaskDefaults(type) {
     const taskType = type.replace(/^task-/, '');
+    if (window.ChemScored?.lesson.includes(taskType)) return lessonModelApi.createTask({
+      type:taskType, label:window.ChemScored.labels[taskType], question:'Wpisz treść pytania.'
+    });
     if (taskType === 'abcd') {
       return lessonModelApi.createTask({
         type: 'abcd',
@@ -3070,7 +3077,7 @@
     if (block.type === 'formula') return block.title || (block.mode === 'math' ? 'Wzór matematyczny' : 'Równanie reakcji');
     if (block.type === 'ai') return block.title || 'Zapytaj AI o slajd';
     if (block.type === 'board') return block.title || 'Tablica interaktywna';
-    if (block.type === 'contact') return block.title || 'Formularz kontaktowy';
+    if (block.type === 'contact') return block.title || 'Kontakt z prowadzącym';
     if (block.type === 'link') return block.title || 'Kafelek z linkiem';
     if (block.type === 'flashcards') return block.title || 'Fiszki';
     if (block.type === 'student-answer') return block.question || 'Pytanie otwarte';
@@ -3091,7 +3098,10 @@
     if (block.type === 'google') return `${block.url || 'Wklej link do pliku Google'} · ${block.width}% / ${block.heightPercent}%`;
     if (block.type === 'presentation') return block.presentationId || 'Wybierz prezentację';
     if (['quiz', 'study'].includes(block.type)) return block.quizId || 'Wybierz quiz lub pulę';
-    if (block.type === 'pdf') return `${block.pdfId || 'Uzupełnij ID lub adres PDF'} · tryb ${block.protection}`;
+    if (block.type === 'pdf') return block.pdfMode==='local'
+      ? (block.pdfId?'PDF w folderze lekcji':'Wybierz plik PDF') : block.pdfMode==='drive'
+        ? (block.pdfId?'PDF z Dysku Google na slajdzie':'Wklej link do PDF z Dysku Google')
+        : `${block.pdfId || 'Uzupełnij ID lub adres PDF'} · tryb ${block.protection}`;
     if (block.type === 'exam') {
       const requirements = {
         optional: 'opcjonalny',
@@ -3116,10 +3126,10 @@
     if (block.type === 'board') {
       return block.variant === 'bitpaper'
         ? `BitPaper${block.path ? ` · ${block.path}` : ''}`
-        : 'Biała tablica';
+        : block.boardMode==='auto' ? 'tldraw · otwarta na slajdzie' : block.boardMode==='inline' ? 'tldraw · na slajdzie' : 'tldraw · odnośnik';
     }
     if (block.type === 'contact') {
-      return block.newTab ? 'Formularz · nowa karta' : 'Formularz · w module lekcji';
+      return block.newTab ? 'Wiadomość · nowa karta' : 'Wiadomość · w lekcji';
     }
     if (block.type === 'link') return block.url || 'Uzupełnij adres linku';
     if (block.type === 'flashcards') return `${block.cards.length} fiszki · ${block.color}`;
@@ -3357,7 +3367,7 @@
     const actions = create('div', 'question-starter-actions');
     [
       ['task-abcd', 'Quiz ABCD'],
-      ['task-true-false', 'Prawda / Fałsz'],
+      ...(window.ChemScored?.lesson || []).map(k=>['task-'+k,window.ChemScored.labels[k]]),
       ['task-choice', 'Wybór'],
       ['task-gaps', 'Luki z listy'],
       ['task-gaps-text', 'Luki tekstowe'],
@@ -4170,11 +4180,28 @@
     }
   }
 
+  function boardShortcut() {
+    const slide=selectedLessonSlide();
+    const board=slide?.blocks.find(entry=>entry.type==='board' && entry.variant==='whiteboard');
+    const button=create('button','button button-soft',board?'Ustawienia tablicy tldraw':'＋ Dodaj tablicę tldraw do obliczeń');
+    button.type='button';
+    button.dataset.lessonBoardShortcut='1';
+    button.onclick=()=>{
+      if (!slide) return;
+      if (!board) return addLessonNode('board',{slideId:slide.id,index:slide.blocks.length});
+      state.lesson.selectedId=board.id;
+      state.lesson.previewSlideId=slide.id;
+      renderLesson(); revealFeaturedLessonTool('board');
+    };
+    return button;
+  }
+
   function renderLessonTaskInspector(form, task) {
     form.append(field(
       'Rodzaj pytania',
       lessonSelect(task.type, 'type', [
         { value: 'abcd', label: 'Quiz ABCD' },
+        ...(window.ChemScored?.lesson || []).map(value=>({value,label:window.ChemScored.labels[value]})),
         { value: 'choice', label: 'Jedna odpowiedź z listy' },
         { value: 'gaps', label: 'Uzupełnianie luk z listy' },
         { value: 'gaps-text', label: 'Luki wpisywane ręcznie' },
@@ -4185,8 +4212,13 @@
     form.append(field('Treść pytania', lessonTextarea(task.question, 'question', { rows: 3, maxLength: 900 })));
     const notation = create('details', 'open-answer-advanced');
     notation.append(create('summary', '', 'Wzory i indeksy'), scientificNotationToolbar());
-    form.append(notation);
-    if (task.type === 'gaps' || task.type === 'gaps-text') {
+    form.append(notation,boardShortcut());
+    form.append(field('Punkty',lessonInput(task.points || 1,'points',{type:'number',min:1,max:10000})));
+    if (window.ChemScored?.lesson.includes(task.type)) {
+      form.append(window.ChemScored.editor(task.type,task.interaction,data=>{
+        beginEdit('lesson'); task.interaction=data; updateLessonNodeSummary(); scheduleDraftSave('lesson');
+      }));
+    } else if (task.type === 'gaps' || task.type === 'gaps-text') {
       if (task.type === 'gaps') form.append(taskOptionsEditor(task, false));
       form.append(taskGapEditor(task));
       if (task.type === 'gaps-text') {
@@ -4482,6 +4514,106 @@
     if (!hint) return;
     const heading = slide?.blocks.find(block => block.type === 'heading')?.text;
     hint.textContent = slide ? `Dodajesz do slajdu ${number}${heading ? ' · ' + heading : ''}` : '';
+  }
+
+  function lessonDocumentSource(form,block) {
+    const source=lessonSelect(block.type==='slides'?'slides':block.pdfMode||'link','documentSource',[
+      {value:'slides',label:'Prezentacja Google Slides'},
+      {value:'drive',label:'PDF na slajdzie · Dysk Google'},
+      {value:'local',label:'PDF na slajdzie · z komputera'},
+      {value:'link',label:'PDF jako kafelek z odnośnikiem'}
+    ]);
+    source.disabled=lessonImageUploading();
+    form.append(field('Rodzaj materiału',source));
+  }
+
+  // Keep the other sources while editing, without exporting unused URLs or file references.
+  const lessonDocumentDrafts=new WeakMap();
+  function changeDocumentSource(block,source) {
+    const from=block.type==='slides'?'slides':block.pdfMode || 'link';
+    if(from===source || !['slides','drive','local','link'].includes(source)) return;
+    const drafts=lessonDocumentDrafts.get(block) || {};
+    drafts[from]={...block};
+    lessonDocumentDrafts.set(block,drafts);
+    const title=block.title===(from==='slides'?'Prezentacja Google Slides':'Dokument PDF') ? '' : block.title;
+    const reused=['drive','link'].includes(from) && ['drive','link'].includes(source);
+    const driveUrl=from==='slides' && source==='drive' && /^https:/i.test(block.presentation)
+      ? window.NextMedGoogleMedia?.drivePdf?.(block.presentation)?.href : '';
+    const defaults=source==='slides' ? {} : {
+      pdfMode:source,pdfId:reused ? block.pdfId : driveUrl || '',
+      protection:reused && (source==='link'||['1','3'].includes(block.protection)) ? block.protection:'3',
+      description:block.description,button:block.button
+    };
+    const updated=lessonModelApi.createBlock(source==='slides'?'slides':'pdf',{
+      title,...(drafts[source] || defaults),id:block.id,layout:block.layout,controls:block.controls
+    });
+    Object.keys(block).forEach(key=>delete block[key]);
+    Object.assign(block,updated);
+  }
+
+  async function uploadLessonPdf(file,block,status) {
+    if(!file || lessonImageUploading() || state.lesson.loading || state.lesson.saving) return;
+    const model=state.lesson.model, owner=model.filename, repositoryId=state.contentLibrary.selectedRepositoryId;
+    if(!repositoryId || !lessonModelApi.validateFilename(owner)) {
+      status.textContent='Wybierz repozytorium i uzupełnij nazwę lekcji z rozszerzeniem .md.'; return;
+    }
+    if(!/\.pdf$/i.test(file.name) || !file.size || file.size>4*1024*1024) {
+      status.textContent='Wybierz plik PDF o wielkości do 4 MB. Większy plik możesz podłączyć z Dysku Google.'; return;
+    }
+    const job={model,document:true}, previous=block.pdfId;
+    const current=()=>state.lesson.imageUpload===job && state.lesson.model===model && model.filename===owner &&
+      state.contentLibrary.selectedRepositoryId===repositoryId && findLessonNode(block.id)?.node===block &&
+      block.pdfMode==='local' && block.pdfId===previous;
+    state.lesson.imageUpload=job;
+    syncLessonImageUpload();
+    try {
+      status.textContent='Sprawdzanie dokumentu…';
+      const bytes=await file.arrayBuffer();
+      await window.ChemLessonPdf.verify(bytes);
+      if(!current()) return;
+      status.textContent='Zapisywanie PDF w folderze lekcji…';
+      const saved=await window.ChemContentLibrary.uploadLessonPdf({owner,repositoryId,contentBase64:await blobBase64(file)});
+      state.lesson.localFolders.add(`${repositoryId}/${owner}`);
+      if(!current()) {
+        toast('Plik zapisany','W trakcie przesyłania zmieniła się lekcja. Nie podpięto pliku do innego klocka.','warning');return;
+      }
+      state.lesson.imageUpload=null;
+      commitMutation('lesson',()=>{
+        block.pdfId=saved.reference; block.owner=owner; block.repositoryId=saved.repositoryId||repositoryId;
+        if(!block.title || block.title==='Dokument PDF') block.title=file.name.replace(/\.pdf$/i,'').replace(/[\r\n]+|:::/g,' ').slice(0,180) || 'Dokument PDF';
+      });
+      toast('PDF zapisany','Kliknij „Opublikuj”, aby udostępnić lekcję z dokumentem uczniom.');
+    } catch (error) {
+      status.textContent=error.message || 'Nie udało się dodać dokumentu.';
+      toast('Nie udało się dodać PDF',status.textContent,'error');
+    } finally {
+      if(state.lesson.imageUpload===job) state.lesson.imageUpload=null;
+      syncLessonImageUpload();
+    }
+  }
+
+  function inlinePdfInspector(form,block) {
+    if(block.pdfMode==='local') {
+      const file=create('input'); file.type='file';file.accept='application/pdf,.pdf';file.dataset.lessonPdfFile='1';
+      const status=create('small','',block.pdfId?'Plik w folderze lekcji '+block.owner:'Wybierz dokument bez hasła, do 4 MB.');
+      status.setAttribute('role','status');
+      file.disabled=lessonImageUploading() || state.lesson.loading || state.lesson.saving;
+      file.onchange=()=>{const pdf=file.files[0];file.value='';void uploadLessonPdf(pdf,block,status);};
+      form.append(field(block.pdfId?'Zastąp dokument PDF':'Wybierz dokument PDF',file),status);
+    } else {
+      form.append(field('Link lub ID pliku PDF na Dysku Google',lessonInput(block.pdfId,'pdfId',{
+        placeholder:'https://drive.google.com/file/d/…/view',maxLength:500
+      }),'Udostępnij dokument uczniom na Dysku Google.'),
+      field('Dostęp',lessonSelect(block.protection,'protection',[
+        {value:'3',label:'Zwykły podgląd'},{value:'1',label:'Ograniczone akcje'}
+      ])));
+    }
+    const controls=create('label','check-field');
+    controls.append(lessonInput('','controls',{type:'checkbox',checked:block.controls!==false}),create('span','','Pokaż pasek narzędzi podglądu'));
+    form.append(field('Tytuł dokumentu',lessonInput(block.title,'title',{maxLength:180})),controls,
+      create('small','',block.pdfMode==='drive'
+        ? 'Google może pokazywać swoje przyciski wewnątrz ramki. Aby ukryć cały pasek, wybierz PDF z komputera.'
+        : 'Bez paska uczeń zmienia strony kliknięciem lewej lub prawej części kartki, gestem albo strzałkami.'));
   }
 
   function renderLessonInspector() {
@@ -4789,6 +4921,7 @@
         field('Tytuł filmu', lessonInput(block.title, 'title', { maxLength: 180 }))
       );
     } else if (block.type === 'slides') {
+      lessonDocumentSource(form,block);
       const published = create('label', 'check-field');
       published.append(
         lessonInput('', 'published', { type: 'checkbox', checked: block.published }),
@@ -4883,7 +5016,9 @@
         field('Tekst przycisku', lessonInput(block.button, 'button', { maxLength: 80 }))
       );
     } else if (block.type === 'pdf') {
-      form.append(
+      lessonDocumentSource(form,block);
+      if (['drive','local'].includes(block.pdfMode)) inlinePdfInspector(form,block);
+      else form.append(
         field(
           'ID, link Google Drive lub adres HTTPS',
           lessonInput(block.pdfId, 'pdfId', {
@@ -5165,7 +5300,7 @@
       );
       form.append(
         field('Rodzaj tablicy', lessonSelect(block.variant, 'variant', [
-          { value: 'whiteboard', label: 'Biała tablica — szybkie szkicowanie' },
+          { value: 'whiteboard', label: 'tldraw — pisanie i rysowanie' },
           { value: 'bitpaper', label: 'BitPaper — rozbudowana plansza' }
         ])),
         field('Tytuł kafelka', lessonInput(block.title, 'title', { maxLength: 180 })),
@@ -5179,27 +5314,35 @@
           'Pusta wartość otwiera nową tablicę. Nazwa pliku musi kończyć się .json i nie może zawierać ścieżki.'
         ));
       }
-      form.append(newTab);
+      if (block.variant==='whiteboard') {
+        form.append(field('Otwieranie tablicy',lessonSelect(block.boardMode || 'link','boardMode',[
+          {value:'inline',label:'Na slajdzie po kliknięciu'},
+          {value:'auto',label:'Od razu na slajdzie'},
+          {value:'link',label:'Jako odnośnik'}
+        ]),'Tablicę obsługuje tldraw. Szkic nie jest wysyłany jako odpowiedź. W podglądzie otworzysz ją kliknięciem.'));
+      }
+      if (block.variant==='bitpaper' || block.boardMode==='link') form.append(newTab);
     } else if (block.type === 'contact') {
       const newTab = create('label', 'check-field');
       newTab.append(
         lessonInput('', 'newTab', { type: 'checkbox', checked: block.newTab }),
-        create('span', '', 'Otwieraj formularz w nowej karcie')
+        create('span', '', 'Otwieraj skrzynkę w nowej karcie')
       );
       form.append(
         field('Tytuł kafelka', lessonInput(block.title, 'title', { maxLength: 180 })),
         field('Krótki opis', lessonTextarea(block.description, 'description', { rows: 4, maxLength: 500 })),
         field('Tekst przycisku', lessonInput(block.button, 'button', { maxLength: 80 })),
         field(
-          'Wstępna treść wiadomości — opcjonalnie',
+          'Proponowany temat rozmowy — opcjonalnie',
           lessonTextarea(block.internal, 'internal', { rows: 4, maxLength: 240 }),
-          'Ta treść pojawi się w formularzu jako podpowiedź dla ucznia. Adres e-mail oraz imię zostaną uzupełnione z zalogowanego konta.'
+          'Uczeń może zmienić temat. Do wiadomości dołączymy link do tego kroku.'
         ),
         newTab,
+        window.ChemContactLimits.editor(block, 'lesson'),
         create(
           'p',
           'formula-builder-tip',
-          'Odpowiedzi znajdziesz w panelu administratora, w zakładce Formularze. Możesz je przeglądać, pobrać lub usunąć.'
+          'Pytania i odpowiedzi znajdziesz w Studio w sekcji „Wiadomości od kursantów”.'
         )
       );
     } else if (block.type === 'link') {
@@ -5246,6 +5389,7 @@
         field('Kolor fiszek', lessonInput(block.color, 'flashcardColor', { type: 'color' }))
       );
     } else if (block.type === 'student-answer') {
+      form.append(boardShortcut());
       const questionIdRow = create('div', 'stable-question-id-row');
       const questionId = lessonInput(block.questionId, 'questionId', { maxLength: 96 });
       questionId.readOnly = true;
@@ -5505,6 +5649,7 @@
   }
 
   function bindPreviewAtonom(root) {
+    root.querySelectorAll('.lesson-preview-body').forEach(body=>window.ChemLessonBoard?.bind(body,{preview:true}));
     all('.lesson-atonom-open', root).forEach((button) => {
       button.addEventListener('click', () => {
         const figure = button.closest('.lesson-atonom');
@@ -5866,7 +6011,8 @@
     const eyebrow = create('span', 'preview-quiz-eyebrow', 'Sprawdź, czy rozumiesz');
     const heading = create('strong', 'preview-quiz-title', task.label || task.question || 'Odpowiedz na pytanie');
     const controls = create('div', 'preview-quiz-controls');
-    if (task.type === 'choice' || task.type === 'abcd') {
+    if (window.ChemScored?.lesson.includes(task.type)) controls.append(window.ChemScored.control(task.type,task.interaction));
+    else if (task.type === 'choice' || task.type === 'abcd') {
       const fieldset = create('fieldset', `preview-choice-grid${task.type === 'abcd' ? ' is-abcd' : ''}`);
       const legend = create('legend', '', task.label || 'Wybierz odpowiedź');
       task.options.forEach((option, optionIndex) => {
@@ -5927,7 +6073,8 @@
       };
       const finish = () => {
         form.dataset.state = 'success';
-        showFeedback('success', task.feedback || 'Dobrze! Odpowiedź jest poprawna.');
+        showFeedback('success', (task.feedback || 'Dobrze! Odpowiedź jest poprawna.')+' · '+(task.points || 1)+' pkt');
+        if (task.interaction) form.querySelector('.sq-control')?.replaceWith(window.ChemScored.control(task.type,task.interaction,readValue(),null,true));
         all('input, select, button', form).forEach((control) => {
           control.disabled = true;
         });
@@ -5943,6 +6090,7 @@
         field?.focus();
       };
       const readValue = () => {
+        if (window.ChemScored?.lesson.includes(task.type)) return form.querySelector('.sq-control')?.read();
         if (task.type === 'gaps' || task.type === 'gaps-text') {
           return gapFields.map((field) => field.value);
         }
@@ -6113,6 +6261,7 @@
   function renderLessonPreview() {
     clearTypesetMath(elements.lessonPreview);
     state.lesson.mediaObjectUrls.splice(0).forEach((url) => URL.revokeObjectURL(url));
+    window.ChemLessonPdf?.release(elements.lessonPreview);
     elements.lessonPreview.replaceChildren();
     const slide = selectedLessonSlide();
     if (!slide) return;
@@ -6135,6 +6284,7 @@
     preparePreviewYouTube(elements.lessonPreview);
     bindPreviewFlashcards(elements.lessonPreview);
     bindPreviewAtonom(elements.lessonPreview);
+    window.ChemLessonPdf?.bind(elements.lessonPreview);
     bindPreviewOpenAnswers(elements.lessonPreview);
     bindPreviewAiHelp(elements.lessonPreview);
     bindPreviewTasks(elements.lessonPreview);
@@ -6366,6 +6516,9 @@
       ...existingMathJaxStyles,
       ...(mode === 'lesson' && existingMathJax ? [existingMathJax] : [])
     );
+    if (mode==='lesson') for (const name of ['scored-questions','lesson-board','lesson-pdf']) {
+      const css=doc.createElement('link');css.rel='stylesheet';css.href=`/assets/css/${name}.css`;doc.head.append(css);
+    }
     const googleStyles = doc.createElement('link');
     googleStyles.rel = 'stylesheet'; googleStyles.href = '/assets/css/google-media.css'; doc.head.append(googleStyles);
     if (
@@ -6397,6 +6550,7 @@
     }
     const previousMedia = fullPreviewMedia.get(doc);
     if (!previousMedia) popup.addEventListener('pagehide', () => {
+      window.ChemLessonPdf?.release(doc);
       fullPreviewMedia.get(doc)?.forEach((url) => URL.revokeObjectURL(url));
       fullPreviewMedia.delete(doc);
     }, { once: true });
@@ -6460,6 +6614,7 @@
       });
       main.append(slides);
     }
+    window.ChemLessonPdf?.release(doc);
     doc.body.replaceChildren(header, main);
     window.NextMedGoogleMedia?.bind(doc);
     if (mode === 'lesson') {
@@ -6467,6 +6622,7 @@
       preparePreviewYouTube(main);
       bindPreviewFlashcards(main);
       bindPreviewAtonom(main);
+      window.ChemLessonPdf?.bind(main);
       bindPreviewOpenAnswers(main);
       bindPreviewAiHelp(main);
       bindPreviewTasks(main);
@@ -6861,6 +7017,11 @@
 
   function normalizeTaskForType(task, nextType) {
     task.type = nextType;
+    if (window.ChemScored?.lesson.includes(nextType)) {
+      task.interaction=window.ChemScored.create(nextType); task.label=window.ChemScored.labels[nextType];
+      task.options=[]; task.answers=[]; return;
+    }
+    delete task.interaction;
     if (nextType === 'gaps') {
       task.text = task.text || 'Uzupełnij {{pierwszą lukę}} i {{drugą lukę}}.';
       task.options = task.options.length >= 2
@@ -7039,7 +7200,8 @@
     if (card) {
       card.setAttribute('aria-busy', String(busy));
       all('button, select, input', card).forEach(control => { control.disabled = busy; });
-      card.querySelector('.lesson-image-status').textContent = busy ? 'Dodawanie zdjęcia…' : message;
+      card.querySelector('.lesson-image-status').textContent = busy
+        ? (state.lesson.imageUpload.document ? 'Dodawanie PDF…' : 'Dodawanie zdjęcia…') : message;
     }
     updateRepositoryButtons();
   }
@@ -7289,7 +7451,8 @@
       const task = found.node;
       if (['type', 'optionItem', 'correctOption'].includes(fieldName)) {
         updateLessonTaskField(task, fieldName, raw, target);
-      } else if (fieldName === 'options') {
+      } else if (fieldName === 'points') task.points=Math.max(1,Math.min(10000,Math.round(Number(raw)||1)));
+      else if (fieldName === 'options') {
         const previousOptions = [...task.options];
         const previousAnswer = task.answers[0] || '';
         task.options = String(raw).split('\n').map((item) => item.trim()).filter(Boolean).slice(0, 8);
@@ -7331,6 +7494,8 @@
         }[fieldName];
         const limits = key === 'x' || key === 'y' ? [0, 92] : [8, 100];
         block.layout[key] = Math.max(limits[0], Math.min(limits[1], Number(raw) || limits[0]));
+      } else if (fieldName==='documentSource' && ['slides','pdf'].includes(block.type)) {
+        changeDocumentSource(block,raw);
       } else if (fieldName === 'mode' && block.type === 'formula') {
         const previousMode = block.mode;
         block.mode = raw === 'math' ? 'math' : 'chemistry';
@@ -7407,6 +7572,9 @@
         block.aiInstruction = String(raw).slice(0, 2000);
       } else if (block.type === 'google' && ['width', 'heightPercent'].includes(fieldName)) {
         block[fieldName] = window.NextMedGoogleMedia.dimensions({ [fieldName]: raw })[fieldName];
+      } else if (block.type==='board' && fieldName==='variant') {
+        block.variant=raw;
+        if(raw==='whiteboard') block.path='';
       } else if (fieldName === 'width' && block.type === 'image') {
         block.width = Math.max(20, Math.min(100, Number(raw) || 100));
       } else if (fieldName === 'useColor') {
@@ -7425,6 +7593,9 @@
           '[data-lesson-field="useBackground"]'
         );
         if (backgroundToggle) backgroundToggle.checked = true;
+      } else if (['contactDaily', 'contactWeekly', 'contactMonthly'].includes(fieldName)) {
+        block[fieldName] = Number(raw);
+        block.keepContactId = true;
       } else {
         block[fieldName] = raw;
       }
@@ -8053,6 +8224,8 @@
     if (elements.lessonRepositorySave) {
       elements.lessonRepositorySave.disabled = state.lesson.saving || state.lesson.loading || lessonImageUploading();
       elements.lessonImages.disabled = elements.lessonRepositorySave.disabled;
+      elements.lessonInspector.querySelectorAll('[data-lesson-field="documentSource"],[data-lesson-pdf-file]')
+        .forEach(control=>{control.disabled=elements.lessonRepositorySave.disabled;});
       elements.lessonImages.title = `Biblioteka obrazów · ${state.lesson.model.filename}`;
       const updatesCurrentFile = Boolean(
         state.lesson.remoteFilename
@@ -8106,7 +8279,7 @@
 
   async function saveLessonToRepository() {
     if (lessonImageUploading()) {
-      toast('Trwa dodawanie obrazu', 'Poczekaj na zakończenie wysyłania, a potem opublikuj lekcję.', 'warning');
+      toast('Trwa dodawanie pliku', 'Poczekaj na zakończenie wysyłania, a potem opublikuj lekcję.', 'warning');
       return;
     }
     if (state.lesson.saving || state.lesson.loading) return;
@@ -9875,7 +10048,7 @@
       handleLessonInspectorInput(event);
       finishEdit();
       if (
-        ['type', 'mode', 'arrow', 'variant', 'repositoryId', 'promptFile', 'examId', 'presentationId', 'quizId', 'protection', 'requirement', 'options', 'gapLabel', 'gapSegment', 'useColor', 'conditionType', 'slideLayout', 'slideBackground', 'questionId', 'aiEnabled', 'multiline']
+        ['type', 'mode', 'arrow', 'variant', 'boardMode', 'documentSource', 'repositoryId', 'promptFile', 'examId', 'presentationId', 'quizId', 'protection', 'requirement', 'options', 'gapLabel', 'gapSegment', 'useColor', 'conditionType', 'slideLayout', 'slideBackground', 'questionId', 'aiEnabled', 'multiline']
           .includes(event.target.dataset.lessonField)
     ) {
         renderLessonInspector();

@@ -12,7 +12,7 @@ test('lesson Enter key survives model, Markdown, student rendering and answer ch
     const options = ['Pierwsza\nDrugi wiersz', 'Druga', 'Trzecia', 'Czwarta'];
     const source = studio.createLesson({ filename: 'entery.md', slides: [{
       blocks: [{ type: 'heading', text: 'Zadanie', level: 1 }],
-      task: { type, question: 'Wiersz **jeden**\nWiersz dwa\n\nOsobny akapit z H~2~O.',
+      task: { type, ...(type==='hotspot'?{interaction:{image:'/assets/water-molecule.svg',alt:'Woda',x:50,y:36,radius:8}}:{}), question: 'Wiersz **jeden**\nWiersz dwa\n\nOsobny akapit z H~2~O.',
         label: 'Etykieta\nDrugi wiersz', options,
         answers: type === 'abcd' ? ['A'] : type === 'choice' || type === 'gaps' ? [options[0]] : type === 'number' ? ['2'] : ['tak'],
         text: 'Pierwszy wiersz {{luka}}\nDrugi wiersz.', hint: 'Podpowiedź\nDrugi wiersz', feedback: 'Brawo!\nDrugi wiersz' }
@@ -585,6 +585,7 @@ test('studio round-trips a lesson contact form without exposing active HTML', ()
         description: 'Napisz, który krok wymaga wyjaśnienia.',
         button: 'Otwórz formularz',
         internal: 'Pytanie do lekcji o wiązaniach',
+        contactDaily: 2, contactWeekly: 5, contactMonthly: 15,
         newTab: true
       }]
     }]
@@ -597,9 +598,13 @@ test('studio round-trips a lesson contact form without exposing active HTML', ()
   const imported = studio.parseLesson(markdown, lesson.filename);
   assert.equal(imported.slides[0].blocks[1].type, 'contact');
   assert.equal(imported.slides[0].blocks[1].newTab, true);
+  const contact=imported.slides[0].blocks[1];
+  assert.equal(contact.id, lesson.slides[0].blocks.find(b=>b.type==='contact').id);
+  assert.deepEqual([contact.contactDaily,contact.contactWeekly,contact.contactMonthly],[2,5,15]);
 
   const published = lessonParser.parseLesson(markdown, lesson.filename);
   assert.match(published.slides[0].html, /lesson-contact-card/);
+  assert.match(published.slides[0].html, /data-daily-limit="2" data-weekly-limit="5" data-monthly-limit="15"/);
   assert.match(published.slides[0].html, /target="_blank" rel="noopener noreferrer"/);
   assert.doesNotMatch(published.slides[0].html, /<script/i);
 });

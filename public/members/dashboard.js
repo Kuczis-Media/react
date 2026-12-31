@@ -4344,7 +4344,7 @@
     });
     elements.adminPanels.forEach((panel) => { panel.hidden = panel.dataset.adminPanel !== activeName; });
     if (STUDIO_ADMIN) {
-      const titles = { users: 'Użytkownicy i dostęp', forms: 'Formularze i wiadomości', dashboard: 'Ustawienia panelu kursanta', content: 'Biblioteki materiałów', ai: 'Konfiguracja AI' };
+      const titles = { users: 'Użytkownicy i dostęp', forms: 'Formularze Netlify', dashboard: 'Ustawienia panelu kursanta', content: 'Biblioteki materiałów', ai: 'Konfiguracja AI' };
       const descriptions = { users: 'Zaproś uczestników i zarządzaj ich dostępem do kursu.', forms: 'Przeglądaj zgłoszenia i odpowiedzi uczestników.', dashboard: 'Edytuj źródło i ustawienia panelu kursanta. Graficzny edytor znajdziesz w Studio.', content: 'Połącz repozytoria i sprawdź dostęp do materiałów.', ai: 'Dodawaj modele i wybierz asystenta dla poszczególnych części platformy.' };
       document.getElementById('studio-admin-title').textContent = titles[activeName];
       document.getElementById('studio-admin-description').textContent = descriptions[activeName];

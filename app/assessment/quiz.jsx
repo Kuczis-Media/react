@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { register, LazyImage, LimitedList, Widget } from '../shared/runtime.jsx';
 
+import { ScoredAnswer } from './scored.jsx';
+
 function EducationalText({ value, getUrl }) {
   const factory = useCallback(() => window.ChemQuizFlashcards.text(value, getUrl), [value, getUrl]);
   return window.ChemQuizFlashcards ? <Widget factory={factory} revision={value} /> : <span>{value}</span>;
@@ -38,7 +40,7 @@ function QuizQuestion({ question: q, index, answers, results, locked, onAnswer, 
     <div className="quiz-player-question-heading"><span>Pytanie {index + 1}</span><span>{q.type === 'open' && q.gradingMode === 'ungraded' ? 'bez punktów' : `${q.points} pkt`}</span></div>
     {save}<div className="quiz-player-prompt"><EducationalText value={q.prompt} getUrl={getUrl} /></div>
     {q.image?.ref && <LazyImage image={q.image} getUrl={getUrl} />}
-    {text ? <Tag className={`quiz-player-text${q.type === 'open' ? ' quiz-player-open-answer' : ''}`} type={Tag === 'input' ? 'text' : undefined}
+    {window.ChemScored?.quiz.includes(q.type) ? <ScoredAnswer question={q} value={value} change={change} disabled={locked} /> : text ? <Tag className={`quiz-player-text${q.type === 'open' ? ' quiz-player-open-answer' : ''}`} type={Tag === 'input' ? 'text' : undefined}
       rows={Tag === 'textarea' ? q.type === 'open' ? 7 : 2 : undefined} value={value} maxLength={q.type === 'open' ? 8000 : 500} disabled={locked}
       autoComplete="off" data-answer-text="1" aria-label={`Odpowiedź: ${q.prompt}`} placeholder="Wpisz odpowiedź…" onChange={(e) => change(e.target.value)} />
       : q.options.map((option) => <label className="quiz-player-option" key={option.optionId}>

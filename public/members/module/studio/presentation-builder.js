@@ -280,7 +280,7 @@
     const selectionLabel = byId('presentation-selection-label');
     if (selectionLabel) {
       selectionLabel.hidden = isText || isShape;
-      selectionLabel.textContent = element ? ({ image: 'Obraz', quiz: 'Quiz', formula: 'Wzór', table: 'Tabela', icon: 'Ikona', button: 'Przycisk', code: 'Kod', embed: 'Osadzony materiał' }[element.type] || 'Element') : 'Zaznacz element, aby go sformatować';
+      selectionLabel.textContent = element ? ({ image: 'Obraz', quiz: 'Quiz', formula: 'Wzór', table: 'Tabela', icon: 'Ikona', contact: 'Kontakt z prowadzącym', button: 'Przycisk', code: 'Kod', embed: 'Osadzony materiał' }[element.type] || 'Element') : 'Zaznacz element, aby go sformatować';
     }
 
     if (fontSelect) fontSelect.value = isText ? (element.fontFamily || 'inter') : (state.presentation?.settings?.bodyFont || 'inter');
@@ -747,7 +747,7 @@
       head.append(headRow); const body = create('tbody');
       element.rows.forEach((row, rowIndex) => { const tr = create('tr'); row.forEach((cell) => { const td = create('td', '', cell); if (rowIndex % 2) td.style.background = element.accentColor; tr.append(td); }); body.append(tr); });
       table.append(head, body); node.append(table);
-    } else if (element.type === 'button') {
+    } else if (element.type === 'button' || element.type === 'contact') {
       const link = create('div', 'presentation-button-element', element.label);
       Object.assign(link.style, { color: element.color, background: element.background, borderRadius: window.ChemPresentationLayout.length(element.borderRadius) });
       node.append(link);
@@ -771,7 +771,7 @@
     return node;
   }
 
-  const QUIZ_TYPES = [['single_choice', 'Jedna odpowiedź'], ['multiple_choice', 'Wiele odpowiedzi'], ['short_text', 'Krótka odpowiedź'], ['open_answer', 'Pytanie otwarte']];
+  const QUIZ_TYPES = [['single_choice', 'Jedna odpowiedź'], ['multiple_choice', 'Wiele odpowiedzi'], ['short_text', 'Krótka odpowiedź'], ['open_answer', 'Pytanie otwarte'], ...(root.ChemScored?.presentation || []).map(k=>[k,root.ChemScored.labels[k]])];
 
   function renderQuizEditor(element) {
     const wrap = create('div', 'presentation-builder-quiz');
@@ -809,7 +809,8 @@
         if (raw.length > limit) { field.textContent = text; const range = root.document.createRange(); range.selectNodeContents(field); range.collapse(false); const selection = root.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
         update(text); saveLocal(); scheduleSlideThumbnails(); setStatus('Niezapisane zmiany');
         const inspector = elements.properties.querySelector(`[data-presentation-field="${propertyPath}"]`);
-        if (inspector) inspector.value = propertyPath === 'acceptedAnswers' ? element.acceptedAnswers.join('\n') : text;
+        if (propertyPath==='acceptedAnswers') elements.properties.querySelector('.presentation-answer-variants')?.setFirst(text);
+        else if (inspector) inspector.value=text;
       });
       field.addEventListener('blur', () => { if (before && before !== snapshot()) pushHistory(before); before = ''; });
       field.addEventListener('keydown', event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); field.blur(); } });
@@ -848,6 +849,19 @@
         const field = fields[fields.length - 1];
         if (field) { field.focus({ preventScroll: true }); const range = root.document.createRange(); range.selectNodeContents(field); const selection = root.getSelection(); selection.removeAllRanges(); selection.addRange(range); }
       }); wrap.append(options, add);
+    } else if (root.ChemScored?.presentation.includes(element.quizType)) {
+      const configure=create('button','presentation-quiz-inline-add','Edytuj odpowiedź');
+      configure.type='button'; configure.disabled=element.locked;
+      configure.onclick=()=>{
+        if(state.selectedElementId!==element.elementId) {
+          state.selectedElementId=element.elementId; state.selectedElementIds=new Set([element.elementId]);
+          syncCanvasSelection();renderProperties();updateToolbar();
+        }
+        const form=elements.properties.querySelector('.sq-editor');
+        form?.scrollIntoView?.({block:'nearest'});
+        form?.querySelector('input,select,textarea')?.focus({preventScroll:true});
+      };
+      wrap.append(configure,root.ChemScored.control(element.quizType,element.interaction,null,null,true));
     } else if (element.quizType === 'short_text') {
       const label = create('small', 'presentation-quiz-inline-key', 'Poprawna krótka odpowiedź — klucz');
       const key = editable(element.acceptedAnswers?.[0] || '', 'Kliknij i wpisz poprawną odpowiedź', value => { element.acceptedAnswers = [value, ...(element.acceptedAnswers || []).slice(1)]; }, 'acceptedAnswers', 300);
@@ -857,6 +871,11 @@
   }
 
   function setQuizType(element, type) {
+    if (element.quizType !== type) {
+      if (root.ChemScored?.presentation.includes(type)) element.interaction=root.ChemScored.create(type);
+      else delete element.interaction;
+      element.points=type==='open_answer' ? 0 : element.points || 1;
+    }
     element.quizType = QUIZ_TYPES.some(([value]) => value === type) ? type : 'single_choice';
     if (element.quizType === 'single_choice') {
       const correct = element.options.find(option => option.correct) || element.options[0];
@@ -867,9 +886,24 @@
 
   function renderQuizProperties(element) {
     const config = create('div', 'presentation-quiz-properties');
-    config.append(create('p', 'presentation-quiz-hint', 'Kliknij pytanie lub odpowiedź na slajdzie, aby pisać. Kółko lub kwadrat oznacza poprawną odpowiedź.'),
+    function changeKey(apply) {
+      if(element!==selectedElement()) return;
+      const field=root.document.activeElement;
+      if (!field?.matches('input,textarea') || field!==lastEdited) pushHistory();
+      lastEdited=field;
+      apply(); saveLocal(); renderCanvas(); scheduleSlideThumbnails(); updateToolbar(); setStatus('Niezapisane zmiany');
+    }
+    let lastEdited=null;
+    config.addEventListener('focusout',()=>{lastEdited=null;});
+    config.append(create('p', 'presentation-quiz-hint', 'Kliknij treść pytania na slajdzie. Poniżej ustaw odpowiedzi i punktację.'),
       field('Rodzaj odpowiedzi', select(element.quizType || 'single_choice', 'quizType', QUIZ_TYPES)), field('Pytanie', textarea(element.question, 'question', { maxLength: 1000 })));
-    if (['single_choice', 'multiple_choice'].includes(element.quizType || 'single_choice')) {
+    if (element.quizType!=='open_answer') config.append(field('Punkty',input(element.points || 1,'points',{type:'number',min:1,max:10000,step:1})));
+    if (root.ChemScored?.presentation.includes(element.quizType)) {
+      const type=element.quizType;
+      config.append(root.ChemScored.editor(type,element.interaction,data=>{
+        if(element.quizType===type) changeKey(()=>{element.interaction=data;});
+      }));
+    } else if (['single_choice', 'multiple_choice'].includes(element.quizType || 'single_choice')) {
       element.options.forEach((option, index) => {
         const row = create('div', 'presentation-quiz-answer-field');
         row.append(field(`Odpowiedź ${String.fromCharCode(65 + index)}`, textarea(option.text, `quizOpt${index}`, { rows: 2, maxLength: 300 })));
@@ -879,11 +913,13 @@
       });
       const add = button('＋ Dodaj odpowiedź', 'quiz-add'); add.disabled = element.options.length >= 6; config.append(add);
       if (element.quizType !== 'multiple_choice') config.append(field('Poprawna odpowiedź', select(String(Math.max(0, element.options.findIndex(option => option.correct))), 'quizCorrectIndex', element.options.map((option, index) => [String(index), `Odpowiedź ${String.fromCharCode(65 + index)}`]))));
-    } else if (element.quizType === 'short_text') config.append(
-      field('Akceptowane odpowiedzi', textarea((element.acceptedAnswers || []).join('\n'), 'acceptedAnswers'), 'Każdy poprawny wariant wpisz w osobnej linii.'),
-      field('Pomijaj wielkość liter', check(element.caseInsensitive !== false, 'caseInsensitive'))
-    );
-    else config.append(create('p', 'presentation-quiz-hint', 'Pytanie otwarte do samodzielnej pracy. Uczeń wpisuje i zatwierdza odpowiedź, a potem widzi omówienie. Brak automatycznej oceny.'));
+    } else if (element.quizType === 'short_text') {
+      const variants=root.ChemAnswerFields.textList(element.acceptedAnswers.length?element.acceptedAnswers:[''],
+        values=>changeKey(()=>{element.acceptedAnswers=values;}),{maximum:20,maxLength:300});
+      variants.classList.add('presentation-answer-variants');
+      for(const event of ['change','input','keydown']) variants.addEventListener(event,e=>e.stopPropagation());
+      config.append(variants,field('Pomijaj wielkość liter',check(element.caseInsensitive!==false,'caseInsensitive')));
+    } else config.append(create('p', 'presentation-quiz-hint', 'Pytanie otwarte do samodzielnej pracy. Uczeń wpisuje i zatwierdza odpowiedź, a potem widzi omówienie. Brak automatycznej oceny.'));
     config.append(field(element.quizType === 'open_answer' ? 'Omówienie / przykładowa odpowiedź' : 'Wyjaśnienie po odpowiedzi', textarea(element.explanation, 'explanation', { maxLength: 1000 })),
       field(element.quizType === 'open_answer' ? 'Wymagaj wpisania i zatwierdzenia odpowiedzi' : 'Wymagaj poprawnej odpowiedzi przed przejściem dalej', check(element.blockNextUntilCorrect, 'blockNextUntilCorrect')));
     const style = create('details', 'presentation-quiz-style'); style.append(create('summary', '', 'Wygląd i ustawienia'));
@@ -1230,7 +1266,7 @@
     const element = selectedElement();
     const form = create('div', 'presentation-properties-form');
     if (element) {
-      const labels = { text: 'Pole tekstowe', heading: 'Nagłówek', image: 'Obraz', shape: 'Kształt / linia', formula: 'Wzór', icon: 'Ikona', table: 'Tabela', button: 'Przycisk', code: 'Blok kodu', embed: 'Bezpieczny embed', quiz: 'Interaktywny quiz' };
+      const labels = { text: 'Pole tekstowe', heading: 'Nagłówek', image: 'Obraz', shape: 'Kształt / linia', formula: 'Wzór', icon: 'Ikona', table: 'Tabela', contact: 'Kontakt z prowadzącym', button: 'Przycisk', code: 'Blok kodu', embed: 'Bezpieczny embed', quiz: 'Interaktywny quiz' };
       elements.propertiesTitle.textContent = labels[element.type] || 'Element';
       if (element.type === 'text' || element.type === 'heading') form.append(
         field('Treść', textarea(element.content, 'content')),
@@ -1283,12 +1319,15 @@
         field('Kolor naprzemienny', input(element.accentColor, 'accentColor', { type: 'color' })),
         field('Rozmiar tekstu', input(element.fontSize, 'fontSize', { type: 'number', min: 8, max: 48 }))
       );
-      if (element.type === 'button') form.append(
+      if (element.type === 'button' || element.type === 'contact') form.append(
         field('Etykieta', input(element.label, 'label')),
-        field('Adres HTTPS lub wewnętrzny', input(element.href, 'href', { placeholder: '/members/ albo https://…' })),
+        element.type === 'contact'
+          ? create('small', '', 'Pytanie trafi do wspólnej skrzynki w Studio wraz z linkiem do slajdu.')
+          : field('Adres HTTPS lub wewnętrzny', input(element.href, 'href', { placeholder: '/members/ albo https://…' })),
         field('Kolor tekstu', input(element.color, 'color', { type: 'color' })),
         field('Tło', input(element.background, 'background', { type: 'color' }))
       );
+      if (element.type === 'contact') form.append(root.ChemContactLimits.editor(element, 'presentation'));
       if (element.type === 'code') form.append(
         field('Język', input(element.language, 'language', { maxLength: 24 })),
         field('Kod', textarea(element.code, 'code')),
@@ -1411,9 +1450,9 @@
       else if (clean === 'settings.allowFullscreen') state.presentation.settings.allowFullscreen = Boolean(raw);
       else if (clean === 'progress.mode') state.presentation.progress.mode = raw;
     } else if (element) {
-      const numeric = new Set(['fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'focalX', 'focalY', 'borderRadius', 'opacity', 'borderWidth', 'x', 'y', 'width', 'height', 'rotation', 'animationOrder']);
-      if (path === 'quizType') setQuizType(element, raw);
-      else if (path === 'acceptedAnswers') element.acceptedAnswers = String(raw).split('\n').map(value => value.trim()).filter(Boolean).slice(0, 20);
+      const numeric = new Set(['contactDaily', 'contactWeekly', 'contactMonthly', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'focalX', 'focalY', 'borderRadius', 'opacity', 'borderWidth', 'x', 'y', 'width', 'height', 'rotation', 'animationOrder']);
+      if (path === 'quizType') { setQuizType(element, raw); renderProperties(); }
+      else if (path === 'points') element.points=Math.min(10000,Math.max(1,Math.round(Number(raw)||1)));
       else if (path.startsWith('quizKey')) { const option = element.options[Number(path.slice(7))]; if (option) option.correct = Boolean(raw); }
       else if (path === 'tableHeaders') element.headers = String(raw).split('|').map((item) => item.trim()).filter(Boolean).slice(0, 8);
       else if (path === 'tableRows') element.rows = String(raw).split('\n').filter((line) => line.trim()).map((line) => line.split('|').map((item) => item.trim()).slice(0, 8)).slice(0, 20);
@@ -1495,6 +1534,7 @@
         heading: { x: 10, y: 10, width: 80, height: 18, content: 'Nowy nagłówek', fontSize: 44 },
         shape: { x: 25, y: 25, width: 50, height: 35 }, formula: { x: 20, y: 32, width: 60, height: 22, expression: 'H2O' },
         icon: { x: 40, y: 30, width: 20, height: 30 }, table: { x: 10, y: 20, width: 80, height: 60 },
+        contact: { x: 28, y: 76, width: 44, height: 13 },
         button: { x: 35, y: 40, width: 30, height: 13 }, code: { x: 12, y: 18, width: 76, height: 64, code: 'H2O + CO2' },
         embed: { x: 10, y: 12, width: 80, height: 72 },
         quiz: { x: 12, y: 15, width: 76, height: 62, question: 'Wybierz poprawną odpowiedź:', blockNextUntilCorrect: false }

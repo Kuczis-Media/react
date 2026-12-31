@@ -4,7 +4,9 @@
   if (root) root.ChemQuizPractice = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  const DECK_TYPES = Object.freeze(['flashcard', 'single', 'multiple', 'text', 'image_occlusion']);
+  const scored = typeof module === 'object' && module.exports ? require('./scored-questions.js') : globalThis.ChemScored;
+  const TYPES = Object.freeze([['single', 'Jedna odpowiedź'], ['multiple', 'Wiele odpowiedzi'], ['true_false', 'Prawda / fałsz'], ['text', 'Odpowiedź tekstowa'], ['open', 'Pytanie otwarte'], ['flashcard', 'Fiszka'], ['image_occlusion', 'Obraz z maskami'], ...(scored?.quiz || []).map(k=>[k,scored.labels[k]])]);
+  const DECK_TYPES = Object.freeze(['flashcard', 'single', 'multiple', 'text', 'image_occlusion', 'true_false', ...(scored?.quiz || [])]);
   function settings(value = {}) {
     return {
       ignoreCase: value?.ignoreCase !== false,
@@ -81,6 +83,7 @@
     return { ...result, actual: normalized, correct, tolerated: correct && best.edits > 0, segments: diff(actual, letters) };
   }
   function evaluate(question, answer) {
+    if (scored?.quiz.includes(question.type)) return scored.evaluate(question.type, question.interaction, answer);
     if (question.type === 'text') {
       const comparison = compare(answer, question.acceptedAnswers, question.textCompare);
       return { correct: comparison.correct, comparison, correctAnswers: [comparison.expected] };
@@ -94,5 +97,5 @@
         status: option.correct ? (selected.has(option.optionId) ? 'correct' : 'missed') : (selected.has(option.optionId) ? 'wrong' : 'neutral') }))
     };
   }
-  return Object.freeze({ DECK_TYPES, settings, compare, evaluate });
+  return Object.freeze({ TYPES, DECK_TYPES, settings, compare, evaluate });
 });

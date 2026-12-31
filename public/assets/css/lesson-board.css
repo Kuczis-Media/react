@@ -1,0 +1,48 @@
+.lesson-scratchpad {
+  color:var(--text,var(--chem-text,#192f3c));
+  background:var(--surface,var(--chem-surface,#fff));
+  margin:1.1rem 0;
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  overflow:hidden;
+  border:1px solid var(--line,var(--chem-line,#cad5df));
+  border-radius:12px;
+  scroll-margin-top:5rem;
+  text-align:left;
+}
+.lesson-scratchpad[hidden] {display:none!important}
+.lesson-scratchpad iframe {
+  display:block;
+  border:0;
+  width:100%;
+  height:clamp(340px,56vh,660px);
+  height:clamp(340px,56dvh,660px);
+  background:white;
+}
+.lesson-scratchpad.is-large iframe {height:max(420px,81vh);height:max(420px,81dvh)}
+.lesson-scratchpad-bar,.lesson-scratchpad-foot {
+  display:flex;
+  align-items:center;
+  gap:.5rem;
+  flex-wrap:wrap;
+  padding:.65rem .8rem;
+  font:500 .9rem/1.45 system-ui,sans-serif;
+}
+.lesson-scratchpad-bar strong,.lesson-scratchpad-foot small {margin-right:auto;}
+.lesson-scratchpad-bar button {
+  cursor:pointer;
+  border:1px solid var(--line,var(--chem-line,#ced9e2));
+  color:inherit;
+  background:transparent;
+  padding:.5rem .75rem;
+  border-radius:.6rem;
+  font:inherit;
+  min-height:40px;
+}
+.lesson-scratchpad-bar button:hover,.lesson-scratchpad-bar button[aria-pressed=true] {
+  background:color-mix(in srgb,currentColor 8%,transparent);
+}
+.lesson-scratchpad-foot a {color:inherit; text-underline-offset:.2em; font-size:.82rem;}
+.lesson-scratchpad :focus-visible {outline:2px solid currentColor;outline-offset:2px}
+@media print { .lesson-scratchpad {display:none} }

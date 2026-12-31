@@ -26,13 +26,14 @@
       get enabled() { return enabled; },
       get canReset() { return enabled && Boolean(generation) && !stopped; },
       onStatus(fn) { listeners.add(fn); announce(); return () => listeners.delete(fn); },
-      rate(card, grade, answer, correct) {
+      rate(card, grade, answer, correct, recorded = false) {
         if (stopped) throw new Error('Sesja konta się zmieniła. Odśwież stronę.');
         if (queue.length >= 200) throw new Error('Zapisz oczekujące oceny przed dalszą nauką.');
         const effectiveGrade = correct === false ? 1 : grade;
         const next = root.ChemStudyScheduler.review(records[card.studyKey], effectiveGrade, client.now(), answer, correct, { schedule });
         records[card.studyKey] = next;
-        root.ChemNotebook?.rate(client.notebookRef(card.studyKey),correct??undefined,answer,effectiveGrade<=2?'hard':'',effectiveGrade);
+        if (typeof correct === 'boolean') Object.assign(next,{lastPoints:correct ? card.points : 0,maxPoints:card.points});
+        if (!recorded) root.ChemNotebook?.rate(client.notebookRef(card.studyKey),correct??undefined,answer,effectiveGrade<=2?'hard':'',effectiveGrade);
         if (enabled) {
           queue.push({ eventId: root.crypto.randomUUID(), cardId: card.studyKey, resetVersion: resetVersions[card.studyKey] || 0, grade: effectiveGrade, answer: answer ?? null });
           if (!timer) timer = root.setTimeout(() => { timer = null; void client.flush().catch(() => {}); }, 15000);

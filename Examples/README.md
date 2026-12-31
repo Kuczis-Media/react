@@ -79,7 +79,7 @@ Samo przeglądanie przykładu nie powinno uruchamiać oceny AI. W quizie ocenę 
 
 Materiały prywatne oraz zapis postępów nadal korzystają z mechanizmów serwera. Przykłady nie oznaczają zerowego zużycia Functions. Lista sprawdzania pobiera krótkie podsumowania partiami, nie pełne odpowiedzi wszystkich uczniów; szczegóły pobiera po wyborze osoby.
 
-Zewnętrzne Google Slides, PDF, Forms i YouTube zachowują identyfikatory przekazane przez autora. Ich dostępność, zgoda na osadzenie, publikacja i uprawnienia muszą być ustawione w usłudze źródłowej. Testy lokalne tego nie potwierdzają. Tablica BitPaper i formularz kontaktowy również wymagają odpowiedniej konfiguracji.
+Zewnętrzne Google Slides, PDF, Forms i YouTube zachowują identyfikatory przekazane przez autora. Ich dostępność, zgoda na osadzenie, publikacja i uprawnienia muszą być ustawione w usłudze źródłowej. Testy lokalne tego nie potwierdzają. Tablica BitPaper wymaga konfiguracji. Do rozmów z prowadzącymi platforma używa Netlify Blobs.
 
 ## Sprawdzenie plików
 

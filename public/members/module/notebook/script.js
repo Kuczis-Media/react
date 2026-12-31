@@ -308,7 +308,9 @@
       }
     };
     api.post({action:'item',ref:r.ref}).then(x=>{
-      info.textContent=(x.answer!=null?'Ostatnia odpowiedź · '+JSON.stringify(x.answer)+'\n':'')+x.timeline.map(t=>stamp(t.at)+' · '+(t.correct==null?['','Nie pamiętam','Jeszcze powtórzę','Umiem','Łatwe'][t.grade]:t.correct?'Poprawnie':'Błąd')).join('\n');
+      const describe=value=>window.ChemScored?.display(x.data,value)||JSON.stringify(value);
+      info.textContent=(x.lastWrong!=null?'Ostatni błąd · '+describe(x.lastWrong)+'\n':'')+
+        (x.answer!=null&&JSON.stringify(x.answer)!==JSON.stringify(x.lastWrong)?'Ostatnia odpowiedź · '+describe(x.answer)+'\n':'')+x.timeline.map(t=>stamp(t.at)+' · '+(t.correct==null?['','Nie pamiętam','Jeszcze powtórzę','Umiem','Łatwe'][t.grade]:t.correct?'Poprawnie':'Błąd')).join('\n');
     }).catch(()=>info.textContent='Źródło niedostępne. Notatka pozostaje dostępna.');
   }
 

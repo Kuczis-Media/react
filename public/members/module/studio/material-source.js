@@ -1,6 +1,7 @@
 (function materialSource(root) {
   'use strict';
 
+  const scored = root.ChemScored || (typeof module === 'object' && module.exports ? require('../../../assets/js/scored-questions.js') : null);
   const names = { lesson: 'Lekcja', presentation: 'Prezentacja', quiz: 'Quiz', exam: 'Egzamin' };
   function unwrap(text) {
     const raw = text.trim();
@@ -18,6 +19,10 @@
     const exam = mode === 'exam';
     if (type !== 'flashcard' && type !== 'image_occlusion' && type !== 'fill_blanks') {
       check((mode === 'presentation' ? q.question : q.prompt)?.trim(), 'uzupełnij treść.');
+    }
+    if (scored?.[mode]?.includes(type)) {
+      check(!scored.validate(type,q.interaction), 'sprawdź ustawienia interakcji.');
+      return;
     }
     if (['single','multiple','true_false','single_choice','multiple_choice'].includes(type)) {
       const options = q.options;
@@ -122,8 +127,12 @@
       slide.elements.forEach((el, j) => {
         const at = label + ', element ' + (j + 1);
         requireValid(api.ELEMENT_TYPES.includes(el?.type) && filled(el.elementId), at + ' — nieznany typ lub brak elementId.');
+        if (el.type === 'contact') {
+          requireValid(['contactDaily','contactWeekly','contactMonthly'].every(key => el[key] === undefined ||
+            Number.isInteger(el[key]) && el[key] >= 0 && el[key] <= 9999), at + ' — limity pytań muszą być liczbami całkowitymi od 0 do 9999.');
+        }
         if (el.type === 'quiz') {
-          requireValid(['single_choice','multiple_choice','short_text','open_answer'].includes(el.quizType), at + ' — nieznany quizType.');
+          requireValid(['single_choice','multiple_choice','short_text','open_answer',...(scored?.presentation || [])].includes(el.quizType), at + ' — nieznany quizType.');
           checkQuestion(el, 'presentation', j);
           if (el.options) unique(el.options, 'id', at);
         }

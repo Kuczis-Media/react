@@ -71,7 +71,7 @@ function LessonTask({ task, slide, selected, adapters }) {
   const correct = adapters.correctOptionIndex(task);
   const action = (name, label, index, disabled = false, text = label) => <button type="button" data-lesson-task-editor-action={name} data-option-index={index} aria-label={label} title={label} disabled={disabled}>{text}</button>;
   return <article className={`lesson-block task-block${choice ? ' lesson-task-card' : ''}${selected === task.id ? ' is-selected' : ''}`} data-lesson-task-id={task.id} data-lesson-slide-id={slide.id} data-block-type={`task-${task.type}`}>
-    <header className="lesson-task-card-heading"><button type="button" className="lesson-select"><Copy title={choice ? 'Pytanie wyboru' : task.question || 'Pytanie bez treści'} subtitle={choice ? 'Wpisz pytanie i odpowiedzi poniżej.' : `Pytanie: ${task.type}`} symbol="?" /></button><Actions lesson task /></header>
+    <header className="lesson-task-card-heading"><button type="button" className="lesson-select"><Copy title={choice ? 'Pytanie wyboru' : task.question || 'Pytanie bez treści'} subtitle={choice ? 'Wpisz pytanie i odpowiedzi poniżej.' : window.ChemScored?.labels[task.type] || `Pytanie: ${task.type}`} symbol="?" /></button><Actions lesson task /></header>
     {choice && <div className="lesson-task-inline-editor">
       <label className="lesson-task-kind"><span>Rodzaj pytania</span><select value={task.type} onChange={() => {}} data-lesson-inline-field="type"><option value="abcd">ABCD · 4 odpowiedzi</option><option value="choice">Wybór · 2–8 odpowiedzi</option></select></label>
       <label className="lesson-task-question"><span>Treść pytania</span><ModelInput as="textarea" autoSize rows={2} maxLength={900} value={task.question} resetKey={adapters.revision} data-lesson-inline-field="question" placeholder="Wpisz pytanie…" /></label>
@@ -100,7 +100,7 @@ function LessonSlide({ slide, index, selected, adapters }) {
     </header>
     {open && <div className="slide-blocks">{slide.blocks.map((block, i) => <Fragment key={block.id}><LessonDrop slide={slide.id} index={i} /><LessonBlock block={block} slide={slide} index={i} selected={selected} adapters={adapters} /></Fragment>)}<LessonDrop slide={slide.id} index={slide.blocks.length} />
       {slide.task ? <LessonTask task={slide.task} slide={slide} selected={selected} adapters={adapters} /> : <section className="question-starter" data-lesson-slide-id={slide.id}><div className="question-starter-copy"><strong>Dodaj pytanie do tego slajdu</strong><small>Pytanie i odpowiedzi wpiszesz na karcie.</small></div>
-        <div className="question-starter-actions">{[['task-abcd', 'Quiz ABCD'], ['task-choice', 'Wybór'], ['task-gaps', 'Luki z listy'], ['task-gaps-text', 'Luki tekstowe'], ['task-text', 'Krótka odpowiedź'], ['student-answer', 'Pytanie otwarte']].map(([type, label]) => <button type="button" className="mini-button" key={type} data-lesson-quick-task={type} data-lesson-slide-id={slide.id}>{label}</button>)}</div>
+        <div className="question-starter-actions">{[['task-abcd', 'Quiz ABCD'], ...(window.ChemScored?.lesson || []).map(k=>['task-'+k,window.ChemScored.labels[k]]), ['task-choice', 'Wybór'], ['task-gaps', 'Luki z listy'], ['task-gaps-text', 'Luki tekstowe'], ['task-text', 'Krótka odpowiedź'], ['student-answer', 'Pytanie otwarte']].map(([type, label]) => <button type="button" className="mini-button" key={type} data-lesson-quick-task={type} data-lesson-slide-id={slide.id}>{label}</button>)}</div>
       </section>}
     </div>}
   </article>;

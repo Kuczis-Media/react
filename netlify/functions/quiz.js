@@ -1,4 +1,5 @@
 'use strict';
+const scored = require('../../public/assets/js/scored-questions.js');
 
 const crypto = require('node:crypto');
 const contentRepository = require('../content-repository.js');
@@ -138,7 +139,7 @@ async function handleSubmit(event, auth) {
     const answers = sanitizeAnswers(definition, body.answers);
     if (!answers.ok) return json({ error: answers.error }, 400);
     const missing = definition.questions.filter((question) => question.required
-      && !answerPresent(Object.hasOwn(answers.value, question.questionId) ? answers.value[question.questionId] : null));
+      && !(scored.quiz.includes(question.type) ? scored.answered(question.type,question.interaction,answers.value[question.questionId]) : answerPresent(answers.value[question.questionId])));
     if (missing.length) return json({ error: 'QUIZ_ANSWERS_REQUIRED', count: missing.length }, 400);
     const hasOpenQuestions = definition.questions.some((question) => question.type === 'open');
     let stored = null;
@@ -354,7 +355,13 @@ function sanitizeAnswers(definition, raw) {
   for (const [questionId, answer] of Object.entries(raw)) {
     const question = questions.get(questionId);
     if (!question) return { ok: false, error: 'INVALID_QUIZ_ANSWERS' };
-    if (['text', 'open'].includes(question.type)) {
+    if (scored.quiz.includes(question.type)) {
+      if (answer != null && !(typeof answer === 'string' && answer.length <= 100) &&
+        !(Array.isArray(answer) && answer.length <= 12 && answer.every(s => typeof s === 'string' && s.length <= 500))) {
+        return { ok:false, error:'INVALID_QUIZ_ANSWERS' };
+      }
+      answers[questionId] = answer;
+    } else if (['text', 'open'].includes(question.type)) {
       if (typeof answer !== 'string' || answer.length > (question.type === 'open' ? 8_000 : 500)) return { ok: false, error: 'INVALID_QUIZ_ANSWERS' };
       answers[questionId] = answer.replace(/\0/g, '');
     } else {
@@ -381,7 +388,7 @@ function studentResult(result, definition, options = {}) {
       const question = definition.questions.find((item) => item.questionId === entry.questionId);
       return {
         questionId: entry.questionId,
-        ...(['single', 'multiple', 'true_false', 'text'].includes(question?.type) ? {
+        ...(['single', 'multiple', 'true_false', 'text', ...scored.quiz].includes(question?.type) ? {
           answer: entry.answer, practice: practice.evaluate(question, entry.answer)
         } : {}),
         correct: entry.correct,

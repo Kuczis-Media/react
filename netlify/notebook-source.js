@@ -216,16 +216,16 @@ async function source(ctx,input,previousGate) {
     extra={question};
   }
   let revision=ctx.cache.get('file/'+catalogKey(r.kind,r.repo,r.file))||'';
-  if (['presentation','quiz','lesson'].includes(r.kind)) {
+  if (!ctx.skipRevision && ['presentation','quiz','lesson'].includes(r.kind)) {
     const list='tree/'+r.kind+'/'+r.repo;
     if (!ctx.cache.has(list)) ctx.cache.set(list,repository.listAssets(r.kind,{repositoryId:r.repo,verifyNested:false})
       .then(items=>new Map(items.map(item=>[item.filename,item.sha]))).catch(()=>new Map()));
     revision=(await ctx.cache.get(list)).get(r.file)||'';
   }
   const summary={revision,title:clean(title,250),text:clean(text,650),source:clean(sourceName),tags:[...new Set(tags)].slice(0,30),
-    points:data.question?.points??1,requiresAi:data.question?.gradingMode==='ai',
+    points:data.question?.points??data.task?.points??data.item?.points??1,requiresAi:data.question?.gradingMode==='ai',
     course:clean(info.course),section:clean(info.section),courseId:def.metadata?.courseId||'',type,number:index+1,
     ai,gradable:type==='question' && data.task?.type!=='open' && data.item?.quizType!=='open_answer' && (data.question?.type!=='open'||(data.question.gradingMode==='ai'&&data.question.points>0)),image:safeImage(images[0])};
-  return {ref:r,def,summary,data,extra,gate};
+  return {ref:r,repo:info.repo,def,summary,data,extra,gate};
 }
 module.exports={accessContext,source,fail,clean};

@@ -127,11 +127,14 @@ test('native field-color input and change events reach the live preview without 
   assert.equal(previews.length, count + 1, 'A late picker event never edits another section');
 });
 
-test('contact submit buttons have breathing room after CAPTCHA on landing and dashboard forms', () => {
+test('public contact keeps CAPTCHA spacing while the private inbox has no Netlify form', () => {
   const landing = fs.readFileSync(require.resolve('../public/assets/start_site/style.css'), 'utf8');
-  const members = fs.readFileSync(require.resolve('../public/members/module/contact/style.css'), 'utf8');
+  const members = fs.readFileSync(require.resolve('../public/members/module/contact/index.html'), 'utf8');
   assert.match(landing, /\.contact form \.button-area\s*\{[^}]*margin-top: 24px/);
-  assert.match(members, /\.right-side \.button\s*\{[^}]*margin-top: 24px/);
+  const home = fs.readFileSync(require.resolve('../public/index.html'), 'utf8');
+  assert.match(home, /<form name="contact"[^>]+data-netlify="true"[^>]+data-netlify-recaptcha="true"/);
+  assert.doesNotMatch(members, /data-netlify|recaptcha/i);
+  assert.match(members, /id="reply"/);
 });
 
 test('a pasted jsDelivr logo and reopening the image picker never require the optional repository', async () => {

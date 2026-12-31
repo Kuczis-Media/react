@@ -735,6 +735,7 @@
           const targetVal = value?.[select.dataset.matchLeft] || '';
           if (select.value !== targetVal) select.value = targetVal;
         });
+        article.querySelector?.('.exam-pairs')?.syncPairs?.();
       }
       return;
     }
@@ -756,7 +757,12 @@
     const confirmed = state.attempt.confirmedQuestionIds?.includes(question.questionId);
     const timedOut = state.attempt.timedOutQuestionIds?.includes(question.questionId);
     if (confirmed || timedOut) {
-      const controls = article.querySelectorAll ? article.querySelectorAll('[data-answer-input], [data-order-action], [data-confirm-question]') : [];
+      const widget=article.querySelector?.('.sq-control');
+      if(widget && !widget.inert) {
+        const locked=window.ChemScored.control(question.type,question.interaction,state.attempt.answers[question.questionId],null,true);
+        locked.inert=true; widget.replaceWith(locked);
+      }
+      const controls = article.querySelectorAll ? article.querySelectorAll('[data-answer-input], [data-order-action], [data-confirm-question], .sq-pairs button') : [];
       if (controls.forEach) {
         controls.forEach((control) => { control.disabled = true; });
       }
@@ -941,6 +947,7 @@
     interactive.append(answerControl(question, state.attempt?.answers?.[question.questionId]));
     appendImmediateCheck(interactive, question);
     appendTimeoutWarning(interactive, question);
+    if (state.attempt?.confirmedQuestionIds?.includes(question.questionId) || state.attempt?.timedOutQuestionIds?.includes(question.questionId)) syncQuestionStatus(article,question);
     return article;
   }
 
@@ -959,6 +966,7 @@
   }
 
   function answerControl(question, value) {
+    if (window.ChemScored?.exam.includes(question.type)) return window.ChemScored.control(question.type,question.interaction,value,v=>recordAnswer(question.questionId,v));
     if (question.options) {
       const fieldset = document.createElement('fieldset'); fieldset.className = 'exam-options';
       const multiple = question.type === 'multiple_choice';
@@ -1003,6 +1011,8 @@
         });
         host.append(legend);
       }
+      const pairs=document.createElement('div'); pairs.className='exam-pairs';
+      host.append(pairs);
       question.left.forEach((left) => {
         const label = document.createElement('label');
         const copy = document.createElement('div'); copy.textContent = left.text;
@@ -1013,6 +1023,8 @@
         select.value = value?.[left.pairId] || '';
         label.append(copy, select); host.append(label);
       });
+      window.ChemScored?.examPairs(pairs,question);
+      host.addEventListener('change',()=>pairs.syncPairs?.());
       return host;
     }
     if (question.type === 'ordering') {
@@ -1031,6 +1043,9 @@
           const button = document.createElement('button'); button.type = 'button'; button.dataset.orderAction = direction; button.textContent = label; button.setAttribute('aria-label', direction === 'up' ? 'Przesuń wyżej' : 'Przesuń niżej'); actions.append(button);
         }
         line.append(actions); host.append(line);
+      });
+      window.ChemScored?.examOrder(host,(_,rows)=>{
+        host.append(...rows);renderOrderNumbers(host);answerChanged({target:host});
       });
       return host;
     }
@@ -1083,6 +1098,7 @@
   }
 
   function readAnswer(article, question) {
+    if (window.ChemScored?.exam.includes(question.type)) return article.querySelector('.sq-control')?.read();
     if (question.options) {
       const selected = Array.from(article.querySelectorAll('input:checked')).map((input) => input.value);
       return question.type === 'multiple_choice' ? selected : selected[0] || '';
@@ -1966,7 +1982,7 @@
   }
 
   function tag(value, tagName = 'span') { const node = document.createElement(tagName); node.textContent = String(value); return node; }
-  function typeLabel(type) { return ({ single_choice: 'Jedna odpowiedź', multiple_choice: 'Wiele odpowiedzi', true_false: 'Prawda / fałsz', short_text: 'Krótka odpowiedź', number: 'Liczba', matching: 'Dopasowywanie', ordering: 'Kolejność', fill_blanks: 'Uzupełnianie luk', open_answer: 'Pytanie otwarte' })[type] || 'Pytanie'; }
+  function typeLabel(type) { return ({ slider:'Suwak liczbowy', hotspot:'Zaznacz na obrazku', single_choice: 'Jedna odpowiedź', multiple_choice: 'Wiele odpowiedzi', true_false: 'Prawda / fałsz', short_text: 'Krótka odpowiedź', number: 'Liczba', matching: 'Dopasowywanie', ordering: 'Kolejność', fill_blanks: 'Uzupełnianie luk', open_answer: 'Pytanie otwarte' })[type] || 'Pytanie'; }
   function attemptLimitLabel() { const config = state.definition.attempts; return config.mode === 'unlimited' ? 'Próby bez limitu' : config.mode === 'one' ? 'Jedna próba' : `${config.maxAttempts} prób`; }
   function answerPresent(value) { return Array.isArray(value) ? value.length > 0 : value && typeof value === 'object' ? Object.values(value).some((entry) => String(entry).trim()) : value != null && String(value).trim() !== ''; }
   function operationId() { return `op:${cryptoId()}`; }

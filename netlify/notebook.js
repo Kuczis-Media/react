@@ -84,6 +84,10 @@ function apply(prev,op,entry,prefs) {
     const grade=correct===false?1:op.grade;
     row.reviews=(row.reviews||0)+1;
     row.timeline=[{at:op.at,grade,correct},...(row.timeline||[])].sort((a,b)=>b.at-a.at).slice(0,40);
+    if (correct===false && op.answer!=null && (!row.lastWrongAt || op.at>=row.lastWrongAt)) {
+      row.lastWrong=op.answer;
+      row.lastWrongAt=op.at;
+    }
     if (!row.last || op.at>=row.last) {
       const review=scheduler.review(row.schedule,grade,op.at,null,correct,{schedule:prefs.schedule});
       row.schedule={ease:review.ease,interval:review.interval,repetitions:review.repetitions};
@@ -162,7 +166,7 @@ function rLabel(r) {
   return r.kind==='exam'?'Pytanie z wyniku egzaminu':r.kind==='generated'?'Pytanie z zestawu AI':'Materiał do sprawdzenia';
 }
 function summary(id,row,visible) {
-  const {meta,gate,schedule,timeline,answer,noteAt,markAt,updated,...privateData}=row;
+  const {meta,gate,schedule,timeline,answer,lastWrong,lastWrongAt,noteAt,markAt,updated,...privateData}=row;
   return {...privateData,id,...(visible?meta:{title:rLabel(row.ref),number:row.meta?.number,type:row.meta?.type,gradable:row.meta?.gradable,requiresAi:row.meta?.requiresAi,source:'Otwórz, aby sprawdzić dostęp',unavailable:true})};
 }
 async function items(ctx,query) {
@@ -300,7 +304,7 @@ async function handle(ctx,body) {
           return doc;
         });
       }
-      return {summary:summary(id,{...record,meta:resolved.summary},true),data:resolved.data,answer:record.answer,timeline:record.timeline||[]};
+      return {summary:summary(id,{...record,meta:resolved.summary},true),data:resolved.data,answer:record.answer,lastWrong:record.lastWrong,timeline:record.timeline||[]};
     }
     case 'save':return documentAction(ctx,body.op);
     case 'grade':case 'ask':case 'generate':return require('./notebook-training').processRequest(ctx,body);

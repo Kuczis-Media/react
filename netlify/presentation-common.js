@@ -1,11 +1,12 @@
 'use strict';
+const scored = require('../public/assets/js/scored-questions.js');
 
-const { aiSettings, publicationAiErrors } = require('../public/members/module/studio/presentation-model.js');
+const { aiSettings, publicationAiErrors, contactLimits } = require('../public/members/module/studio/presentation-model.js');
 const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const SAFE_ELEMENT_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
 const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
 const SAFE_REPOSITORY_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
-const ELEMENT_TYPES = new Set(['text', 'heading', 'image', 'shape', 'formula', 'icon', 'table', 'button', 'code', 'embed', 'quiz']);
+const ELEMENT_TYPES = new Set(['text', 'heading', 'image', 'shape', 'formula', 'icon', 'table', 'button', 'contact', 'code', 'embed', 'quiz']);
 const LAYOUTS = new Set(['blank', 'title', 'title-content', 'title-image', 'text-image', 'two-columns', 'image-full', 'quote', 'table', 'question', 'quiz', 'open-question', 'section']);
 const FONTS = new Set(['inter', 'roboto', 'open-sans', 'montserrat', 'poppins', 'lato', 'nunito', 'arial', 'verdana', 'lora', 'merriweather', 'playfair', 'georgia', 'times', 'jetbrains-mono', 'source-code-pro', 'mono']);
 
@@ -135,10 +136,10 @@ function normalizeElement(value, index) {
     accentColor: color(source.accentColor, '#dff4ef'),
     fontSize: number(source.fontSize, 18, 8, 48)
   };
-  if (type === 'button') return {
+  if (type === 'button' || type === 'contact') return {
     ...base,
-    label: line(source.label, 120) || 'Otwórz',
-    href: safeLink(source.href),
+    label: line(source.label, 120) || (type === 'contact' ? 'Zapytaj prowadzącego' : 'Otwórz'),
+    ...(type === 'button' ? { href: safeLink(source.href) } : contactLimits(source)),
     color: color(source.color, '#ffffff'),
     background: color(source.background, '#0d7a6a'),
     borderRadius: number(source.borderRadius, 14, 0, 80)
@@ -153,7 +154,9 @@ function normalizeElement(value, index) {
   };
   if (type === 'quiz') return {
     ...base,
-    quizType: ['single_choice', 'multiple_choice', 'short_text', 'open_answer'].includes(source.quizType) ? source.quizType : 'single_choice',
+    points: source.quizType === 'open_answer' ? 0 : Math.round(number(source.points,1,1,10000)),
+        ...(scored?.presentation.includes(source.quizType) ? { interaction:source.interaction } : {}),
+        quizType: ['single_choice', 'multiple_choice', 'short_text', 'open_answer', ...(scored?.presentation || [])].includes(source.quizType) ? source.quizType : 'single_choice',
     question: text(source.question || source.content, 1000),
     options: (Array.isArray(source.options) ? source.options : []).slice(0, 6).map((value, index) => {
       const option = value && typeof value === 'object' ? value : {};
@@ -252,7 +255,8 @@ function validateDefinition(value, requestedId = '') {
       elementIds.add(element.elementId);
       if (element.type === 'quiz' && (!element.question
         || (['single_choice', 'multiple_choice'].includes(element.quizType) && (element.options.length < 2 || !element.options.some(option => option.correct) || element.options.some(option => !option.text)))
-        || (element.quizType === 'short_text' && definition.metadata.status === 'published' && !element.acceptedAnswers.length))) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}]` });
+        || (scored?.presentation.includes(element.quizType) && scored.validate(element.quizType,element.interaction))
+          || (element.quizType === 'short_text' && definition.metadata.status === 'published' && !element.acceptedAnswers.length))) errors.push({ code: 'PRESENTATION_QUIZ_INVALID', path: `slides[${slideIndex}].elements[${elementIndex}]` });
       if (element.type === 'image' && !element.ref) {
         const original = value?.slides?.[slideIndex]?.elements?.[elementIndex];
         if (definition.metadata.status === 'published' || original?.ref !== '' || typeof original.alt !== 'string' || !original.alt.trim()) {

@@ -22,6 +22,7 @@
     newDeckButton: byId('quiz-new-deck-button'),
     passingScore: byId('quiz-passing-score'),
     tags: byId('quiz-tags'),
+    contactAll: byId('quiz-contact-all'),
     shuffle: byId('quiz-shuffle'),
     showFeedback: byId('quiz-show-feedback'),
     allowRetry: byId('quiz-allow-retry'),
@@ -254,7 +255,16 @@
     renderSchedulePreview();
   }
 
+  function updateContactToggle() {
+    if (!elements.contactAll) return;
+    const questions = state.quiz.questions;
+    const count = questions.filter(q => q.contactEnabled).length;
+    elements.contactAll.checked = count > 0 && count === questions.length;
+    elements.contactAll.indeterminate = count > 0 && count < questions.length;
+  }
+
   function renderSettings() {
+    updateContactToggle();
     const { quiz } = state;
     const deck = quiz.mode === 'deck';
     byId('quiz-jump-button').textContent = deck ? 'Znajdź kartę' : 'Znajdź pytanie';
@@ -347,13 +357,8 @@
   function questionSelect(question) {
     const select = create('select', 'quiz-question-type');
     select.dataset.quizField = 'type';
-    [
-      ['single', 'Jedna odpowiedź'],
-      ['multiple', 'Wiele odpowiedzi'],
-      ['true_false', 'Prawda / fałsz'],
-      ['text', 'Odpowiedź tekstowa'],
-      ['open', 'Pytanie otwarte'], ['flashcard', 'Fiszka'], ['image_occlusion', 'Obraz z maskami']
-    ].forEach(([value, label]) => {
+    root.ChemQuizPractice.TYPES.forEach(([value, label]) => {
+      if (state.quiz.mode === 'deck' && !root.ChemQuizPractice.DECK_TYPES.includes(value)) return;
       const option = create('option', '', label);
       option.value = value;
       select.append(option);
@@ -363,6 +368,9 @@
   }
 
   function renderOptions(question, index) {
+    if (root.ChemScored?.quiz.includes(question.type)) return root.ChemScored.editor(question.type,question.interaction,data=>{
+      question.interaction=data; previewAnswers.delete(question.questionId); markChanged(); scheduleFeedback();
+    });
     const section = create('div', 'quiz-options-editor');
     if (question.type === 'open') {
       const mode = create('select');
@@ -489,7 +497,7 @@
       card.dataset.questionId = question.questionId;
       const heading = create('header', 'quiz-question-card-heading');
       const title = create('div');
-      title.append(create('small', '', `${question.type === 'flashcard' ? 'Fiszka' : 'Pytanie'} ${index + 1}`), create('strong', '', ['flashcard', 'image_occlusion'].includes(question.type) || state.quiz.mode === 'deck' ? 'Nauka bez punktów' : `${question.points} ${question.points === 1 ? 'punkt' : 'pkt'}`));
+      title.append(create('small', '', `${question.type === 'flashcard' ? 'Fiszka' : 'Pytanie'} ${index + 1}`), create('strong', '', ['flashcard', 'image_occlusion'].includes(question.type) ? 'Nauka bez punktów' : `${question.points} ${question.points === 1 ? 'punkt' : 'pkt'}`));
       const actions = create('div', 'quiz-question-actions');
       const up = create('button', 'mini-button', '↑'); up.type = 'button'; up.title = 'Przenieś wyżej'; up.dataset.quizAction = 'up'; up.disabled = index === 0;
       const down = create('button', 'mini-button', '↓'); down.type = 'button'; down.title = 'Przenieś niżej'; down.dataset.quizAction = 'down'; down.disabled = index === state.quiz.questions.length - 1;
@@ -512,7 +520,7 @@
         fieldLabel('Punkty', points),
         fieldLabel('Wymagane', required, 'quiz-inline-check')
       );
-      if (state.quiz.mode === 'deck') { points.closest('label').hidden = true; required.closest('label').hidden = true; }
+      if (state.quiz.mode === 'deck') { required.closest('label').hidden = true; }
 
       const prompt = create('textarea');
       prompt.rows = 3; prompt.maxLength = 3000; prompt.value = question.prompt; prompt.dataset.quizField = 'prompt';
@@ -565,7 +573,17 @@
     options.append(create('small', 'quiz-editor-hint', 'Wskazówki otrzyma asystent. Nie pojawią się w treści pytania i nie zmieniają zasad oceniania. Po wyłączeniu dołączania treści AI korzysta z tych wskazówek i rozmowy.'));
     section.append(options, create('small', 'quiz-editor-hint', 'Ustawienia dotyczą tego pytania i zaczną obowiązywać po zapisaniu. Pomoc AI nie zapisuje odpowiedzi ani ocen. Klucz oceniania pytań otwartych nie jest udostępniany asystentowi.'));
     enabled.addEventListener('change', () => { options.hidden = !enabled.checked; });
-    return section;
+    const contact = create('input');
+    contact.type = 'checkbox';
+    contact.checked = question.contactEnabled === true;
+    contact.dataset.quizField = 'contactEnabled';
+    const limits = root.ChemContactLimits.editor(question, 'quiz');
+    limits.hidden = !contact.checked;
+    contact.onchange = () => { limits.hidden = !contact.checked; };
+    const tools = create('div', 'quiz-question-tools');
+    tools.append(section, fieldLabel('Dodaj przycisk „Zapytaj prowadzącego”', contact, 'quiz-inline-check'),
+      create('small', 'quiz-editor-hint', 'Pytania trafią do wiadomości w Studio z linkiem do tego miejsca.'), limits);
+    return tools;
   }
 
   async function uploadOcclusionImage(question, file) {
@@ -896,6 +914,9 @@
       input.maxLength = 8000; input.setAttribute('aria-label', 'Twoja odpowiedź');
       input.placeholder = 'Twoja odpowiedź'; input.dataset.previewText = '1';
       fieldset.append(input);
+    } else if (root.ChemScored?.quiz.includes(question.type)) {
+      fieldset.append(root.ChemScored.control(question.type,question.interaction,previewAnswers.get(question.questionId),
+        answer=>previewAnswers.set(question.questionId,answer)));
     } else if (question.type === 'text') {
       const input = create('textarea'); input.rows = 2; input.maxLength = 500;
       input.setAttribute('aria-label', 'Twoja odpowiedź');
@@ -951,7 +972,10 @@
       if (input) input.value = typeof answer === 'string' ? answer : '';
       else field.querySelectorAll('input[type="radio"], input[type="checkbox"]').forEach(control => { control.checked = Array.isArray(answer) && answer.includes(control.value); });
       const remember = () => previewAnswers.set(question.questionId, input ? input.value : [...field.querySelectorAll('input:checked')].map(control => control.value));
-      field.addEventListener('input', remember); field.addEventListener('change', remember);
+      if (!root.ChemScored?.quiz.includes(question.type)) {
+        field.addEventListener('input', remember); field.addEventListener('change', remember);
+      }
+      if (question.contactEnabled && root.ChemMessages) field.append(root.ChemMessages.button(null));
       shell.append(field);
     });
     if (quiz.questions.length > PREVIEW_PAGE_SIZE) {
@@ -979,7 +1003,8 @@
     state.quiz.questions.forEach((question) => {
       const fieldset = form.querySelector(`[data-preview-question="${question.questionId}"]`);
       if (!fieldset) return;
-      if (['text', 'open'].includes(question.type)) answers[question.questionId] = fieldset.querySelector('[data-preview-text]')?.value || '';
+      if (root.ChemScored?.quiz.includes(question.type)) answers[question.questionId]=fieldset.querySelector('.sq-control')?.read();
+      else if (['text', 'open'].includes(question.type)) answers[question.questionId] = fieldset.querySelector('[data-preview-text]')?.value || '';
       else answers[question.questionId] = Array.from(fieldset.querySelectorAll('input:checked')).map((input) => input.value);
     });
     const scored = modelApi.score(state.quiz, answers);
@@ -1319,7 +1344,8 @@
     if (!field && !control.dataset.quizCorrect) return;
     if (field === 'type') {
       if (state.quiz.mode === 'deck' && !root.ChemQuizPractice.DECK_TYPES.includes(control.value)) { control.value = question.type; return; }
-      const replacement = modelApi.createQuestion({ ...clone(question), type: control.value, questionId: question.questionId });
+      previewAnswers.delete(question.questionId);
+      const replacement = modelApi.createQuestion({ ...clone(question), interaction:undefined, type: control.value, questionId: question.questionId });
       state.quiz.questions.splice(state.quiz.questions.indexOf(question), 1, replacement);
     } else if (['frontText', 'backText'].includes(field) && question.type === 'flashcard') {
       question[field === 'frontText' ? 'front' : 'back'].text = control.value.slice(0, 10000);
@@ -1327,6 +1353,13 @@
     } else if (field === 'flashcardAlt' && question.type === 'flashcard') {
       const image = question[control.dataset.side]?.images?.[Number(control.dataset.imageIndex)];
       if (image) image.alt = control.value.slice(0, 300);
+    } else if (['contactDaily', 'contactWeekly', 'contactMonthly'].includes(field)) {
+      question[field] = Number(control.value);
+      rerender = false;
+    } else if (field === 'contactEnabled') {
+      question.contactEnabled = control.checked;
+      updateContactToggle();
+      rerender = false;
     } else if (field === 'aiHelpEnabled') {
       question.aiHelpEnabled = control.checked;
       rerender = false;
@@ -1425,7 +1458,7 @@
 
   function addQuestion(type) {
     if (state.quiz.questions.length >= 200 || (state.quiz.mode === 'deck' && !root.ChemQuizPractice.DECK_TYPES.includes(type))) return;
-    const question = modelApi.createQuestion({ type, prompt: `Nowe pytanie ${state.quiz.questions.length + 1}` });
+    const question = modelApi.createQuestion({ type, contactEnabled: elements.contactAll?.checked, prompt: `Nowe pytanie ${state.quiz.questions.length + 1}` });
     state.focusQuestionId = question.questionId;
     state.quiz.questions.push(question);
     markChanged('Pytanie dodano do szkicu na tym urządzeniu.');
@@ -1748,6 +1781,12 @@
     }
     [elements.id, elements.title, elements.description, elements.passingScore, elements.tags].forEach((input) => {
       input.addEventListener('input', updateMetadata);
+    });
+    elements.contactAll?.addEventListener('change', () => {
+      for (const question of state.quiz.questions) question.contactEnabled = elements.contactAll.checked;
+      markChanged();
+      renderQuestions();
+      scheduleFeedback();
     });
     [elements.shuffle, elements.showFeedback, elements.allowRetry, elements.active, elements.course].forEach((input) => {
       input.addEventListener('change', updateMetadata);

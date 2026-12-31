@@ -6,6 +6,7 @@
     const scheduler = root.ChemStudyScheduler, all = scheduler.cards(questions), host = el('section', null, 'quiz-deck-study study-session');
     const disposeCurrentCard = () => root.ChemQuizFlashcards.disposeAi?.(host);
     const now = () => client.now?.() ?? Date.now();
+    let mistakeRecorded = false;
     let mode = Object.hasOwn(scheduler.MODES, initialMode) ? initialMode : Object.keys(client.records).length ? 'due' : 'new', queue = [], current, checked, answer, correct, reviewed = 0, completionSaved = false, resetting = false, testing = false;
     let orderMode = initialOrder || 'sequential';
     try {
@@ -219,7 +220,7 @@
       finder.hidden = false;
       testing = false;
       root.MathJax?.typesetClear?.([stage]); stage.replaceChildren(); updateStats();
-      current = queue[0]; checked = false; answer = null; correct = null;
+      current = queue[0]; mistakeRecorded = false; checked = false; answer = null; correct = null;
       if (!current) {
         const dueAgain = eligible.filter((q) => sessionKeys.has(q.studyKey)).filter((q) => client.records[q.studyKey]?.lastGrade === 1).map((q) => Date.parse(client.records[q.studyKey].dueAt)).filter((v) => v > now()).sort((a,b) => a-b)[0];
         const celebration = reviewed ? el('div', 'Gratulacje! Dzisiejsza partia kart została ukończona!', 'study-celebration') : null;
@@ -235,7 +236,14 @@
       const flash = ['flashcard', 'image_occlusion'].includes(current.type);
       const card = current.type === 'image_occlusion' ? root.ChemQuizOcclusion.card(current, getUrl, { askAi })
         : flash ? root.ChemQuizFlashcards.card(current, getUrl, { askAi })
-          : root.ChemQuizFlashcards.practiceCard(current, getUrl, { askAi, onAnswer: (v) => { answer = v; }, onCheck: (v, result) => { answer = v; correct = result.correct; checked = true; ratings.hidden = false; } });
+          : root.ChemQuizFlashcards.practiceCard(current, getUrl, { askAi, onAnswer: (v) => { answer = v; }, onCheck: (v, result) => {
+            answer = v; correct = result.correct;
+            if (correct === false && client.notebookRef && root.ChemNotebook) {
+              root.ChemNotebook.rate(client.notebookRef(current.studyKey),false,v,'hard',1);
+              mistakeRecorded = true;
+            }
+            checked = true; ratings.hidden = false;
+          } });
       card.addEventListener('flashcard-reveal', (e) => { checked = e.detail; ratings.hidden = !checked; });
       const predictions = scheduler.predictIntervals ? scheduler.predictIntervals(client.records[current.studyKey], now(), { schedule: client.schedule }) : null;
       ['Powtórz', 'Trudna', 'Dobra', 'Łatwa'].forEach((label, i) => {
@@ -244,7 +252,7 @@
         const rate = button(`${grade}. ${label}${timeBadge}`, () => {
           if (!checked || resetting) return;
           try {
-            client.rate(current, grade, answer, correct); reviewed++; queue.shift();
+            client.rate(current, grade, answer, correct, mistakeRecorded); reviewed++; queue.shift();
             const waiting = new Set(queue.map((q) => q.studyKey));
             for (const q of eligible) if (sessionKeys.has(q.studyKey) && client.records[q.studyKey]?.lastGrade === 1 && scheduler.matches(client.records[q.studyKey], 'due', now()) && !waiting.has(q.studyKey)) { queue.push(q); waiting.add(q.studyKey); }
             render(); stage.querySelector('button, textarea, input')?.focus({ preventScroll: true });
@@ -271,6 +279,9 @@
       resetCardBtn.title = 'Resetuje postęp tej jednej fiszki (będzie traktowana jak nowa)';
       resetCardBtn.className = 'quiz-player-button mini-button is-secondary';
       cardActions.append(skip, resetCardBtn);
+      if (current.contactEnabled && client.notebookRef && root.ChemMessages) {
+        cardActions.append(root.ChemMessages.button(client.notebookRef(current.studyKey),current.front?.text || current.prompt));
+      }
       if (client.notebookRef && root.ChemNotebook) cardActions.append(root.ChemNotebook.button(client.notebookRef(current.studyKey)));
       const hint = el('div', null, 'quiz-flashcard-hint');
       hint.innerHTML = '<small>Skróty: <kbd>Spacja</kbd> odwróć • <kbd>1</kbd>-<kbd>4</kbd> oceń</small>';

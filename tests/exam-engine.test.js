@@ -41,6 +41,8 @@ function question(type, suffix, extra = {}) {
   if (type === 'multiple_choice') return { ...base, options: [{ answerId: `a-${suffix}`, text: 'A' }, { answerId: `b-${suffix}`, text: 'B' }, { answerId: `c-${suffix}`, text: 'C' }], correctAnswerIds: [`a-${suffix}`, `b-${suffix}`] };
   if (type === 'true_false') return { ...base, correctAnswerIds: ['true'] };
   if (type === 'short_text') return { ...base, acceptedAnswers: ['Etanol'], caseInsensitive: true };
+  if (type === 'slider') return { ...base, interaction: { min:0,max:10,step:1,target:3,tolerance:1 } };
+  if (type === 'hotspot') return { ...base, interaction: { image:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',alt:'Punkt',x:10,y:15,radius:5 } };
   if (type === 'number') return { ...base, correctNumber: 10, tolerance: .5 };
   if (type === 'matching') return { ...base, pairs: [{ pairId: `pair-a-${suffix}`, left: 'H', right: 'Wodór' }, { pairId: `pair-b-${suffix}`, left: 'O', right: 'Tlen' }] };
   if (type === 'ordering') return { ...base, items: [{ itemId: `item-a-${suffix}`, text: 'A' }, { itemId: `item-b-${suffix}`, text: 'B' }], correctOrder: [`item-a-${suffix}`, `item-b-${suffix}`] };
@@ -263,6 +265,7 @@ test('Exam Builder preserves bank-only definitions and every extensible question
   const allTypes = examStudioModel.QUESTION_TYPES.map((type, index) => examStudioModel.createQuestion({
     type,
     questionId: `builder-question-${index}`,
+    ...(type==='hotspot'?{interaction:{image:'/assets/water-molecule.svg',alt:'Woda',x:50,y:36,radius:8}}:{}),
     ...(type === 'open_answer' ? { answerKey: 'Wzorcowa odpowiedź do testu.' } : {})
   }));
   const serialized = examStudioModel.serializeExam({ examId: 'wszystkie-typy', metadata: { name: 'Wszystkie typy' }, questions: allTypes });
@@ -713,4 +716,26 @@ test('exam definitions use the existing GitHub client and a nested allowlisted p
 
   const duplicateBank = examCommon.validateQuestionBank({ questions: [question('single_choice', 'same'), question('single_choice', 'same')] });
   assert.ok(duplicateBank.errors.some((error) => error.code === 'DUPLICATE_QUESTION_ID'));
+});
+
+test('slider and hotspot survive exam autosave and server scoring without giving away target coordinates',async t=>{
+  const store=new MemoryStore(), progress=new MemoryStore();
+  examFunction._test.setStoreFactory(()=>store);examFunction._test.setProgressStoreFactory(()=>progress);
+  t.after(()=>{examFunction._test.setStoreFactory(null); examFunction._test.setProgressStoreFactory(null);});
+  const authored=definition({questions:[question('slider','x'),question('hotspot','y')],resultVisibility:{points:true,ownAnswers:true,correctAnswers:true,feedbackMode:'after_submit'}});
+  t.mock.method(contentRepository,'readAsset',async()=>({content:JSON.stringify(authored),sha:'a'.repeat(40)}));
+  const user={id:USER_A,app_metadata:{roles:['active']}};
+  t.mock.method(global,'fetch',async()=>identityResponse(user));
+  const post=async data=>{
+    const response=await examFunction.handler(eventFor('POST',{repositoryId:'default',examId:authored.examId,...data}), contextFor(user));
+    assert.equal(response.statusCode,data.action==='start'?201:200,response.body);return bodyOf(response);
+  };
+  const {attempt}=await post({action:'start'});
+  assert.deepEqual(Object.keys(attempt.questions[0].interaction).sort(),['max','min','step']);
+  assert.deepEqual(Object.keys(attempt.questions[1].interaction).sort(),['alt','image']);
+  const answers={'question-x':'4','question-y':'10,15'};
+  const {attempt:saved}=await post({action:'autosave-batch',attemptId:attempt.attemptId,revision:attempt.revision,operationId:'scored-autosave-001',answers});
+  assert.deepEqual(saved.answers,answers);
+  const {result}=await post({action:'submit',attemptId:saved.attemptId,revision:saved.revision,operationId:'scored-submit-001',force:false});
+  assert.equal(result.scorePercent,100);
 });

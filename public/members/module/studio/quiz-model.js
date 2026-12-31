@@ -7,14 +7,15 @@
   if (root) root.ChemQuizStudioModel = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function createQuizModel(practice, occlusion, csv, scheduler) {
   'use strict';
+  const scored = typeof module === 'object' && module.exports ? require('../../../assets/js/scored-questions.js') : globalThis.ChemScored;
 
   const SAFE_ID = /^[a-z0-9][a-z0-9-]{0,79}$/;
   const SAFE_STABLE_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/;
   const SAFE_MEDIA_REF = /^(?:photos\/|assets\/shared\/)[A-Za-z0-9][A-Za-z0-9_.-]{0,99}\.(?:png|jpe?g|webp|gif|svg)$/i;
-  const QUESTION_TYPES = Object.freeze(['single', 'multiple', 'true_false', 'text', 'open', 'flashcard', 'image_occlusion']);
+  const QUESTION_TYPES = Object.freeze(['single', 'multiple', 'true_false', 'text', 'open', 'flashcard', 'image_occlusion', ...(scored?.quiz || [])]);
   // Persist the established lower-case quiz types. Future types can extend this
   // discriminator without a second question store or changing existing IDs.
-  const CARD_TYPES = Object.freeze({ FLASHCARD: 'flashcard', SINGLE_CHOICE: 'single', MULTIPLE_CHOICE: 'multiple', TEXT_COMPARE: 'text', IMAGE_OCCLUSION: 'image_occlusion' });
+  const CARD_TYPES = Object.freeze({ FLASHCARD: 'flashcard', SINGLE_CHOICE: 'single', MULTIPLE_CHOICE: 'multiple', TEXT_COMPARE: 'text', IMAGE_OCCLUSION: 'image_occlusion', TRUE_FALSE:'true_false', ORDERING:'ordering', MATCHING:'matching', FILL_BLANKS:'fill_blanks', SLIDER:'slider', HOTSPOT:'hotspot' });
   let sequence = 0;
 
   function id(prefix) {
@@ -75,10 +76,12 @@
 
   function createQuestion(seed = {}) {
     const tags = Array.isArray(seed.tags) ? { tags: seed.tags.map((tag) => line(tag, 60)).filter(Boolean).slice(0, 20) } : {};
-    const aiHelp = { aiHelpEnabled: seed.aiHelpEnabled === true, aiContext: text(seed.aiContext, 16000), aiIncludeContent: seed.aiIncludeContent !== false };
+    const contactLimits = Object.fromEntries(['contactDaily','contactWeekly','contactMonthly']
+      .filter(key => seed[key] > 0).map(key => [key, seed[key]]));
+    const support = { ...contactLimits, ...(seed.contactEnabled === true ? { contactEnabled: true } : {}), aiHelpEnabled: seed.aiHelpEnabled === true, aiContext: text(seed.aiContext, 16000), aiIncludeContent: seed.aiIncludeContent !== false };
     const type = QUESTION_TYPES.includes(seed.type) ? seed.type : 'single';
     if (type === 'image_occlusion') return {
-      questionId: stable(seed.questionId, 'question'), ...tags, ...aiHelp, type, prompt: text(seed.prompt, 3000) || 'Co kryje zaznaczony fragment?',
+      questionId: stable(seed.questionId, 'question'), ...tags, ...support, type, prompt: text(seed.prompt, 3000) || 'Co kryje zaznaczony fragment?',
       points: 0, required: false, image: image(seed.image), options: [], acceptedAnswers: [],
       explanation: text(seed.explanation, 3000), occlusion: occlusion.normalize(seed.occlusion, (value) => stable(value, 'mask'))
     };
@@ -91,7 +94,7 @@
       return {
         questionId: stable(seed.questionId, 'question'), ...tags, type, prompt: front.text.slice(0, 3000),
         points: 0, required: false, image: image(), options: [], acceptedAnswers: [],
-        front, back: face(seed.back), explanation: text(seed.explanation, 3000), ...aiHelp
+        front, back: face(seed.back), explanation: text(seed.explanation, 3000), ...support
       };
     }
     let options = (Array.isArray(seed.options) ? seed.options : defaultOptions())
@@ -120,7 +123,8 @@
     const gradingMode = ['ai', 'manual', 'ungraded'].includes(seed.gradingMode) ? seed.gradingMode : 'manual';
     return {
       questionId: stable(seed.questionId, 'question'),
-      ...tags, ...aiHelp, type,
+      ...tags, ...support, type,
+      ...(scored?.quiz.includes(type) ? { interaction:seed.interaction || scored.create(type) } : {}),
       prompt: text(seed.prompt, 3000) || 'Wpisz treść pytania.',
       points: Math.round(clamp(seed.points, 1, 0, 10_000) * 100) / 100,
       required: seed.required !== false,
@@ -176,7 +180,7 @@
   function validate(value) {
     const quiz = createQuiz(value);
     const errors = [];
-    if (value?.questions?.some(question => !validAiHelp(question))) errors.push({ code: 'QUIZ_AI_SETTINGS_INVALID', message: 'Sprawdź pomoc AI: ustawienia muszą być przełącznikami, a własny kontekst tekstem do 16 000 znaków.' });
+    if (value?.questions?.some(question => !validSupport(question))) errors.push({ code: 'QUIZ_AI_SETTINGS_INVALID', message: 'Sprawdź przełączniki kontaktu i pomocy AI oraz długość kontekstu (do 16 000 znaków).' });
     if (value?.settings?.studySchedule !== undefined && !scheduler.validSettings(value.settings.studySchedule)) {
       errors.push({ code: 'QUIZ_STUDY_SCHEDULE_INVALID', message: 'Sprawdź odstępy powtórek: poprawne zakresy i kolejność Powtórz ≤ Trudna ≤ Dobra ≤ Łatwa oraz limit dni.' });
     }
@@ -226,6 +230,10 @@
       if (!question.prompt || question.prompt === 'Wpisz treść pytania.') {
         errors.push({ code: 'QUIZ_QUESTION_PROMPT_REQUIRED', message: `${label}: wpisz właściwą treść pytania.` });
       }
+      if (scored?.quiz.includes(question.type)) {
+        const message = scored.validate(question.type, question.interaction);
+        if (message) errors.push({ code:'QUESTION_INTERACTION', message: label + '. ' + message });
+      }
       question.options.forEach((option) => {
         if (ids.has(option.optionId)) errors.push({ code: 'QUIZ_OPTION_ID_DUPLICATE', message: `${label} ma powtórzony identyfikator odpowiedzi.` });
         ids.add(option.optionId);
@@ -259,7 +267,7 @@
       throw new Error('Nieobsługiwany format quizu.');
     }
     if (parsed.settings?.studySchedule !== undefined && !scheduler.validSettings(parsed.settings.studySchedule)) throw new Error('Nieprawidłowe ustawienia algorytmu powtórek.');
-    if (parsed.questions?.some(question => !validAiHelp(question))) throw new Error('Nieprawidłowe ustawienia pomocy AI lub kontekst dłuższy niż 16 000 znaków.');
+    if (parsed.questions?.some(question => !validSupport(question))) throw new Error('Nieprawidłowe ustawienia kontaktu, pomocy AI lub kontekst dłuższy niż 16 000 znaków.');
     const quiz = createQuiz(parsed);
     if (parsed.questions?.some((question) => !QUESTION_TYPES.includes(question.type))) throw new Error('Nieobsługiwany rodzaj pytania. Zaktualizuj aplikację przed edycją.');
     if (parsed.questions?.some((q) => q.type === 'image_occlusion' && !occlusion.valid(q.occlusion))) throw new Error('Nieprawidłowe współrzędne lub dane masek.');
@@ -275,8 +283,11 @@
     return copy;
   }
 
-  function validAiHelp(question) {
+  function validSupport(question) {
     return question && typeof question === 'object'
+      && ['contactDaily','contactWeekly','contactMonthly'].every(key => question[key] === undefined ||
+        Number.isInteger(question[key]) && question[key] >= 0 && question[key] <= 9999)
+      && (question.contactEnabled === undefined || typeof question.contactEnabled === 'boolean')
       && (question.aiHelpEnabled === undefined || typeof question.aiHelpEnabled === 'boolean')
       && (question.aiIncludeContent === undefined || typeof question.aiIncludeContent === 'boolean')
       && (question.aiContext === undefined || typeof question.aiContext === 'string' && question.aiContext.length <= 16000 && !question.aiContext.includes('\0'));

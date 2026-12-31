@@ -10,7 +10,7 @@ const common = require('../netlify/quiz-common.js');
 const read = file => fs.readFileSync(require.resolve(`../public/${file}`), 'utf8');
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 let bundle;
-const question = type => model.createQuestion({ questionId: `q-${type}`, type, prompt: `Pytanie ${type}`, front: { text: 'Przód' }, back: { text: 'Tył' }, aiHelpEnabled: true, aiContext: 'Własne objaśnienia autora', aiIncludeContent: false });
+const question = type => model.createQuestion({ questionId: `q-${type}`, type, ...(type==='hotspot'?{interaction:{image:'/assets/water-molecule.svg',alt:'Woda',x:50,y:36,radius:8}}:{}), prompt: `Pytanie ${type}`, front: { text: 'Przód' }, back: { text: 'Tył' }, aiHelpEnabled: true, aiContext: 'Własne objaśnienia autora', aiIncludeContent: false });
 function browser(t, { studio = false, react = false } = {}) {
   const errors = [], virtualConsole = new VirtualConsole(); virtualConsole.on('jsdomError', error => errors.push(error.message));
   const dom = new JSDOM(studio ? read('members/module/studio/index.html') : '<main id="view"></main>', { url: 'https://course.example/members/module/studio/', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole });
@@ -18,13 +18,13 @@ function browser(t, { studio = false, react = false } = {}) {
   w.structuredClone = structuredClone; w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
   w.scrollTo = () => {}; w.HTMLElement.prototype.scrollIntoView = () => {}; w.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   w.ChemAuth = { getAccessToken: async () => 'fixture', getUser: () => ({ id: 'admin', app_metadata: { roles: ['admin'] } }) };
-  for (const file of ['members/module/lesson/lesson-parser.js', 'assets/js/assessment-text.js', 'assets/js/quiz-practice.js', 'assets/js/quiz-occlusion-model.js', 'assets/js/quiz-flashcards.js', 'assets/js/quiz-occlusion.js', 'assets/js/study-scheduler.js', 'assets/js/study-view.js', 'members/module/studio/quiz-csv.js', 'members/module/studio/quiz-model.js', 'members/module/studio/paged-list.js', 'members/module/studio/answer-fields.js', 'members/module/studio/assessment-editor.js']) w.eval(read(file));
+  for (const file of ['assets/js/scored-questions.js', 'members/module/lesson/lesson-parser.js', 'assets/js/assessment-text.js', 'assets/js/quiz-practice.js', 'assets/js/quiz-occlusion-model.js', 'assets/js/quiz-flashcards.js', 'assets/js/quiz-occlusion.js', 'assets/js/study-scheduler.js', 'assets/js/study-view.js', 'members/module/studio/quiz-csv.js', 'members/module/studio/quiz-model.js', 'members/module/studio/paged-list.js', 'members/module/studio/answer-fields.js', 'members/module/studio/assessment-editor.js']) w.eval(read(file));
   if (react) { bundle ||= buildSync({ ...options, write: false, logLevel: 'silent' }).outputFiles[0].text; w.eval(bundle); }
   t.after(() => { w.NextMedUI?.releaseWithin(d.body); w.close(); assert.deepEqual(errors, []); });
   return { w, d };
 }
 
-test('all seven question types retain AI settings through JSON import, conversion and duplication with legacy-safe defaults', () => {
+test('all question types retain AI settings through JSON import, conversion and duplication with legacy-safe defaults', () => {
   const quiz = model.createQuiz({ quizId: 'ai-settings', questions: model.QUESTION_TYPES.map(question) });
   for (const q of model.parse(model.serialize(quiz)).questions) {
     assert.equal(q.aiHelpEnabled, true); assert.equal(q.aiIncludeContent, false); assert.equal(q.aiContext, 'Własne objaśnienia autora');
@@ -59,6 +59,7 @@ for (const react of [false, true]) test(`author AI controls apply to all questio
   h.w.localStorage.setItem('chemdisk.studio.quiz.v1', JSON.stringify(saved));
   h.w.ChemContentLibrary = { repositories: async () => [{ id: 'main', label: 'Główna', default: true }], list: async () => [], search: items => items,
     readQuiz: async () => ({ content: JSON.stringify(saved), sha: 'a'.repeat(40) }), save: async (_, input) => { saved = JSON.parse(input.content); writes.push(saved); return { sha: 'a'.repeat(40) }; } };
+  h.w.eval(read('members/module/studio/contact-limits.js'));
   h.w.eval(read('members/module/studio/quiz-builder.js')); await h.w.ChemQuizBuilder.activate(); await tick();
   for (const type of model.QUESTION_TYPES) {
     const card = h.d.querySelector(`[data-question-id="q-${type}"]`);
@@ -107,7 +108,7 @@ test('React quiz exposes opt-in help on every question type and disposes it on u
   const askAi = (_, __, ___, requestSignal) => { signal = requestSignal; return new Promise(resolve => { finish = resolve; }); };
   const props = { questions, getUrl: async () => '', answers: {}, results: {}, locked: false, onAnswer() { answered++; }, askAi };
   assert.equal(h.w.NextMedUI.render('quiz-questions', host, props), true);
-  assert.equal(host.querySelectorAll('.quiz-flashcard-ai').length, 7);
+  assert.equal(host.querySelectorAll('.quiz-flashcard-ai').length, model.QUESTION_TYPES.length);
   const help = host.querySelector('[data-question-id="q-open"] .quiz-flashcard-ai'); help.open = true;
   help.querySelector('textarea').value = 'Podpowiedz pierwszy krok'; help.querySelector('button').click(); await tick();
   assert.equal(answered, 0);

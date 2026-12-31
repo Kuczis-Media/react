@@ -1,4 +1,5 @@
 'use strict';
+const scored = require('../../public/assets/js/scored-questions.js');
 
 const crypto = require('node:crypto');
 const {
@@ -791,6 +792,11 @@ function sanitizeAnswer(question, raw) {
     if (raw != null && (!Array.isArray(raw) || raw.length > 100)) invalid();
     return [...new Set((raw || []).map(value => text(value, 128)))];
   }
+  if (scored.exam.includes(question.type)) {
+    const answer = text(raw, 100);
+    if (answer && !scored.answered(question.type,question.interaction,answer)) invalid();
+    return answer;
+  }
   if (question.type === 'short_text' || question.type === 'number') return text(raw, 10_000);
   if (question.type === 'open_answer') return text(raw, 8_000);
   if (question.type === 'matching' || question.type === 'fill_blanks') {
@@ -839,6 +845,7 @@ function applyAnswerBatch(attempt, rawAnswers) {
 
 function answerIsComplete(question, answer) {
   if (!answerIsPresent(answer)) return false;
+  if (scored.exam.includes(question.type)) return scored.answered(question.type,question.interaction,answer);
   if (question.type === 'matching') {
     return plainObject(answer) && question.pairs.every((pair) => String(answer[pair.pairId] || '').trim());
   }

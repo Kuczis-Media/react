@@ -73,7 +73,7 @@ Ta sekcja pokazuje pozostałe klocki dostępne w kreatorze dashboardu.
 #### Chemia i kontakt
 
 - [ATONOM — model etanalu](/members/module/atonom/?formula=etanal) — Interaktywny model związku chemicznego.
-- [Formularz kontaktowy](/members/module/contact/?internal=Pytanie%20do%20przyk%C5%82adowego%20kursu%20chemii%20organicznej) — Wiadomość do prowadzącego zapisywana przez Netlify Forms.
+- [Zapytaj prowadzącego](/members/module/contact/?internal=Pytanie%20do%20przyk%C5%82adowego%20kursu%20chemii%20organicznej) — Odpowiedź znajdziesz w swoich wiadomościach.
 - [Otwórz źródłową prezentację Google](https://docs.google.com/presentation/d/1rxPm5CJl2LDzrzq89fogz-_PWwO_BbqF/edit?usp=drive_link) — Przykład klocka „Link zewnętrzny”.
 
 ## Pomoc i konto

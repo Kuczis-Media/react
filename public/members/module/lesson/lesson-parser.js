@@ -1,5 +1,6 @@
 (function (root) {
   'use strict';
+  const scored = typeof module === 'object' && module.exports ? require('../../../assets/js/scored-questions.js') : globalThis.ChemScored;
 
   const googleMedia = typeof module === 'object' && module.exports ? require('../../../assets/js/google-media.js') : root.NextMedGoogleMedia;
 
@@ -105,6 +106,7 @@
   }
 
   function checkAnswer(task, value) {
+    if (scored?.lesson.includes(task?.type)) return scored.evaluate(task.type,task.interaction,value).correct;
     if (!task || !Array.isArray(task.answers)) return false;
     if (task.type === 'gaps' || task.type === 'gaps-text') {
       if (!Array.isArray(value) || value.length !== task.answers.length) return false;
@@ -158,7 +160,7 @@
           'gaps-text': 'luki wpisywane ręcznie',
           number: 'odpowiedź liczbowa',
           text: 'odpowiedź tekstowa'
-        }[task.type] || 'zadanie';
+        }[task.type] || scored?.labels[task.type] || 'zadanie';
     const parts = [`Zadanie (${type})`];
     const question = cleanAiContextText(task.question || task.label, 8000, false);
     if (question) parts.push(`Polecenie: ${question}`);
@@ -315,6 +317,7 @@
 
   function parseTask(lines, slideNumber) {
     const aliases = {
+      interaction_json: 'interaction', points:'points',
       options_json: 'optionsJson', answer_json: 'answerJson', label_json: 'labelJson', hint_json: 'hintJson', success_json: 'successJson',
       answer: 'answer',
       answers: 'answer',
@@ -395,7 +398,8 @@
       gaps_text: 'gaps-text',
       luki_tekstowe: 'gaps-text'
     };
-    const requestedType = typeAliases[normalizeKey(values.type || 'text')];
+    const key = normalizeKey(values.type || 'text');
+    const requestedType = scored?.lesson.includes(key) ? key : typeAliases[key];
     if (!requestedType) {
       throw new LessonFormatError(
         'INVALID_TASK_TYPE',
@@ -430,7 +434,13 @@
         const optionIndex = /^[A-D]$/.test(letter) ? letter.charCodeAt(0) - 65 : -1;
         return optionIndex >= 0 && optionIndex < options.length ? options[optionIndex] : answer;
       });
-    if (!answers.length) {
+    let interaction;
+    if (scored?.lesson.includes(type)) {
+      try { interaction=JSON.parse(values.interaction); }
+      catch { throw new LessonFormatError('INVALID_TASK_FIELD','Brakuje ustawień pytania.'); }
+      const message=scored.validate(type,interaction);
+      if (message) throw new LessonFormatError('INVALID_TASK_FIELD',message);
+    } else if (!answers.length) {
       throw new LessonFormatError(
         'MISSING_TASK_ANSWER',
         `Slajd ${slideNumber}: zadanie nie zawiera pola answer.`
@@ -441,6 +451,8 @@
     const task = {
       type,
       choiceStyle,
+      ...(values.points != null ? {points:Math.max(1,Math.min(10000,Math.round(Number(values.points)||1)))} : {}),
+      ...(interaction ? {interaction} : {}),
       answers,
       options,
       caseSensitive,
@@ -1200,6 +1212,18 @@
       const title = String(values.title || 'Dokument PDF').trim();
       const description = String(values.description || 'Otwórz dokument PDF do tej lekcji.').trim();
       const button = String(values.button || 'Otwórz PDF').trim();
+      if (['drive','local'].includes(values.pdf_mode)) {
+        const controls=!/^(?:0|false|no|nie|off)$/i.test(String(values.controls || 'true'));
+        const local=values.pdf_mode==='local';
+        const media=!local && pdfId.length<=500 && ['1','3'].includes(protection) && googleMedia?.drivePdf?.(pdfId);
+        if (local ? !/^documents\/[a-f0-9]{64}\.pdf$/.test(pdfId) || !SAFE_FILENAME.test(values.owner || '') ||
+          !SAFE_REPOSITORY_ID.test(values.repository || '') : !media) {
+          return '<p class="lesson-interactive-error">Nieprawidłowy dokument PDF. Sprawdź plik lub link do Dysku Google.</p>';
+        }
+        const data=local ? `data-owner="${escapeHtml(values.owner)}" data-repository="${escapeHtml(values.repository)}" data-ref="${pdfId}"`
+          : `data-drive="${escapeHtml(media.href)}" data-pdf-protection="${protection}"`;
+        return `<section class="lesson-pdf-view" data-lesson-pdf="${values.pdf_mode}" data-controls="${controls}" ${data}><strong>${escapeHtml(title)}</strong><p role="status">Wczytywanie dokumentu PDF…</p></section>`;
+      }
       if (!safePdfReference(pdfId, protection) || !title || !button) {
         return '<p class="lesson-interactive-error">Nieprawidłowe odwołanie do dokumentu PDF.</p>';
       }
@@ -1271,16 +1295,18 @@
         : '/members/module/whiteboard/';
       const newTab = !/^(?:0|false|no|nie)$/i.test(values.new_tab || 'true');
       const target = newTab ? ' target="_blank" rel="noopener noreferrer"' : '';
-      const label = variant === 'bitpaper' ? 'Tablica BitPaper' : 'Biała tablica';
+      const embedded = variant==='whiteboard' && ['auto','inline'].includes(values.board_mode);
+      const mode = embedded ? ` data-lesson-board="${values.board_mode}" aria-expanded="false"` : '';
+      const label = variant === 'bitpaper' ? 'Tablica BitPaper' : embedded ? 'tldraw · na slajdzie' : 'Biała tablica';
       const icon = variant === 'bitpaper' ? '▧' : '✎';
-      return `<a class="lesson-support-card lesson-board-card" href="${escapeHtml(href)}"${target}><span class="lesson-support-icon" aria-hidden="true">${icon}</span><span class="lesson-support-copy"><small>${label}</small><strong>${escapeHtml(title)}</strong><span>${escapeHtml(description)}</span></span><span class="lesson-support-action">${escapeHtml(button)} <b aria-hidden="true">→</b></span></a>`;
+      return `<a class="lesson-support-card lesson-board-card" href="${escapeHtml(href)}"${target}${mode}><span class="lesson-support-icon" aria-hidden="true">${icon}</span><span class="lesson-support-copy"><small>${label}</small><strong>${escapeHtml(title)}</strong><span>${escapeHtml(description)}</span></span><span class="lesson-support-action">${escapeHtml(button)} <b aria-hidden="true">→</b></span></a>`;
     }
     if (type === 'contactform') {
       const title = String(values.title || 'Masz pytanie do prowadzącego?').trim();
       const description = String(
-        values.description || 'Wyślij wiadomość przez formularz kontaktowy platformy.'
+        values.description || 'Napisz do prowadzących. Odpowiedź znajdziesz w swoich wiadomościach.'
       ).trim();
-      const button = String(values.button || 'Otwórz formularz').trim();
+      const button = String(values.button || 'Zadaj pytanie').trim();
       const internal = String(values.internal || '').trim();
       if (!title || !button || internal.length > 240 || /[\u0000-\u001f<>]/.test(internal)) {
         return '<p class="lesson-interactive-error">Nieprawidłowy klocek formularza kontaktowego.</p>';
@@ -1288,7 +1314,12 @@
       const href = `/members/module/contact/${internal ? `?internal=${encodeURIComponent(internal)}` : ''}`;
       const newTab = /^(?:1|true|yes|tak|new)$/i.test(values.new_tab || '');
       const target = newTab ? ' target="_blank" rel="noopener noreferrer"' : '';
-      return `<a class="lesson-support-card lesson-contact-card" href="${escapeHtml(href)}"${target}><span class="lesson-support-icon" aria-hidden="true">✉</span><span class="lesson-support-copy"><small>Formularz kontaktowy</small><strong>${escapeHtml(title)}</strong><span>${escapeHtml(description)}</span></span><span class="lesson-support-action">${escapeHtml(button)} <b aria-hidden="true">→</b></span></a>`;
+      const contactId = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(values.contact_id || '') ? ` data-contact-id="${values.contact_id}"` : '';
+      const limits = ['daily','weekly','monthly'].map(period => {
+        const value = Number(values[period + '_limit']);
+        return Number.isInteger(value) && value > 0 && value <= 9999 ? ` data-${period}-limit="${value}"` : '';
+      }).join('');
+      return `<a class="lesson-support-card lesson-contact-card" href="${escapeHtml(href)}"${target}${contactId}${limits}><span class="lesson-support-icon" aria-hidden="true">✉</span><span class="lesson-support-copy"><small>Kontakt z prowadzącym</small><strong>${escapeHtml(title)}</strong><span>${escapeHtml(description)}</span></span><span class="lesson-support-action">${escapeHtml(button)} <b aria-hidden="true">→</b></span></a>`;
     }
     if (type === 'exam') {
       const repository = safeRepositoryId(values.repository || 'default');

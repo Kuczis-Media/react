@@ -15,7 +15,7 @@ async function player(t,{definition,roles=[],draft=false,readMedia,prepare}={}) 
   w.ChemContentLibrary={repositories:async()=>[{id:'bio'}], readMediaBlob:readMedia || (async()=>new w.Blob(['image']))};
   let urls = 0; w.URL.createObjectURL=()=>`blob:fixture-${++urls}`; w.URL.revokeObjectURL=()=>{};
   w.ChemPresentationStudioModel=model;
-  ['assets/js/presentation-layout.js','assets/js/presentation-preview.js','assets/js/study-search.js', 'assets/js/progressive-image.js'].forEach(file=>w.eval(read(file)));
+  ['assets/js/scored-questions.js','assets/js/notebook-model.js','assets/js/presentation-layout.js','assets/js/presentation-preview.js','assets/js/study-search.js', 'assets/js/progressive-image.js'].forEach(file=>w.eval(read(file)));
   let fetches=0,progress=0;
   w.fetch=async()=>{fetches++;return{ok:true,json:async()=>({presentation:backend.normalizeDefinition(definition)})}};
   w.ChemProgress={materialId:()=> 'test',load:async()=>{},record:()=>null,update:async()=>{progress++;return {saved:true};}};
@@ -394,4 +394,20 @@ test('direct jumps, End and lookup stop at a required quiz between the current s
   d.querySelector('.presentation-quiz-option').click();
   d.body.dispatchEvent(new w.KeyboardEvent('keydown', {key:'End', bubbles:true}));
   assert.equal(pos(), '3 / 3');
+});
+
+test('scored slide preserves gating and sends a wrong answer to the notebook before success',async t=>{
+  const definition=model.createPresentation({presentationId:'test',slides:[{slideId:'one',elements:[
+    {elementId:'inter',type:'quiz',quizType:'slider',question:'Ustaw liczbę',points:3,blockNextUntilCorrect:true}]},{slideId:'two',elements:[]}]});
+  const h=await player(t,{definition}), {w,d}=h, results=[];
+  w.ChemNotebook={rate:(ref,ok,v,kind)=>results.push([ref.part,ok,v,kind])};
+  const choose=v=>{
+    const slider=d.querySelector('.sq-control input');slider.value=v;slider.dispatchEvent(new w.Event('input',{bubbles:true}));
+    d.querySelector('.presentation-quiz-submit').click();
+  };
+  choose(10);d.getElementById('presentation-player-next').click();
+  assert.equal(d.getElementById('presentation-player-position').textContent,'1 / 2');
+  choose(52);assert.match(d.querySelector('.presentation-quiz-feedback').textContent,/3 \/ 3 pkt/);
+  assert.deepEqual(results,[['inter',false,'10','presentation'],['inter',true,'52','presentation']]);
+  assert.equal(d.querySelector('.sq-control input').disabled,true);
 });

@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { register, RichText, Images, LimitedList, Widget } from '../shared/runtime.jsx';
 
+import { ScoredAnswer } from './scored.jsx';
+
 function Answer({ question: q, value, change, disabled, getUrl }) {
+  if (window.ChemScored?.exam.includes(q.type)) return <ScoredAnswer question={q} value={value} change={change} disabled={disabled} />;
   const common = { disabled, 'data-answer-input': '1' };
   if (q.options) {
     const multiple = q.type === 'multiple_choice';
@@ -23,6 +26,7 @@ function Answer({ question: q, value, change, disabled, getUrl }) {
       {q.type === 'open_answer' && <small id={`answer-count-${q.questionId}`} className="exam-answer-count" aria-live="off">{String(value ?? '').length} / {limit} znaków</small>}</>;
   }
   if (q.type === 'matching') return <div className="exam-matching">
+    <div ref={el=>window.ChemScored?.examPairs(el,q)} />
     <div className="exam-matching-answer-legend">{q.right.filter((item) => item.images?.length).map((item) => <div key={item.answerId}><strong>{item.text}</strong><Images images={item.images} getUrl={getUrl} className="exam-answer-images" /></div>)}</div>
     {q.left.map((left) => <label key={left.pairId}><div>{left.text}<Images images={left.images} getUrl={getUrl} className="exam-answer-images" /></div>
       <select {...common} data-match-left={left.pairId} value={value?.[left.pairId] || ''} onChange={(e) => change({ ...(value || {}), [left.pairId]: e.target.value })}>
@@ -31,7 +35,7 @@ function Answer({ question: q, value, change, disabled, getUrl }) {
   </div>;
   if (q.type === 'ordering') {
     const order = Array.isArray(value) && value.length === q.items.length ? value : q.items.map((item) => item.itemId);
-    return <div className="exam-ordering">{order.map((id, index) => {
+    return <div className="exam-ordering" ref={el=>window.ChemScored?.examOrder(el,change,disabled)}>{order.map((id, index) => {
       const item = q.items.find((entry) => entry.itemId === id);
       if (!item) return null;
       return <div className="exam-order-item" data-item-id={id} key={id}><strong>{index + 1}</strong><div>{item.text}<Images images={item.images} getUrl={getUrl} className="exam-answer-images" /></div>

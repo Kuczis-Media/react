@@ -253,6 +253,9 @@
       const reset = button('Resetuj', () => void resetCards([c.studyKey]), 'flashcards-card-reset-btn'); reset.disabled = busy || !data.client.canReset || !data.client.records[c.studyKey]?.attempts || data.client.pending > 0;
       actions.append(learn, reset);
       if(window.ChemNotebook && data.client.notebookRef) actions.append(window.ChemNotebook.button(data.client.notebookRef(c.studyKey)));
+      if (c.contactEnabled && data.client.notebookRef && window.ChemMessages) {
+        actions.append(window.ChemMessages.button(data.client.notebookRef(c.studyKey), c.front?.text || c.prompt));
+      }
       row.append(check, details, actions); $('cards-container').append(row);
     }
     if (!filtered.length) $('cards-container').append(node('p', 'Brak kart pasujących do filtra.', 'flashcards-empty-card'));

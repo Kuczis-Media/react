@@ -1,4 +1,5 @@
 'use strict';
+const scored = require('../public/assets/js/scored-questions.js');
 
 const examSchedule = require('../public/members/module/studio/exam-model.js');
 const assessmentText = require('../public/assets/js/assessment-text.js');
@@ -13,6 +14,7 @@ const QUESTION_TYPES = Object.freeze([
   'true_false',
   'short_text',
   'number',
+  ...scored.exam,
   'matching',
   'ordering',
   'fill_blanks',
@@ -156,6 +158,8 @@ function normalizeQuestion(value, index = 0) {
       2_000
     );
     question.caseInsensitive = source.caseInsensitive !== false;
+  } else if (scored.exam.includes(type)) {
+    question.interaction = source.interaction;
   } else if (type === 'number') {
     const correct = Number(source.correctNumber ?? source.correctAnswer);
     question.correctNumber = Number.isFinite(correct) ? correct : 0;
@@ -324,6 +328,7 @@ function normalizeDefinition(value, expectedExamId = '') {
 }
 
 function validateQuestion(question, path, errors) {
+  if (scored.exam.includes(question.type) && scored.validate(question.type,question.interaction)) errors.push({ code:'QUESTION_INTERACTION', path });
   if (!SAFE_QUESTION_ID.test(question.questionId)) errors.push({ code: 'INVALID_QUESTION_ID', path });
   if (!question.prompt && question.type !== 'fill_blanks') errors.push({ code: 'QUESTION_PROMPT_REQUIRED', path });
   if (['single_choice', 'multiple_choice', 'true_false'].includes(question.type)) {
@@ -574,6 +579,7 @@ function safeQuestion(question) {
     ...(question.timeLimitSeconds != null ? { timeLimitSeconds: question.timeLimitSeconds } : {}),
     points: question.points
   };
+  if (scored.exam.includes(question.type)) common.interaction = scored.publicData(question.type,question.interaction);
   if (Array.isArray(question.options)) {
     const byId = new Map(question.options.map((option) => [option.answerId, option]));
     common.options = (question.answerOrder || question.options.map((option) => option.answerId))
@@ -650,6 +656,9 @@ function gradeQuestion(question, rawAnswer, scoringInput = {}, gradingOptions = 
   } else if (question.type === 'short_text') {
     const candidate = normalizeTextAnswer(rawAnswer, question.caseInsensitive);
     correct = question.acceptedAnswers.some((answer) => normalizeTextAnswer(answer, question.caseInsensitive) === candidate);
+    ratio = correct ? 1 : 0;
+  } else if (scored.exam.includes(question.type)) {
+    correct = scored.evaluate(question.type, question.interaction, rawAnswer).correct;
     ratio = correct ? 1 : 0;
   } else if (question.type === 'number') {
     const candidate = Number(String(rawAnswer ?? '').replace(',', '.'));
@@ -817,6 +826,7 @@ function immediateQuestionFeedback(question, rawAnswer, definitionInput) {
 }
 
 function displayAnswer(question, answer) {
+  if (scored.exam.includes(question.type)) return [scored.format(question.type,question.interaction,answer)];
   if (answer == null || answer === '') return [];
   if (Array.isArray(question.options)) {
     const selected = Array.isArray(answer) ? answer : [answer];
@@ -845,6 +855,7 @@ function displayAnswer(question, answer) {
 }
 
 function displayCorrectAnswer(question) {
+  if (scored.exam.includes(question.type)) return scored.evaluate(question.type,question.interaction).correctAnswers;
   if (Array.isArray(question.options)) return displayAnswer(question, question.correctAnswerIds || []);
   if (question.type === 'short_text') return question.acceptedAnswers.slice();
   if (question.type === 'number') {
